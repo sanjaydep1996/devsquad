@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -699,6 +700,18 @@ def _make_v5(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]
     return V5Api(root, provider, run_task, staging=StudioHandler.staging, status=status)
 
 
+class StudioServer(http.server.ThreadingHTTPServer):
+    """The Studio's HTTP server. A browser dropping a connection (a reload, a closed tab, a spare
+    connection it never used) is normal, so it is ignored instead of printed as a traceback."""
+
+    DISCONNECTS = (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], self.DISCONNECTS):
+            return
+        super().handle_error(request, client_address)
+
+
 def start_studio_server(root: Optional[pathlib.Path] = None, port: int = 8080) -> http.server.ThreadingHTTPServer:
     """Launches the DevSquad Studio server."""
     r = (root or pathlib.Path.cwd()).resolve()
@@ -718,5 +731,5 @@ def start_studio_server(root: Optional[pathlib.Path] = None, port: int = 8080) -
 
     StudioHandler.relay = AutonomousRelay(provider=provider, root=r, event_callback=on_event)
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), StudioHandler)
+    server = StudioServer(("127.0.0.1", port), StudioHandler)
     return server
