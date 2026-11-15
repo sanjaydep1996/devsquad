@@ -44,6 +44,7 @@ from ..llm.hybrid_router import HybridModelRouter
 from ..runtime.relay import AutonomousRelay
 from ..runtime.swarm import BugSwarm
 from .v5_api import V5Api
+from .v6_api import V6Api
 from ..core.replay import build_replay
 
 
@@ -314,6 +315,14 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
 
     v5 = V5Api(root, get_provider, run_task, staging=staging, status=status_reporter)
 
+    def relay():
+        if "relay" not in relay_box:
+            relay_box["relay"] = AutonomousRelay(provider=get_provider(), root=root,
+                                                 event_callback=lambda agent, event, data: status_board.record(agent, event, data))
+        return relay_box["relay"]
+
+    v6 = V6Api(root, get_provider, relay=relay, staging=staging, finish=status_board.finish)
+
     def v5_response(status: int, body: Any):
         if isinstance(body, Download):
             return Response(content=body.data, media_type=body.content_type, headers={
@@ -350,6 +359,16 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     @app.delete("/api/v5/{route:path}")
     def v5_delete(route: str):
         status, body = v5.handle("DELETE", "/api/v5/" + route)
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/v6/{route:path}")
+    def v6_get(route: str):
+        status, body = v6.handle("GET", "/api/v6/" + route)
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/v6/{route:path}")
+    def v6_post(route: str, payload: Optional[Dict[str, Any]] = None):
+        status, body = v6.handle("POST", "/api/v6/" + route, payload or {})
         return JSONResponse(body, status_code=status)
 
     @app.post("/api/ask")

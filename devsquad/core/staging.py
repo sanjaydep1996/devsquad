@@ -8,7 +8,7 @@ import pathlib
 import re
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from .diff import DiffEngine, FileDiff
 from .runner import TestRunResult
 
@@ -17,13 +17,15 @@ from .runner import TestRunResult
 class StagedTask:
     task_id: str
     goal: str
-    status: str  # "staged", "tested_green", "tested_red", "applied", "rejected"
+    status: str  # "staged", "tested_green", "tested_red", "unproven", "applied", "rejected"
     created_at: float
     diffs: List[FileDiff] = field(default_factory=list)
     test_result: Optional[TestRunResult] = None
     git_branch: Optional[str] = None
     artifacts: Dict[str, str] = field(default_factory=dict)
     relay_logs: List[str] = field(default_factory=list)
+    tdd: Dict[str, Any] = field(default_factory=dict)      # red and green test evidence (proven TDD)
+    review: Dict[str, Any] = field(default_factory=dict)   # fresh-eyes review, pattern review and contract checks
 
 
 class StagingDeck:
@@ -97,6 +99,8 @@ class StagingDeck:
             git_branch=data.get("git_branch"),
             artifacts=data.get("artifacts", {}),
             relay_logs=data.get("relay_logs", []),
+            tdd=data.get("tdd") or {},
+            review=data.get("review") or {},
         )
 
     def list_tasks(self) -> List[StagedTask]:
@@ -112,11 +116,16 @@ class StagingDeck:
                     tasks.append(t)
         return tasks
 
-    def apply_task(self, task_id: str) -> List[str]:
-        """Applies all staged file changes to the real repository."""
+    def apply_task(self, task_id: str, force: bool = False) -> List[str]:
+        """Applies all staged file changes to the real repository.
+
+        A change whose test never failed isn't proven to test anything, so it's refused unless you force it."""
         task = self.load_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found in Staging Deck.")
+        if task.status == "unproven" and not force:
+            raise ValueError("Not applied: this change's test never failed, so it doesn't prove the change works. "
+                             "Look at it and apply it on purpose if you still want it.")
 
         results = []
         for d in task.diffs:

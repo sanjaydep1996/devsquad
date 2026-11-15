@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import urllib.request
 from typing import Any, Dict, List, Optional
+from ..llm import endpoints
 
 
 class AIDiscoveryEngine:
@@ -58,11 +59,11 @@ class AIDiscoveryEngine:
             })
         return results
 
-    def detect_local_models(self, ollama_url: str = "http://localhost:11434") -> List[Dict[str, Any]]:
+    def detect_local_models(self, ollama_url: Optional[str] = None) -> List[Dict[str, Any]]:
         """Queries local Ollama or OpenAI-compatible server for downloaded model weights."""
         models = []
         try:
-            req = urllib.request.Request(f"{ollama_url.rstrip('/')}/api/tags", method="GET")
+            req = urllib.request.Request(f"{(ollama_url or endpoints.ollama_url()).rstrip('/')}/api/tags", method="GET")
             with urllib.request.urlopen(req, timeout=1.5) as resp:
                 if resp.status == 200:
                     data = json.loads(resp.read().decode("utf-8"))

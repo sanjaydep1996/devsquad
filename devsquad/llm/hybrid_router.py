@@ -10,6 +10,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 from .base import BaseProvider, LLMResponse, LLMUsage
+from . import endpoints
 
 
 @dataclass
@@ -32,11 +33,11 @@ class HybridModelRouter:
 
     def __init__(
         self,
-        ollama_url: str = "http://localhost:11434",
-        vllm_url: str = "http://localhost:8000/v1",
+        ollama_url: Optional[str] = None,
+        vllm_url: Optional[str] = None,
     ):
-        self.ollama_url = ollama_url.rstrip("/")
-        self.vllm_url = vllm_url.rstrip("/")
+        self.ollama_url = (ollama_url or endpoints.ollama_url()).rstrip("/")
+        self.vllm_url = (vllm_url or endpoints.vllm_url()).rstrip("/")
         self.total_local_input_tokens = 0
         self.total_local_output_tokens = 0
 

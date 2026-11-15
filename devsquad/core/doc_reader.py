@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 import zlib
 from typing import Optional
+from ..llm import endpoints
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 MAX_PDF_STREAM = 8 * 1024 * 1024
@@ -110,7 +111,7 @@ def pdf_text(data: bytes, limit: int = 200_000) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()[:limit]
 
 
-def describe_image(data: bytes, model: str, ollama_url: str = "http://localhost:11434", timeout: float = 120.0) -> Optional[str]:
+def describe_image(data: bytes, model: str, ollama_url: Optional[str] = None, timeout: float = 120.0) -> Optional[str]:
     """What a local vision model sees in the image, or None when it can't be asked."""
     body = json.dumps({
         "model": model,
@@ -119,7 +120,7 @@ def describe_image(data: bytes, model: str, ollama_url: str = "http://localhost:
         "images": [base64.b64encode(data).decode("ascii")],
         "stream": False,
     }).encode("utf-8")
-    req = urllib.request.Request(f"{ollama_url.rstrip('/')}/api/generate", data=body,
+    req = urllib.request.Request(f"{(ollama_url or endpoints.ollama_url()).rstrip('/')}/api/generate", data=body,
                                  headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

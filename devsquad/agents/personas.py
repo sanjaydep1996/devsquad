@@ -53,7 +53,7 @@ class AlphaCoder(BaseAgent):
         )
         super().__init__(name="Alpha", role="Senior Engineer", system_prompt=system_prompt, provider=provider)
 
-    def implement(self, goal: str, spec: str, file_path: str, existing_content: Optional[str] = None) -> str:
+    def implement(self, goal: str, spec: str, file_path: str, existing_content: Optional[str] = None, tests: str = "") -> str:
         prompt = (
             f"GOAL: {goal}\n\n"
             f"SPECIFICATION:\n{spec}\n\n"
@@ -61,6 +61,8 @@ class AlphaCoder(BaseAgent):
         )
         if existing_content:
             prompt += f"\nEXISTING FILE CONTENT:\n```\n{existing_content}\n```\n"
+        if tests:
+            prompt += f"\nTHESE TESTS FAIL TODAY AND MUST PASS WITH YOUR CODE (don't change them):\n```\n{tests}\n```\n"
         prompt += "\nProvide the complete code for this file. Return ONLY the code in a ``` block."
 
         resp = self.think_and_act(prompt, max_tokens=2500)
@@ -100,6 +102,32 @@ class GammaQA(BaseAgent):
         )
         resp = self.think_and_act(prompt, max_tokens=2000)
         return extract_code_block(resp.text)
+
+
+    def write_failing_tests(self, goal: str, spec: str, existing_code: str, target_path: str, test_file_path: str) -> str:
+        """Test first: tests for the new behaviour, written before the code, so they fail today."""
+        prompt = (
+            f"GOAL: {goal}\n\n"
+            f"SPECIFICATION:\n{spec}\n\n"
+            f"FILE THAT WILL BE CHANGED: {target_path}\n"
+            f"ITS CODE TODAY:\n```\n{existing_code or '(the file does not exist yet)'}\n```\n\n"
+            f"TARGET TEST FILE: {test_file_path}\n\n"
+            "Write the tests BEFORE the code exists. They must check the new behaviour from the goal, so they "
+            "FAIL against the code above and pass once the goal is done. Import from the real module. "
+            "Return the test code inside a ``` block."
+        )
+        return extract_code_block(self.think_and_act(prompt, max_tokens=2000).text)
+
+    def rewrite_to_fail(self, goal: str, test_code: str, run_output: str) -> str:
+        """The test passed before any code was written, so it doesn't test the goal yet."""
+        prompt = (
+            f"GOAL: {goal}\n\n"
+            f"YOUR TEST:\n```\n{test_code}\n```\n\n"
+            f"IT PASSED AGAINST TODAY'S CODE:\n```\n{run_output[-1500:]}\n```\n\n"
+            "A test that passes before the change proves nothing. Rewrite it so it checks the NEW behaviour "
+            "from the goal and fails today. Return the test code inside a ``` block."
+        )
+        return extract_code_block(self.think_and_act(prompt, max_tokens=2000).text)
 
 
 class DeltaDevOps(BaseAgent):

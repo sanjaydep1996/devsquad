@@ -6,15 +6,51 @@
 import pathlib
 import time
 import uuid
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from ..agents.personas import AlphaCoder, ApexLead, DeltaDevOps, GammaQA
 from ..core.context import RepoContextEngine
 from ..core.diff import DiffEngine, FileDiff
 from ..core.runner import SandboxRunner, TestRunResult
 from ..core.flight_recorder import FlightRecorder
 from ..core.knowledge import KnowledgeBase
+from ..core.sandbox import Sandbox
+from ..core.fixer import suspects
+from ..core.workspace import Workspace
+from ..core.code_review import CodeReviewer
+from ..core.fresh_review import FreshReviewer
 from ..core.staging import StagedTask, StagingDeck
 from ..llm.base import BaseProvider
+
+
+NOT_RUN = (124, 126, 5)   # timed out, blocked by the command guard, no tests collected
+
+
+def focused_command(command: List[str], test_file: str) -> List[str]:
+    """The test command narrowed to the new test file, so 'it fails' means the new test fails."""
+    cmd = [c for c in command if c != "-v"]
+    if "pytest" in [pathlib.Path(c).name for c in cmd]:
+        return cmd + [test_file]
+    if "unittest" in cmd and "/" not in test_file:
+        base = cmd[:cmd.index("unittest") + 1]
+        return base + ["discover", "-s", ".", "-p", pathlib.Path(test_file).name]
+    return list(command)
+
+
+def red_outcome(result: TestRunResult) -> str:
+    """'failed' (good: the test is red), 'passed', or 'not_run' (blocked, timed out, nothing collected)."""
+    if result.passed:
+        return "passed"
+    if result.exit_code in NOT_RUN or "NO TESTS RAN" in (result.output or "") or "no tests ran" in (result.output or ""):
+        return "not_run"
+    return "failed"
+
+
+def evidence(result: TestRunResult) -> Dict[str, Any]:
+    out = result.output or ""
+    keep = [l.strip() for l in out.splitlines() if any(k in l for k in ("Error", "error:", "assert", "FAIL", "cannot import", "Traceback", "expected"))]
+    summary = "\n".join(keep[:8]) or "\n".join(out.strip().splitlines()[-8:])
+    return {"command": result.command, "passed": result.passed, "exit_code": result.exit_code, "seconds": result.duration_s,
+            "summary": summary[:1500], "output_tail": out[-2500:]}
 
 
 class AutonomousRelay:
@@ -26,11 +62,13 @@ class AutonomousRelay:
         root: Optional[pathlib.Path] = None,
         event_callback: Optional[Callable[[str, str, Dict], None]] = None,
         max_heal_retries: int = 3,
+        test_command: Optional[List[str]] = None,
     ):
         self.root = (root or pathlib.Path.cwd()).resolve()
         self.provider = provider
         self.event_cb = event_callback or (lambda agent, event, data: None)
         self.max_heal_retries = max_heal_retries
+        self.test_command = test_command
 
         self.context_engine = RepoContextEngine(self.root)
         self.staging = StagingDeck(self.root)
@@ -61,6 +99,84 @@ class AutonomousRelay:
         except OSError:
             pass   # a full disk mustn't stop the run
         self.event_cb(agent, event, {"message": message, "task_id": task.task_id, "goal": task.goal, **payload})
+
+    def _read(self, rel: str) -> str:
+        try:
+            return (self.root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return ""
+
+    def after_tests(self, task: StagedTask) -> None:
+        """Reviews that run once the tests are done: Gamma's pattern rules and a fresh-eyes reviewer."""
+        patch = "\n".join(d.patch_text for d in task.diffs)
+        patterns = CodeReviewer(self.root).review_text(patch, f"the staged run {task.task_id}", f"staged:{task.task_id}")
+        task.review["patterns"] = patterns
+        self._log(task, "Gamma", "PATTERN_REVIEW", patterns["summary"])
+        self._log(task, "Apex", "FRESH_REVIEW", "Reviewing the diff with fresh eyes (goal and diff only)...")
+        fresh = FreshReviewer(self.provider).review(task.goal, task.diffs)
+        task.review["fresh"] = fresh
+        if fresh["verdict"] in ("pass", "concerns"):
+            msg = "No problems found." if fresh["verdict"] == "pass" else "; ".join(f"{f['severity']}: {f['message']}" for f in fresh["findings"][:3])
+        else:
+            msg = fresh.get("note", "")
+        self._log(task, "Apex", "FRESH_REVIEW_DONE", msg)
+        # Contract drift: would this change break an API call the frontend makes?
+        try:
+            ws = Workspace(self.root)
+            name = next((r.name for r in ws.repos() if r.path == self.root), self.root.name)
+            out = ws.contract_drift({name: {d.file_path: d.modified_content for d in task.diffs if not d.is_deleted}})
+        except (OSError, ValueError) as e:
+            out = {"breaking": [], "summary": f"The contract check couldn't run: {e}", "check": {"endpoints": 0, "calls": 0}}
+        if out["check"]["endpoints"] or out["check"]["calls"] or out["breaking"]:
+            task.review["contracts"] = out
+            self._log(task, "Gamma", "CONTRACT_DRIFT" if out["breaking"] else "CONTRACTS_OK", out["summary"])
+
+    def fix_failing(self, command: Optional[List[str]] = None, task_id: Optional[str] = None) -> StagedTask:
+        """Fix my failing test: runs the tests, finds the code the failure points at, and fixes that code
+        (never the tests) until the suite passes. The original failure is the red evidence."""
+        meta = self.context_engine.analyze()
+        cmd = list(command or self.test_command or (meta.test_runners[0].command if meta.test_runners else ["python3", "-m", "unittest", "discover"]))
+        with Sandbox(self.root) as box:
+            red = box.run(cmd)
+            if red.passed:
+                raise ValueError("The tests already pass, so there's nothing to fix.")
+            if red.exit_code == 126:
+                raise ValueError(red.output)
+            if red_outcome(red) == "not_run":
+                raise ValueError("The tests couldn't run: " + (red.failure_summary or red.output)[:300])
+            files = suspects(box.path, red.output)
+            if not files:
+                raise ValueError("Couldn't tell which code file the failure comes from. Run the task with the file named instead.")
+            first = next((l.strip() for l in red.output.splitlines() if "Error" in l or "assert" in l.lower()), "the failing tests")
+            goal = f"Fix failing tests: {first[:120]}"
+            tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
+            task = self.staging.create_task(tid, goal)
+            target = files[0]
+            original = self._read(target)
+            self._log(task, "Gamma", "RED_PROVEN", f"The tests fail today ({' '.join(cmd)}): {first[:160]}")
+            self._log(task, "Apex", "DIAGNOSIS", f"The failure points at {target}" + (f" (also {', '.join(files[1:3])})" if len(files) > 1 else "") + ". Tests are left as they are.")
+            code, result, heals = original, red, 0
+            while not result.passed and heals < self.max_heal_retries:
+                heals += 1
+                self._log(task, "Alpha", "HEALING", f"Fixing {target} (attempt {heals}/{self.max_heal_retries})...")
+                code = self.alpha.auto_heal(target, code, (result.failure_summary or "") + "\n" + result.output[-2500:])
+                box.write(target, code)
+                result = box.run(cmd)
+                self._log(task, "Gamma", "REVERIFYING", "All tests pass." if result.passed else f"Still failing after fix #{heals}.")
+        task.artifacts[target] = code
+        task.diffs = [DiffEngine.create_diff(target, original, code)]
+        task.test_result = result
+        task.tdd = {"red": evidence(red), "green": evidence(result), "proven": True, "rewrites": 0, "heals": heals,
+                    "red_command": " ".join(cmd), "green_command": " ".join(cmd),
+                    "verdict": "Proven: the suite failed before the fix and passes after it." if result.passed else "The suite still fails after the fixes."}
+        task.status = "tested_green" if result.passed else "tested_red"
+        self.after_tests(task)
+        git_meta = self.delta.prepare_git_metadata(goal, [target])
+        task.git_branch = git_meta.get("branch", f"fix/{tid}")
+        task.artifacts["COMMIT_MSG"] = git_meta.get("commit_message", f"fix: {goal}")
+        self._log(task, "Delta", "STAGED", "Ready for review at the Review Desk.")
+        self.staging.save_task(task)
+        return task
 
     def run_task(
         self,
@@ -107,78 +223,81 @@ class AutonomousRelay:
         task.artifacts["spec.md"] = spec
         self._log(task, "Apex", "SPEC_READY", f"Architecture specification drafted ({len(spec.splitlines())} lines).")
 
-        # 3. Stage 2: Alpha Code Implementation
-        self._log(task, "Alpha", "CODING", f"Implementing solution in {t_file}...")
-        existing_code = ""
-        full_t_path = self.root / t_file
-        if full_t_path.exists():
-            try:
-                existing_code = full_t_path.read_text(encoding="utf-8")
-            except Exception:
-                pass
+        # 3. Proven TDD: Gamma writes the test first, and it has to fail before any code is written
+        existing_code = self._read(t_file)
+        existing_test = self._read(t_test)
+        test_cmd = self.test_command or (meta.test_runners[0].command if meta.test_runners else ["python3", "-m", "unittest", "discover"])
+        red_cmd = focused_command(test_cmd, t_test)
+        gamma_spec = (spec + "\n\n" + kb.as_prompt(briefs["gamma_qa"])).strip()
+        self._log(task, "Gamma", "TEST_DESIGN", f"Writing the test first, in {t_test}, before any code exists...")
+        test_code = self.gamma.write_failing_tests(goal, gamma_spec, existing_code, t_file, t_test)
+        tdd: Dict[str, Any] = {"red_command": " ".join(red_cmd), "green_command": " ".join(test_cmd), "rewrites": 0, "heals": 0}
 
-        impl_code = self.alpha.implement(goal, (spec + "\n\n" + kb.as_prompt(briefs["alpha_be"])).strip(), t_file, existing_code)
-        task.artifacts[t_file] = impl_code
-        self._log(task, "Alpha", "CODE_READY", f"Implementation completed for {t_file}.")
+        with Sandbox(self.root) as box:
+            box.write(t_test, test_code)
+            self._log(task, "Gamma", "RED_CHECK", f"Running the new test against today's code: it must fail. ({tdd['red_command']})")
+            red = box.run(red_cmd)
+            if red_outcome(red) == "passed":
+                tdd["rewrites"] = 1
+                self._log(task, "Gamma", "TEST_NOT_RED", "The test passed before any code was written, so it doesn't test the goal yet. Rewriting it...")
+                test_code = self.gamma.rewrite_to_fail(goal, test_code, red.output)
+                box.write(t_test, test_code)
+                red = box.run(red_cmd)
+            tdd["red"] = evidence(red)
+            proven = red_outcome(red) == "failed"
+            tdd["proven"] = proven
+            if proven:
+                self._log(task, "Gamma", "RED_PROVEN", f"The test fails as it should: {tdd['red']['summary'].splitlines()[0] if tdd['red']['summary'] else 'failed'}")
+            elif red_outcome(red) == "not_run":
+                tdd["verdict"] = f"The test couldn't run, so nothing was proven: {(red.failure_summary or red.output)[:200]}"
+                self._log(task, "Gamma", "RED_NOT_RUN", tdd["verdict"])
+            else:
+                tdd["verdict"] = "The test never failed, even after a rewrite, so it doesn't prove the change works."
+                self._log(task, "Gamma", "RED_MISSING", tdd["verdict"])
+            task.artifacts[t_test] = test_code
+            self._log(task, "Gamma", "TESTS_READY", f"Test written in {t_test}.")
 
-        # 4. Stage 3: Gamma QA Test Suite Generation
-        self._log(task, "Gamma", "TEST_DESIGN", f"Generating verification tests in {t_test}...")
-        test_code = self.gamma.write_tests(goal, (spec + "\n\n" + kb.as_prompt(briefs["gamma_qa"])).strip(), impl_code, t_test)
-        task.artifacts[t_test] = test_code
-        self._log(task, "Gamma", "TESTS_READY", f"Test suite written for {t_test}.")
-
-        # Compute Diffs
-        file_diff = DiffEngine.create_diff(t_file, existing_code, impl_code)
-        existing_test = ""
-        if (self.root / t_test).exists():
-            try:
-                existing_test = (self.root / t_test).read_text(encoding="utf-8")
-            except Exception:
-                pass
-        test_diff = DiffEngine.create_diff(t_test, existing_test, test_code)
-        task.diffs = [file_diff, test_diff]
-
-        # 5. Stage 4: Closed-Loop Test Execution & Auto-Healing
-        self._log(task, "Gamma", "VERIFYING", "Executing local test runner in sandbox...")
-
-        # Find best test command
-        test_cmd = meta.test_runners[0].command if meta.test_runners else ["python3", "-m", "unittest", "discover"]
-
-        # In a real environment we can temporarily test in-memory or run configured test suite
-        test_res = self.runner.run_tests(test_cmd)
-        task.test_result = test_res
-
-        heal_attempt = 0
-        while not test_res.passed and heal_attempt < self.max_heal_retries:
-            heal_attempt += 1
-            self._log(
-                task,
-                "Gamma",
-                "TEST_FAILED",
-                f"Tests failed (attempt {heal_attempt}/{self.max_heal_retries}). Sending traceback to Alpha...",
-                {"traceback": test_res.failure_summary},
-            )
-
-            # Alpha Auto-Heals
-            self._log(task, "Alpha", "HEALING", f"Auto-healing patch (iteration #{heal_attempt})...")
-            impl_code = self.alpha.auto_heal(t_file, impl_code, test_res.failure_summary or test_res.output)
+            # 4. Alpha writes the code with the failing test in front of it
+            self._log(task, "Alpha", "CODING", f"Implementing the change in {t_file} until the test passes...")
+            impl_code = self.alpha.implement(goal, (spec + "\n\n" + kb.as_prompt(briefs["alpha_be"])).strip(), t_file, existing_code, tests=test_code)
             task.artifacts[t_file] = impl_code
+            self._log(task, "Alpha", "CODE_READY", f"Implementation completed for {t_file}.")
+            box.write(t_file, impl_code)
 
-            # Re-compute diff
-            file_diff = DiffEngine.create_diff(t_file, existing_code, impl_code)
-            task.diffs = [file_diff, test_diff]
+            # 5. Green: the whole suite, healing up to max_heal_retries times
+            self._log(task, "Gamma", "VERIFYING", f"Running the whole test suite in a sandbox copy ({tdd['green_command']})...")
+            test_res = box.run(test_cmd)
+            heal_attempt = 0
+            while not test_res.passed and test_res.exit_code != 126 and heal_attempt < self.max_heal_retries:
+                heal_attempt += 1
+                self._log(task, "Gamma", "TEST_FAILED",
+                          f"Tests failed (attempt {heal_attempt}/{self.max_heal_retries}). Sending the failure to Alpha...",
+                          {"traceback": test_res.failure_summary})
+                self._log(task, "Alpha", "HEALING", f"Fixing the code (attempt #{heal_attempt})...")
+                impl_code = self.alpha.auto_heal(t_file, impl_code, (test_res.failure_summary or "") + "\n" + test_res.output[-2000:])
+                task.artifacts[t_file] = impl_code
+                box.write(t_file, impl_code)
+                self._log(task, "Gamma", "REVERIFYING", f"Re-running the test suite after fix #{heal_attempt}...")
+                test_res = box.run(test_cmd)
+            tdd["heals"] = heal_attempt
+            tdd["green"] = evidence(test_res)
 
-            # Re-run
-            self._log(task, "Gamma", "REVERIFYING", f"Re-running test suite after heal #{heal_attempt}...")
-            test_res = self.runner.run_tests(test_cmd)
-            task.test_result = test_res
-
-        if test_res.passed:
+        task.test_result = test_res
+        task.diffs = [DiffEngine.create_diff(t_file, existing_code, impl_code), DiffEngine.create_diff(t_test, existing_test, test_code)]
+        task.tdd = tdd
+        if not proven:
+            task.status = "unproven"
+            self._log(task, "Gamma", "UNPROVEN", "Kept in the Review Desk but not proven: " + tdd["verdict"])
+        elif test_res.passed:
             task.status = "tested_green"
-            self._log(task, "Gamma", "VERIFIED_GREEN", f"All tests PASSED in {test_res.duration_s}s! Zero regressions.")
+            tdd["verdict"] = "Proven: the test failed before the change and the whole suite passes after it."
+            self._log(task, "Gamma", "VERIFIED_GREEN", f"Red then green: proven. All tests passed in {test_res.duration_s}s.")
         else:
             task.status = "tested_red"
-            self._log(task, "Gamma", "VERIFIED_RED", f"Test harness reported failures. Retained in Staging Deck for review.")
+            tdd["verdict"] = "The test failed before the change, but the suite still fails after it."
+            self._log(task, "Gamma", "VERIFIED_RED", "The suite still fails. Kept in the Review Desk for you to look at.")
+
+        self.after_tests(task)
 
         # 6. Stage 5: Delta DevOps Git Preparation
         self._log(task, "Delta", "GIT_PREP", "Preparing branch name and conventional commit message...")

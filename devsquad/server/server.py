@@ -38,6 +38,7 @@ from ..llm.hybrid_router import HybridModelRouter
 from ..runtime.relay import AutonomousRelay
 from ..runtime.swarm import BugSwarm
 from .v5_api import PREFIX as V5_PREFIX, V5Api
+from .v6_api import PREFIX as V6_PREFIX, V6Api
 from ..core.replay import build_replay
 from ..core.export import Download
 
@@ -62,6 +63,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
     visual_auditor: VisualQAAuditor = VisualQAAuditor()
     artifacts_publisher: ArtifactsPublisher = ArtifactsPublisher()
     v5: Optional[V5Api] = None
+    v6: Optional[V6Api] = None
 
     def log_message(self, format, *args):
         # Mute default server access logs to keep terminal clean
@@ -92,6 +94,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
 
         if path.startswith(V5_PREFIX):
             self._v5("GET", path, {})
+        elif path.startswith(V6_PREFIX):
+            self._v6("GET", path, {})
         elif path == "/api/files":
             self._serve_json({"files": ProjectFiles(self.root).list()})
         elif path.startswith("/api/files/"):
@@ -180,6 +184,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                     }
                     for d in task.diffs
                 ],
+                "tdd": task.tdd,
+                "review": task.review,
             })
         elif path == "/api/worktrees":
             mgr = WorktreeManager(self.root)
@@ -281,6 +287,9 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         if path.startswith(V5_PREFIX):
             self._v5("POST", path, payload)
             return
+        if path.startswith(V6_PREFIX):
+            self._v6("POST", path, payload)
+            return
 
         if path == "/api/ask":
             # A status question gets an answer from recorded facts; anything else comes back as not answered
@@ -368,7 +377,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 self._serve_json({"error": "Task ID required"}, status=400)
                 return
             try:
-                results = self.staging.apply_task(tid)
+                results = self.staging.apply_task(tid, force=bool(payload.get("force")))
                 self._serve_json({"success": True, "results": results})
             except Exception as e:
                 self._serve_json({"success": False, "error": str(e)}, status=500)
@@ -550,6 +559,12 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             StudioHandler.v5 = _make_v5(self.root, lambda: StudioHandler.relay)
         return StudioHandler.v5
 
+    def _v6(self, method: str, path: str, payload: Dict):
+        if StudioHandler.v6 is None or StudioHandler.v6.root != self.root:
+            StudioHandler.v6 = _make_v6(self.root, lambda: StudioHandler.relay)
+        status, body = StudioHandler.v6.handle(method, path, payload)
+        self._serve_json(body, status=status)
+
     def _v5(self, method: str, path: str, payload: Dict):
         status, body = self._api().handle(method, path, payload)
         if isinstance(body, Download):
@@ -698,6 +713,16 @@ def _make_v5(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]
                               provider_name=getattr(p, "provider_name", ""), model=getattr(p, "model", ""))
 
     return V5Api(root, provider, run_task, staging=StudioHandler.staging, status=status)
+
+
+def _make_v6(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]") -> V6Api:
+    """The v0.6 routes, running work through the same relay and status board as the chat."""
+    def provider():
+        r = relay()
+        return r.provider if r else get_provider()
+
+    return V6Api(root, provider, relay=relay, staging=StudioHandler.staging or StagingDeck(root),
+                 finish=lambda: StudioHandler.board.finish())
 
 
 class StudioServer(http.server.ThreadingHTTPServer):

@@ -11,14 +11,15 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, Optional
 from .base import BaseProvider, LLMResponse, LLMUsage
+from . import endpoints
 
 
 class OllamaProvider(BaseProvider):
     """Local, private, and free provider using local Ollama daemon."""
 
-    def __init__(self, model: str = "qwen2.5-coder:7b", base_url: str = "http://localhost:11434"):
+    def __init__(self, model: str = "qwen2.5-coder:7b", base_url: Optional[str] = None):
         super().__init__(model=model)
-        self.base_url = base_url.rstrip("/")
+        self.base_url = (base_url or endpoints.ollama_url()).rstrip("/")
 
     @property
     def provider_name(self) -> str:

@@ -3,6 +3,22 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-11-15
+### Added
+- **Proven TDD** (`devsquad/core/sandbox.py`, `devsquad/runtime/relay.py`): the test is written first and must fail against today's code before any code is written; a test that passes too early is rewritten once. Red and green evidence is saved with the run and shown on the Review Desk. A change whose test never failed has the new status `unproven` and is refused by `apply` unless forced.
+- **Sandbox runs**: tests now run in a throwaway copy of the project with the staged files written in. Before 0.6 the relay ran the tests against the untouched project, so a green result did not test the new code.
+- **Command guard** (`devsquad/core/command_guard.py`): risky commands are refused and logged before they run, in the test runner, the flaky test chamber and git bisect. Allow exact commands in Tools → Command guard or with `devsquad guard allow`.
+- **Fresh-eyes reviewer** (`devsquad/core/fresh_review.py`): a second review that sees only the goal and the diff. Gamma's pattern review now also runs on every relay run.
+- **Fix my failing test** (`devsquad/core/fixer.py`, `devsquad fix`, `POST /api/v6/fix`): finds the code file a failure points at and fixes the code, never the tests.
+- **Multi-repo workspace** (`devsquad/core/workspace.py`, `devsquad workspace`): one goal across several repos, reviewed and applied as one change, only when every repo is green.
+- **Contract drift guard** (`devsquad/core/contracts.py`, `devsquad contracts`, `GET /api/v6/contracts`): frontend API calls checked against backend endpoints from OpenAPI, FastAPI, Flask, Django, Express and Spring; staged backend changes that remove an endpoint the frontend calls are flagged.
+- Studio: Workshop tabs Workspace, Fix tests and Command guard; Review Desk panels for proven TDD, the fresh-eyes review, the pattern review and contract drift.
+- `DEVSQUAD_OLLAMA_URL` and `DEVSQUAD_VLLM_URL` settings.
+
+### Fixed
+- The test suite no longer talks to a real local Ollama, so it gives the same results on every machine (two tests failed on machines with Ollama installed).
+- The server no longer prints a traceback when the browser drops a connection (0.5.2 fix, included here).
+
 ## [0.5.1] - 2026-11-14
 
 ### Fixed

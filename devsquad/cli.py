@@ -50,10 +50,23 @@ def build_parser() -> argparse.ArgumentParser:
     # apply
     p_apply = sub.add_parser("apply", help="Apply staged task diffs directly to the repository")
     p_apply.add_argument("task_id", help="Task ID to apply")
+    p_apply.add_argument("--force", action="store_true", help="Apply even though its test never failed (not proven)")
 
     # rollback
     p_rollback = sub.add_parser("rollback", help="Rollback previously applied task from backup")
     p_rollback.add_argument("task_id", help="Task ID to rollback")
+
+    # v0.6
+    p_fix = sub.add_parser("fix", help="Fix failing tests: finds the code the failure points at and fixes it (never the tests)")
+    p_fix.add_argument("--command", dest="test_command", help="Test command to run (default: the project's own)")
+    sub.add_parser("contracts", help="Check frontend API calls against backend endpoints (contract drift guard)")
+    p_ws = sub.add_parser("workspace", help="Work across several repos listed in .devsquad/workspace.json")
+    p_ws.add_argument("action", choices=["list", "add", "run", "apply"], help="list repos, add a repo, run a goal in all repos, or apply a group")
+    p_ws.add_argument("args", nargs="*", help="add: NAME PATH ROLE · run: \"GOAL\" · apply: GROUP_ID")
+    p_ws.add_argument("--force", action="store_true", help="apply: even if a repo isn't green or a contract breaks")
+    p_guard = sub.add_parser("guard", help="See commands the command guard blocked, or allow one")
+    p_guard.add_argument("action", choices=["list", "allow", "forget"], nargs="?", default="list")
+    p_guard.add_argument("command_text", nargs="?", help="The exact command to allow or forget")
 
     return p
 
@@ -109,6 +122,8 @@ def run_task(args: argparse.Namespace) -> int:
     print("-" * 65)
     status_icon = "✅" if staged.status == "tested_green" else "⚠️"
     print(f"{status_icon} \033[1mTask {staged.task_id} completed: status={staged.status}\033[0m")
+    if staged.tdd:
+        print(f"• Proven TDD: {staged.tdd.get('verdict', '')}")
     print(f"• Git Branch: \033[1;35m{staged.git_branch}\033[0m")
     print(f"• Diffs Staged: {len(staged.diffs)} file(s)")
     for d in staged.diffs:
@@ -196,7 +211,7 @@ def run_review(args: argparse.Namespace) -> int:
 def run_apply(args: argparse.Namespace) -> int:
     staging = StagingDeck(pathlib.Path.cwd())
     try:
-        results = staging.apply_task(args.task_id)
+        results = staging.apply_task(args.task_id, force=args.force)
         print(f"\n\033[1;32m✓ Staged changes applied to codebase:\033[0m")
         for r in results:
             print(f"  • {r}")
@@ -221,6 +236,77 @@ def run_rollback(args: argparse.Namespace) -> int:
         return 1
 
 
+def run_fix(args) -> int:
+    import shlex
+    relay = AutonomousRelay(provider=get_provider(), root=pathlib.Path.cwd(),
+                            event_callback=lambda agent, event, data: print(f"[{agent}] {event}: {data.get('message', '')}"))
+    try:
+        task = relay.fix_failing(command=shlex.split(args.test_command) if args.test_command else None)
+    except ValueError as e:
+        print(f"\n{e}\n")
+        return 1
+    print(f"\n{'✅' if task.status == 'tested_green' else '⚠️'} {task.task_id}: {task.tdd.get('verdict', '')}")
+    print(f"• Changed: {', '.join(d.file_path for d in task.diffs)}. Review with `devsquad review {task.task_id}`.\n")
+    return 0 if task.status == "tested_green" else 1
+
+
+def run_contracts(args) -> int:
+    from .core.workspace import Workspace
+    report = Workspace(pathlib.Path.cwd()).contracts()
+    print("\n" + report["summary"])
+    for f in report["findings"]:
+        print(f"  ✗ {f['message']}")
+    print()
+    return 1 if report["findings"] else 0
+
+
+def run_workspace(args) -> int:
+    from .core.workspace import Workspace
+    ws = Workspace(pathlib.Path.cwd())
+    try:
+        if args.action == "list":
+            for r in ws.status():
+                print(f"  {r['name']:<14} {r['role']:<9} {r['branch'] or '-':<20} {', '.join(r['languages']) or '-':<18} {r['path']}")
+            if not ws.configured():
+                print("\n  Only this folder. Add repos with: devsquad workspace add NAME PATH ROLE")
+        elif args.action == "add":
+            if len(args.args) != 3:
+                raise ValueError("Use: devsquad workspace add NAME PATH ROLE   (ROLE: frontend, backend, library or app)")
+            current = json.loads(ws.file.read_text())["repos"] if ws.configured() else []
+            ws.save([r for r in current if r["name"] != args.args[0]] + [{"name": args.args[0], "path": args.args[1], "role": args.args[2]}])
+            print(f"  Added {args.args[0]}.")
+        elif args.action == "run":
+            group = ws.run(" ".join(args.args), provider=get_provider(),
+                           event_callback=lambda agent, event, data: print(f"[{agent}] {event}: {data.get('message', '')}"))
+            for m in group["members"]:
+                print(f"  {m['repo']:<14} {m['status']:<14} {m['task_id']}")
+            print(f"\n  {group['contracts']['summary']}\n  Apply all with: devsquad workspace apply {group['id']}")
+        elif args.action == "apply":
+            out = ws.apply_group(args.args[0] if args.args else "", force=args.force)
+            print(f"  Applied in: {', '.join(out['applied']) or 'nothing left to apply'}.")
+    except ValueError as e:
+        print(f"\n{e}\n")
+        return 1
+    return 0
+
+
+def run_guard(args) -> int:
+    from .core.command_guard import CommandGuard
+    guard = CommandGuard(pathlib.Path.cwd())
+    if args.action in ("allow", "forget"):
+        if not args.command_text:
+            print("Give the exact command in quotes.")
+            return 1
+        (guard.allow if args.action == "allow" else guard.forget)(args.command_text)
+        print(f"  {'Allowed' if args.action == 'allow' else 'Forgot'}: {args.command_text}")
+        return 0
+    for b in guard.blocked(20):
+        print(f"  ✗ {b['command']}  ({b['rule']}: {b['reason']})")
+    for a in guard.allowed():
+        print(f"  ✓ allowed: {a}")
+    return 0
+
+
 def main(args: Optional[List[str]] = None) -> int:
     parser = build_parser()
     parsed = parser.parse_args(args)
@@ -237,6 +323,14 @@ def main(args: Optional[List[str]] = None) -> int:
         return run_apply(parsed)
     elif parsed.command == "rollback":
         return run_rollback(parsed)
+    elif parsed.command == "fix":
+        return run_fix(parsed)
+    elif parsed.command == "contracts":
+        return run_contracts(parsed)
+    elif parsed.command == "workspace":
+        return run_workspace(parsed)
+    elif parsed.command == "guard":
+        return run_guard(parsed)
     return 0
 
 
