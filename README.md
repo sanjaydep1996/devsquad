@@ -294,6 +294,33 @@ Click **Workshop** in the topbar. Everything below works in template mode and ge
 
 ---
 
+## 🧭 DevSquad Studio v0.6.0: proven changes across your repos
+
+Version 0.6 is about trust: every change has proof behind it, nothing destructive runs without you, and one change can span your frontend and backend.
+
+### 1. ✅ Proven TDD
+Gamma writes the test **before** the code and runs it against today's code: it has to **fail**. If it passes, it doesn't test the goal, so Gamma rewrites it once. Only then does Alpha write the code, with the failing test in front of it, until the whole suite passes. Tests run in a throwaway copy of your project (dependency folders are linked, not copied), so your files are never touched. The Review Desk shows both runs side by side. A change whose test never failed is marked **not proven** and can't be applied by accident (`devsquad apply --force` if you still want it).
+
+### 2. 🛑 Command guard
+Every command DevSquad runs for you (test commands, the flaky test chamber, git bisect) is checked first. `rm -rf`, `git reset --hard`, `git clean -f`, force pushes, `curl | sh`, `sudo`, disk writes and package publishing are stopped and logged. Commands are read like a shell reads them, including `sh -c '…'` and the `pretest`/`test` scripts behind `npm test`. Allow an exact command once you've looked at it: **Tools → Command guard**, or `devsquad guard allow "…"`.
+
+### 3. 👀 Fresh-eyes reviewer
+After the tests, a second reviewer sees **only the goal and the diff**, never the coder's spec or reasoning, so it doesn't share the coder's blind spots. Its findings sit next to Gamma's pattern review on the Review Desk. It needs a local model; with templates it says it was skipped.
+
+### 4. 🩹 Fix my failing test
+**Quality → Fix failing tests**, or `devsquad fix`. The tests run in a sandbox; the failure is traced to the code file it points at (the traceback first, then what the failing test imports), and Alpha fixes that code, never the tests, until the suite passes. The original failure is the proof.
+
+### 5. 🌐 Multi-repo workspace
+List your repos in `.devsquad/workspace.json` (or **Workshop → Workspace**, or `devsquad workspace add web ../web frontend`). One goal runs in every repo, each with its own staged change and tests, and the group is applied only when every repo is green.
+
+```json
+{"repos": [{"name": "web", "path": "../web", "role": "frontend"},
+           {"name": "api", "path": "../api", "role": "backend"}]}
+```
+
+### 6. 🔗 Contract drift guard
+Reads backend endpoints from OpenAPI files and from FastAPI, Flask, Django, Express and Spring routes, and frontend calls from `fetch`, axios and HttpClient. `/users/{id}`, `/users/:id`, `/users/<int:pk>` and `` `/users/${id}` `` are the same endpoint. It flags calls with no endpoint or the wrong method, and warns when a staged backend change removes an endpoint the frontend still calls. `devsquad contracts` exits 1 on drift, so it works in CI. It compares methods and paths, not request or response fields.
+
 ## 🧪 Testing & Verification
 
 DevSquad includes full unit test coverage across repo scanning, diff computation, task staging, AST blast-radius analysis, git worktree isolation, bug swarm, multi-agent relay orchestration, flight recording, and autonomous git bisect:

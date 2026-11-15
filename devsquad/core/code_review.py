@@ -123,6 +123,10 @@ class CodeReviewer:
 
     def review(self, target: str) -> Dict[str, Any]:
         text, label = self._diff(target)
+        return self.review_text(text, label, target or "working")
+
+    def review_text(self, text: str, label: str, target: str = "") -> Dict[str, Any]:
+        """Reviews the lines a unified diff adds."""
         files = parse_diff(text)
         findings: List[Dict[str, Any]] = []
         for f in files:
@@ -146,4 +150,4 @@ class CodeReviewer:
         counts = {s: sum(1 for x in findings if x["severity"] == s) for s in order}
         summary = (f"Gamma reviewed {label}: {len(files)} file(s), {sum(len(f['added']) for f in files)} added line(s). "
                    + (f"{counts['high']} high, {counts['medium']} medium and {counts['low']} low finding(s)." if findings else "Nothing to flag."))
-        return {"target": target or "working", "label": label, "files": len(files), "findings": findings[:200], "counts": counts, "summary": summary}
+        return {"target": target, "label": label, "files": len(files), "findings": findings[:200], "counts": counts, "summary": summary}

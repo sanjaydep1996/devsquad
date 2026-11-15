@@ -14,6 +14,10 @@ from ..core.runner import SandboxRunner, TestRunResult
 from ..core.flight_recorder import FlightRecorder
 from ..core.knowledge import KnowledgeBase
 from ..core.sandbox import Sandbox
+from ..core.fixer import suspects
+from ..core.workspace import Workspace
+from ..core.code_review import CodeReviewer
+from ..core.fresh_review import FreshReviewer
 from ..core.staging import StagedTask, StagingDeck
 from ..llm.base import BaseProvider
 
@@ -103,7 +107,76 @@ class AutonomousRelay:
             return ""
 
     def after_tests(self, task: StagedTask) -> None:
-        """Reviews that run once the tests are done (fresh-eyes review, pattern review, contracts)."""
+        """Reviews that run once the tests are done: Gamma's pattern rules and a fresh-eyes reviewer."""
+        patch = "\n".join(d.patch_text for d in task.diffs)
+        patterns = CodeReviewer(self.root).review_text(patch, f"the staged run {task.task_id}", f"staged:{task.task_id}")
+        task.review["patterns"] = patterns
+        self._log(task, "Gamma", "PATTERN_REVIEW", patterns["summary"])
+        self._log(task, "Apex", "FRESH_REVIEW", "Reviewing the diff with fresh eyes (goal and diff only)...")
+        fresh = FreshReviewer(self.provider).review(task.goal, task.diffs)
+        task.review["fresh"] = fresh
+        if fresh["verdict"] in ("pass", "concerns"):
+            msg = "No problems found." if fresh["verdict"] == "pass" else "; ".join(f"{f['severity']}: {f['message']}" for f in fresh["findings"][:3])
+        else:
+            msg = fresh.get("note", "")
+        self._log(task, "Apex", "FRESH_REVIEW_DONE", msg)
+        # Contract drift: would this change break an API call the frontend makes?
+        try:
+            ws = Workspace(self.root)
+            name = next((r.name for r in ws.repos() if r.path == self.root), self.root.name)
+            out = ws.contract_drift({name: {d.file_path: d.modified_content for d in task.diffs if not d.is_deleted}})
+        except (OSError, ValueError) as e:
+            out = {"breaking": [], "summary": f"The contract check couldn't run: {e}", "check": {"endpoints": 0, "calls": 0}}
+        if out["check"]["endpoints"] or out["check"]["calls"] or out["breaking"]:
+            task.review["contracts"] = out
+            self._log(task, "Gamma", "CONTRACT_DRIFT" if out["breaking"] else "CONTRACTS_OK", out["summary"])
+
+    def fix_failing(self, command: Optional[List[str]] = None, task_id: Optional[str] = None) -> StagedTask:
+        """Fix my failing test: runs the tests, finds the code the failure points at, and fixes that code
+        (never the tests) until the suite passes. The original failure is the red evidence."""
+        meta = self.context_engine.analyze()
+        cmd = list(command or self.test_command or (meta.test_runners[0].command if meta.test_runners else ["python3", "-m", "unittest", "discover"]))
+        with Sandbox(self.root) as box:
+            red = box.run(cmd)
+            if red.passed:
+                raise ValueError("The tests already pass, so there's nothing to fix.")
+            if red.exit_code == 126:
+                raise ValueError(red.output)
+            if red_outcome(red) == "not_run":
+                raise ValueError("The tests couldn't run: " + (red.failure_summary or red.output)[:300])
+            files = suspects(box.path, red.output)
+            if not files:
+                raise ValueError("Couldn't tell which code file the failure comes from. Run the task with the file named instead.")
+            first = next((l.strip() for l in red.output.splitlines() if "Error" in l or "assert" in l.lower()), "the failing tests")
+            goal = f"Fix failing tests: {first[:120]}"
+            tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
+            task = self.staging.create_task(tid, goal)
+            target = files[0]
+            original = self._read(target)
+            self._log(task, "Gamma", "RED_PROVEN", f"The tests fail today ({' '.join(cmd)}): {first[:160]}")
+            self._log(task, "Apex", "DIAGNOSIS", f"The failure points at {target}" + (f" (also {', '.join(files[1:3])})" if len(files) > 1 else "") + ". Tests are left as they are.")
+            code, result, heals = original, red, 0
+            while not result.passed and heals < self.max_heal_retries:
+                heals += 1
+                self._log(task, "Alpha", "HEALING", f"Fixing {target} (attempt {heals}/{self.max_heal_retries})...")
+                code = self.alpha.auto_heal(target, code, (result.failure_summary or "") + "\n" + result.output[-2500:])
+                box.write(target, code)
+                result = box.run(cmd)
+                self._log(task, "Gamma", "REVERIFYING", "All tests pass." if result.passed else f"Still failing after fix #{heals}.")
+        task.artifacts[target] = code
+        task.diffs = [DiffEngine.create_diff(target, original, code)]
+        task.test_result = result
+        task.tdd = {"red": evidence(red), "green": evidence(result), "proven": True, "rewrites": 0, "heals": heals,
+                    "red_command": " ".join(cmd), "green_command": " ".join(cmd),
+                    "verdict": "Proven: the suite failed before the fix and passes after it." if result.passed else "The suite still fails after the fixes."}
+        task.status = "tested_green" if result.passed else "tested_red"
+        self.after_tests(task)
+        git_meta = self.delta.prepare_git_metadata(goal, [target])
+        task.git_branch = git_meta.get("branch", f"fix/{tid}")
+        task.artifacts["COMMIT_MSG"] = git_meta.get("commit_message", f"fix: {goal}")
+        self._log(task, "Delta", "STAGED", "Ready for review at the Review Desk.")
+        self.staging.save_task(task)
+        return task
 
     def run_task(
         self,

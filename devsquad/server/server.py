@@ -184,6 +184,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                     }
                     for d in task.diffs
                 ],
+                "tdd": task.tdd,
+                "review": task.review,
             })
         elif path == "/api/worktrees":
             mgr = WorktreeManager(self.root)

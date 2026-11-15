@@ -445,6 +445,8 @@
           <button type="button" class="action-pill-btn tb-menu-btn" id="menuBtn-quality" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-quality">Quality<svg class="tb-chev" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="tb-menu-panel" id="menu-quality" role="menu" aria-labelledby="menuBtn-quality" hidden>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openCodeReviewModal"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span><b>Code review</b><small>Gamma reviews a change against the guides</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="fix"><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg><span><b>Fix failing tests</b><small>Fix the code until the tests pass, proven red then green</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="workspace"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span><b>Contract drift</b><small>Frontend calls checked against backend endpoints</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openFlakyChamberModal"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg><span><b>Flaky Tests</b><small>Rerun a test to catch flakiness</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openBisectModal"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg><span><b>Git Bisect</b><small>Find the commit that broke a test</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openVisualQAModal"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span><b>Visual QA</b><small>Accessibility and layout checks on your pages</small></span></button>
@@ -456,6 +458,7 @@
           <button type="button" class="action-pill-btn tb-menu-btn" id="menuBtn-tools" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-tools">Tools<svg class="tb-chev" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="tb-menu-panel" id="menu-tools" role="menu" aria-labelledby="menuBtn-tools" hidden>
             <button type="button" role="menuitem" tabindex="-1" data-fn="startTour"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span><b>Take the tour</b><small>A two-minute walk through the studio</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="guard"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span><b>Command guard</b><small>Risky commands the agents were stopped from running</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openFlightRecorderModal"><svg class="i" aria-hidden="true"><use href="#i-film"/></svg><span><b>Flight Recorder</b><small>Step through what each run did</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openReplayModal"><svg class="i" aria-hidden="true"><use href="#i-film"/></svg><span><b>Replay</b><small>Replay a past agent session</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openTerminalSidecar" data-arg="apex"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg><span><b>Terminal</b><small>The agents' command line</small></span></button>
@@ -723,6 +726,9 @@
         <button class="ws-tab" role="tab" data-tab="app" onclick="wsTab('app')">New app</button>
         <button class="ws-tab" role="tab" data-tab="devops" onclick="wsTab('devops')">DevOps desk</button>
         <button class="ws-tab" role="tab" data-tab="research" onclick="wsTab('research')">Research desk</button>
+        <button class="ws-tab" role="tab" data-tab="workspace" onclick="wsTab('workspace')">Workspace</button>
+        <button class="ws-tab" role="tab" data-tab="fix" onclick="wsTab('fix')">Fix tests</button>
+        <button class="ws-tab" role="tab" data-tab="guard" onclick="wsTab('guard')">Command guard</button>
         <button class="ws-tab" role="tab" data-tab="know" onclick="wsTab('know')">Know-how</button>
         <button class="ws-tab" role="tab" data-tab="setup" onclick="wsTab('setup')">Setup <span class="dot" id="wsSetupDot"></span></button>
       </div>
@@ -777,6 +783,42 @@
         </form>
         <div class="ws-msg" id="wsResearchMsg" role="status"></div>
         <div id="wsResearch" class="ws-list"></div>
+      </div>
+      <div class="ws-pane" id="ws-workspace" role="tabpanel">
+        <p class="ws-help">Real products span several repos. List them here (saved in <code>.devsquad/workspace.json</code>), give one goal, and the squad changes each repo with its own tests. The contract drift guard then checks every frontend API call against the backend endpoints, and the change is applied only when every repo is green.</p>
+        <div id="wsRepos" class="ws-list"></div>
+        <form class="ws-row" onsubmit="event.preventDefault(); wsAddRepo();">
+          <input class="chat-input" id="wsRepoName" maxlength="40" placeholder="Name, e.g. web" aria-label="Repo name" style="max-width:130px;">
+          <input class="chat-input" id="wsRepoPath" maxlength="300" placeholder="Folder, e.g. ../web" aria-label="Repo folder">
+          <select id="wsRepoRole" aria-label="Role"><option value="frontend">Frontend</option><option value="backend">Backend</option><option value="library">Library</option><option value="app">App (both)</option></select>
+          <button class="action-pill-btn" type="submit">Add repo</button>
+        </form>
+        <div class="ws-msg" id="wsRepoMsg" role="status"></div>
+        <div class="ws-section"><h5>Contract drift</h5><div id="wsContracts" class="ws-help" style="margin:0;">Checking…</div></div>
+        <form class="ws-row" onsubmit="event.preventDefault(); wsRunGroup();">
+          <input class="chat-input" id="wsGroupGoal" maxlength="400" placeholder="One goal for every repo, e.g. Add a phone number to the user profile" aria-label="Goal across repos">
+          <button class="action-pill-btn primary" type="submit" id="wsGroupBtn">Run across repos</button>
+        </form>
+        <div class="ws-msg" id="wsGroupMsg" role="status"></div>
+        <div id="wsGroups" class="ws-list"></div>
+      </div>
+      <div class="ws-pane" id="ws-fix" role="tabpanel">
+        <p class="ws-help">Runs your tests in a throwaway copy. If they fail, Apex finds the code file the failure points at and Alpha fixes that code, never the tests, until the whole suite passes. The original failure is the proof, and the fix waits on the Review Desk.</p>
+        <form class="ws-row" onsubmit="event.preventDefault(); wsFix();">
+          <input class="chat-input" id="wsFixCmd" maxlength="300" placeholder="Test command (optional), e.g. python3 -m pytest tests/test_calc.py" aria-label="Test command">
+          <button class="action-pill-btn primary" type="submit" id="wsFixBtn">Fix failing tests</button>
+        </form>
+        <div class="ws-msg" id="wsFixMsg" role="status"></div>
+        <div id="wsFix"></div>
+      </div>
+      <div class="ws-pane" id="ws-guard" role="tabpanel">
+        <p class="ws-help">Every command DevSquad runs for you (tests, the flaky test chamber, git bisect) is checked first. Commands that can destroy work, such as <code>rm -rf</code>, <code>git reset --hard</code>, force pushes or <code>curl | sh</code>, are stopped and listed here. Allow an exact command only after you've looked at it.</p>
+        <form class="ws-row" onsubmit="event.preventDefault(); wsGuardCheck();">
+          <input class="chat-input" id="wsGuardCmd" maxlength="300" placeholder="Try a command, e.g. npm test" aria-label="Command to check">
+          <button class="action-pill-btn" type="submit">Check it</button>
+        </form>
+        <div class="ws-msg" id="wsGuardMsg" role="status"></div>
+        <div id="wsGuard" class="ws-list"></div>
       </div>
       <div class="ws-pane" id="ws-know" role="tabpanel">
         <p class="ws-help">Each teammate keeps field guides with fundamentals and decision rules. When a task is assigned, they look up what fits and decide from it, naming the guide. Add your own guides as Markdown files in <code>.devsquad/knowledge/</code>.</p>
@@ -3159,6 +3201,31 @@ def fetch_user_profile(user_id: str, db_pool=None):
           </div>
         ` : `<div style="font-size:11px;color:var(--dim);margin:6px 0;">No automated test run recorded.</div>`;
 
+        const tdd = t.tdd || {}, rv = t.review || {};
+        const sevColor = s => s === "high" ? "var(--bad)" : s === "medium" ? "var(--warn)" : "var(--dim)";
+        const step = (label, ev, good) => ev ? `<div style="flex:1 1 200px;min-width:0;padding:8px;border-radius:6px;border:1px solid ${good ? "var(--ok)" : "var(--bad)"};">
+            <div style="font-weight:700;font-size:11px;color:${good ? "var(--ok)" : "var(--bad)"};">${label}</div>
+            <div style="font-family:var(--f-mono);font-size:10px;color:var(--dim);margin-top:3px;overflow-wrap:anywhere;">${escHtml(ev.command || "")}</div>
+            ${ev.summary ? `<pre style="font-size:10px;white-space:pre-wrap;max-height:90px;overflow-y:auto;margin:6px 0 0;">${escHtml(ev.summary)}</pre>` : ""}</div>` : "";
+        const tddBanner = tdd.red ? `
+          <div style="padding:10px;border-radius:6px;margin:10px 0;border:1px solid ${tdd.proven ? "var(--ok)" : "var(--warn)"};background:var(--lot);">
+            <div style="font-weight:700;font-size:11.5px;color:${tdd.proven ? "var(--ok)" : "var(--warn)"};">${tdd.proven ? "✓ Proven TDD" : "⚠ Not proven"}: ${escHtml(tdd.verdict || "")}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+              ${step(tdd.red.passed ? "Before the change: the test passed (it should have failed)" : "Before the change: the test failed ✓", tdd.red, !tdd.red.passed)}
+              ${step(tdd.green && tdd.green.passed ? "After the change: all tests pass ✓" : "After the change: tests still fail", tdd.green, tdd.green && tdd.green.passed)}
+            </div>
+            ${tdd.rewrites || tdd.heals ? `<div style="font-size:10.5px;color:var(--dim);margin-top:6px;">${tdd.rewrites ? `Test rewritten ${tdd.rewrites}× because it passed too early. ` : ""}${tdd.heals ? `Code fixed ${tdd.heals}× to go green.` : ""}</div>` : ""}
+          </div>` : "";
+        const fresh = rv.fresh, pats = rv.patterns, con = rv.contracts;
+        const reviewsHtml = (fresh || pats || con) ? `
+          <div style="padding:10px;border-radius:6px;margin:10px 0;border:1px solid var(--line);background:var(--lot);display:flex;flex-direction:column;gap:8px;">
+            ${fresh ? `<div><b style="font-size:11.5px;">Fresh-eyes review</b> <span style="font-size:10.5px;color:var(--dim);">(saw only the goal and the diff${fresh.model ? ", " + escHtml(fresh.model) : ""})</span>
+              <div style="font-size:11px;margin-top:3px;">${fresh.verdict === "pass" ? '<span style="color:var(--ok);">No problems found.</span>' : fresh.findings && fresh.findings.length ? fresh.findings.map(f => `<div><b style="color:${sevColor(f.severity)};">${escHtml(f.severity)}</b> ${f.file ? `<code>${escHtml(f.file)}${f.line ? ":" + f.line : ""}</code> ` : ""}${escHtml(f.message)}</div>`).join("") : escHtml(fresh.note || fresh.verdict)}</div>
+              <button class="action-pill-btn" style="font-size:10.5px;margin-top:4px;" onclick="rerunFreshReview('${t.task_id}', this)">Review again</button></div>` : ""}
+            ${pats ? `<div><b style="font-size:11.5px;">Gamma's pattern review</b><div style="font-size:11px;margin-top:3px;">${escHtml(pats.summary)}${(pats.findings || []).slice(0, 6).map(f => `<div><b style="color:${sevColor(f.severity)};">${escHtml(f.severity)}</b> <code>${escHtml(f.file)}${f.line ? ":" + f.line : ""}</code> ${escHtml(f.message)}</div>`).join("")}</div></div>` : ""}
+            ${con ? `<div><b style="font-size:11.5px;">Contract drift</b><div style="font-size:11px;margin-top:3px;color:${con.breaking && con.breaking.length ? "var(--bad)" : "inherit"};">${escHtml(con.summary)}${(con.breaking || []).map(b => `<div>✗ ${escHtml(b.message)}</div>`).join("")}</div></div>` : ""}
+          </div>` : "";
+
         const diffsHtml = (t.diffs || []).map(d => {
           const lines = (d.patch_text || "").split("\n").map(l => {
             if (l.startsWith("+")) return `<div style="color:var(--ok);background:rgba(61,220,151,0.08);">${escHtml(l)}</div>`;
@@ -3191,10 +3258,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
               <button class="action-pill-btn" onclick="openCodeReviewModal('staged:${t.task_id}')" style="font-size:11px;">Review code</button>
               <button class="action-pill-btn" onclick="openShipModal('${t.task_id}')" style="font-size:11px;">Ship…</button>
               <button class="action-pill-btn" onclick="rollbackTask('${t.task_id}')" style="font-size:11px;">Rollback</button>
-              <button class="action-pill-btn primary" onclick="applyTask('${t.task_id}')" style="font-size:11px;">Apply to Workspace</button>
+              <button class="action-pill-btn primary" onclick="applyTask('${t.task_id}', ${t.status === "unproven"})" style="font-size:11px;">Apply to Workspace</button>
             </div>
           </div>
+          ${tddBanner}
           ${testBanner}
+          ${reviewsHtml}
           <div class="teach">
             <b>Teach the team</b>
             <div class="row"><label><input type="radio" name="lessonVerdict" value="keep"> Keep doing this</label><label><input type="radio" name="lessonVerdict" value="avoid"> Don't do this again</label><label><input type="checkbox" id="lessonReject"> Also reject this change</label></div>
@@ -3213,10 +3282,16 @@ def fetch_user_profile(user_id: str, db_pool=None):
       }
     }
 
-    async function applyTask(taskId) {
-      if (!confirm(`Apply changes from ${taskId} directly to your working tree? (Backups will be created)`)) return;
+    async function rerunFreshReview(taskId, btn) {
+      btn.disabled = true; btn.textContent = "Reviewing…";
+      await v6(`review/${encodeURIComponent(taskId)}/fresh`, "POST", {});
+      selectReviewTask(taskId);
+    }
+    async function applyTask(taskId, unproven = false) {
+      if (unproven && !confirm(`The test for ${taskId} never failed, so nothing proves this change works. Apply it anyway? (Backups will be created)`)) return;
+      if (!unproven && !confirm(`Apply changes from ${taskId} directly to your working tree? (Backups will be created)`)) return;
       try {
-        const res = await fetch(`/api/apply?id=${encodeURIComponent(taskId)}`, { method: "POST" });
+        const res = await fetch(`/api/apply?id=${encodeURIComponent(taskId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: unproven }) });
         const data = await res.json();
         if (data.success) {
           alert(`Successfully applied task ${taskId} to workspace!`);
@@ -4848,6 +4923,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (tab === "plan") { const n = typeof attachedFiles !== "undefined" ? attachedFiles.size : 0; document.getElementById("wsPlanFiles").textContent = n ? `Apex will read ${n} attached file${n > 1 ? "s" : ""}.` : "Tip: attach briefs, PDFs or mockups in Files first, and Apex will read them."; }
       if (tab === "setup") wsLoadSetup();
       if (tab === "know") wsLoadKnow();
+      if (tab === "workspace") wsLoadWorkspace();
+      if (tab === "guard") wsLoadGuard();
     }
 
     // Board
@@ -4904,6 +4981,105 @@ def fetch_user_profile(user_id: str, db_pool=None):
       wsSay("wsBoardMsg", r.ok ? `Added ${r.data.imported} issue${r.data.imported === 1 ? "" : "s"}. ${r.data.already_on_board} already on the board.` : r.data.error, r.ok ? "ok" : "bad");
       wsLoadBoard();
     }
+
+    // ----- v0.6: workspace, contract drift, fix tests, command guard -----
+    async function v6(path, method = "GET", body) {
+      try {
+        const res = await fetch("/api/v6/" + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+        const data = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, data };
+      } catch (e) {
+        return { ok: false, status: 0, data: { error: "The studio server isn't answering. Is it still running?" } };
+      }
+    }
+    let wsRepoList = [];
+    async function wsLoadWorkspace() {
+      const r = await v6("workspace");
+      if (!r.ok) { wsSay("wsRepoMsg", r.data.error || "Couldn't read the workspace.", "bad"); return; }
+      wsRepoList = r.data.configured ? r.data.repos : [];
+      document.getElementById("wsRepos").innerHTML = r.data.repos.map(x => `
+        <div class="ws-section" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px;">
+          <b>${wsEsc(x.name)}</b><span class="ws-chip">${wsEsc(x.role)}</span>
+          <span class="ws-help" style="margin:0;">${wsEsc(x.languages.join(", ") || "no code found")} · ${x.branch ? "on " + wsEsc(x.branch) : "not a git repo"}${x.changed_files ? ` · ${x.changed_files} changed file${x.changed_files > 1 ? "s" : ""}` : ""}</span>
+          <code style="font-size:11px;color:var(--dim);overflow-wrap:anywhere;">${wsEsc(x.path)}</code>
+        </div>`).join("") + (r.data.configured ? "" : `<p class="ws-help" style="margin:0;">Only this project so far. Add your other repos below.</p>`);
+      wsLoadContracts(); wsLoadGroups();
+    }
+    async function wsAddRepo() {
+      const name = document.getElementById("wsRepoName").value.trim(), path = document.getElementById("wsRepoPath").value.trim(), role = document.getElementById("wsRepoRole").value;
+      if (!name || !path) { wsSay("wsRepoMsg", "Give the repo a name and its folder.", "bad"); return; }
+      const repos = wsRepoList.map(x => ({ name: x.name, path: x.path, role: x.role })).filter(x => x.name !== name).concat([{ name, path, role }]);
+      const r = await v6("workspace", "POST", { repos });
+      wsSay("wsRepoMsg", r.ok ? `Added ${name}.` : r.data.error, r.ok ? "ok" : "bad");
+      if (r.ok) { document.getElementById("wsRepoName").value = ""; document.getElementById("wsRepoPath").value = ""; wsLoadWorkspace(); }
+    }
+    async function wsLoadContracts() {
+      const box = document.getElementById("wsContracts"), r = await v6("contracts");
+      if (!r.ok) { box.textContent = r.data.error || "Couldn't check contracts."; return; }
+      const c = r.data;
+      box.innerHTML = `<p style="margin:0 0 6px;">${wsEsc(c.summary)}</p>` + (c.findings.length ? `<ul>${c.findings.map(f => `<li><span class="ws-chip" style="background:var(--bad-bg);color:var(--bad);">${f.kind === "method" ? "wrong method" : "missing"}</span> ${wsEsc(f.message)}</li>`).join("")}</ul>` : "");
+    }
+    async function wsLoadGroups() {
+      const r = await v6("workspace/groups"), box = document.getElementById("wsGroups");
+      if (!r.ok || !r.data.groups.length) { box.innerHTML = ""; return; }
+      box.innerHTML = r.data.groups.map(g => {
+        const green = g.members.every(m => m.status === "tested_green" || m.status === "applied"), applied = g.members.every(m => m.status === "applied");
+        const breaking = (g.contracts && g.contracts.breaking) || [];
+        return `<div class="ws-section"><h5>${wsEsc(g.goal)}</h5>
+          <ul>${g.members.map(m => `<li><b>${wsEsc(m.repo)}</b>: ${wsEsc(m.status.replace("_", " "))}${m.files ? ` · ${wsEsc(m.files.join(", "))}` : ""}${m.tdd ? `<br><span class="ws-help">${wsEsc(m.tdd)}</span>` : ""}</li>`).join("")}</ul>
+          <p class="ws-help" style="margin:0;color:${breaking.length ? "var(--bad)" : "inherit"};">${wsEsc(g.contracts ? g.contracts.summary : "")}${breaking.length ? " " + breaking.map(b => wsEsc(b.message)).join(" ") : ""}</p>
+          <div class="ws-row">${applied ? `<span class="ws-chip">Applied</span>` : `<button class="action-pill-btn ${green && !breaking.length ? "primary" : ""}" onclick="wsApplyGroup('${g.id}', ${!(green && !breaking.length)})">${green && !breaking.length ? "Apply to every repo" : "Apply anyway…"}</button>`}</div></div>`;
+      }).join("");
+    }
+    async function wsRunGroup() {
+      const goal = document.getElementById("wsGroupGoal").value.trim(), btn = document.getElementById("wsGroupBtn");
+      if (!goal) { wsSay("wsGroupMsg", "Describe the change first.", "bad"); return; }
+      wsBusy(btn, true, "Squad working in each repo…"); wsSay("wsGroupMsg", "The squad is changing each repo in turn, test first. This takes a while with a local model.");
+      const r = await v6("workspace/run", "POST", { goal });
+      wsBusy(btn, false);
+      wsSay("wsGroupMsg", r.ok ? "Done. Review the change below." : r.data.error, r.ok ? "ok" : "bad");
+      wsLoadGroups();
+    }
+    async function wsApplyGroup(id, risky) {
+      if (risky && !confirm("Not every repo is green, or a contract breaks. Apply to every repo anyway?")) return;
+      if (!risky && !confirm("Apply this change to every repo? Backups are kept.")) return;
+      const r = await v6(`workspace/groups/${id}/apply`, "POST", { force: !!risky });
+      wsSay("wsGroupMsg", r.ok ? "Applied to every repo." : r.data.error, r.ok ? "ok" : "bad");
+      wsLoadGroups();
+    }
+    async function wsFix() {
+      const btn = document.getElementById("wsFixBtn"), box = document.getElementById("wsFix");
+      wsBusy(btn, true, "Running tests…"); wsSay("wsFixMsg", "Running your tests in a throwaway copy…"); box.innerHTML = "";
+      const r = await v6("fix", "POST", { command: document.getElementById("wsFixCmd").value.trim() });
+      wsBusy(btn, false);
+      if (!r.ok) { wsSay("wsFixMsg", r.data.error, "bad"); return; }
+      const t = r.data, ok = t.status === "tested_green";
+      wsSay("wsFixMsg", ok ? "Fixed. The change is waiting on the Review Desk." : "Not fixed yet. Look at it on the Review Desk.", ok ? "ok" : "bad");
+      box.innerHTML = `<div class="ws-section"><h5>${wsEsc(t.goal)}</h5><p class="ws-help" style="margin:0;">${wsEsc(t.tdd.verdict || "")} Changed: ${wsEsc(t.files.join(", "))}.</p>
+        <div class="ws-row"><button class="action-pill-btn primary" onclick="closeWorkshop(); openReviewDesk(); setTimeout(() => selectReviewTask('${wsEsc(t.task_id)}'), 300);">Open on the Review Desk</button></div></div>`;
+      if (typeof loadReviewTasks === "function") loadReviewTasks();
+    }
+    async function wsLoadGuard() {
+      const r = await v6("guard"), box = document.getElementById("wsGuard");
+      if (!r.ok) { wsSay("wsGuardMsg", r.data.error, "bad"); return; }
+      const blocked = r.data.blocked.slice().reverse(), seen = new Set();
+      const rows = blocked.filter(b => !seen.has(b.command) && seen.add(b.command));
+      box.innerHTML = (rows.length ? rows.map(b => `<div class="ws-section"><code style="overflow-wrap:anywhere;">${wsEsc(b.command)}</code>
+          <p class="ws-help" style="margin:0;"><span class="ws-chip" style="background:var(--bad-bg);color:var(--bad);">${wsEsc(b.rule)}</span> ${wsEsc(b.reason)} Stopped in: ${wsEsc(b.where)}, ${new Date(b.time * 1000).toLocaleString()}.</p>
+          ${r.data.allowed.includes(b.command) ? `<span class="ws-chip">Allowed</span>` : `<div class="ws-row"><button class="action-pill-btn" data-cmd="${wsEsc(b.command)}" onclick="wsGuardAllow(this.dataset.cmd)">Allow this exact command</button></div>`}</div>`).join("")
+        : `<p class="ws-help">Nothing has been stopped yet.</p>`)
+        + (r.data.allowed.length ? `<div class="ws-section"><h5>Allowed by you</h5><ul>${r.data.allowed.map(a => `<li><code>${wsEsc(a)}</code> <button class="action-pill-btn" style="font-size:11px;" data-cmd="${wsEsc(a)}" onclick="wsGuardForget(this.dataset.cmd)">Forget</button></li>`).join("")}</ul></div>` : "");
+    }
+    async function wsGuardCheck() {
+      const r = await v6("guard/check", "POST", { command: document.getElementById("wsGuardCmd").value });
+      if (!r.ok) { wsSay("wsGuardMsg", r.data.error, "bad"); return; }
+      wsSay("wsGuardMsg", r.data.allowed ? "This command would run." : `This would be stopped (${r.data.rule}): ${r.data.reason}`, r.data.allowed ? "ok" : "bad");
+    }
+    async function wsGuardAllow(cmd) {
+      if (!confirm(`Allow this exact command to run from now on?\n\n${cmd}`)) return;
+      const r = await v6("guard/allow", "POST", { command: cmd }); wsSay("wsGuardMsg", r.ok ? "Allowed." : r.data.error, r.ok ? "ok" : "bad"); wsLoadGuard();
+    }
+    async function wsGuardForget(cmd) { await v6("guard/forget", "POST", { command: cmd }); wsLoadGuard(); }
 
     // Research desk
     async function wsResearch() {
