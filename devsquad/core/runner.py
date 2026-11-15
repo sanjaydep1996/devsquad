@@ -10,6 +10,8 @@ import time
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from .command_guard import CommandGuard
+
 
 @dataclass
 class TestRunResult:
@@ -24,15 +26,22 @@ class TestRunResult:
 class SandboxRunner:
     """Executes local test harnesses with timeouts and structured diagnosis."""
 
-    def __init__(self, root: Optional[pathlib.Path] = None, timeout_s: float = 60.0):
+    def __init__(self, root: Optional[pathlib.Path] = None, timeout_s: float = 60.0, guard: Optional[CommandGuard] = None):
         self.root = (root or pathlib.Path.cwd()).resolve()
         self.timeout_s = timeout_s
+        # Commands are checked against the project's guard; a sandbox copy passes the real project's guard
+        self.guard = guard or CommandGuard(self.root)
 
     def run_tests(self, command: Optional[List[str]] = None) -> TestRunResult:
         """Runs the test suite and captures output."""
         cmd = command or ["pytest", "-v"]
         cmd_str = " ".join(cmd)
         start = time.time()
+        verdict = self.guard.enforce(cmd, "test run")
+        if not verdict.allowed:
+            msg = (f"Not run: blocked by the command guard ({verdict.rule}). {verdict.reason} "
+                   "Allow this exact command in Tools → Command guard if you trust it.")
+            return TestRunResult(passed=False, exit_code=126, duration_s=0.0, command=cmd_str, output=msg, failure_summary=msg)
 
         try:
             proc = subprocess.run(

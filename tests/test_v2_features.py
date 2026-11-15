@@ -3,6 +3,10 @@
 
 """Unit tests for DevSquad Studio v0.2.0 features."""
 
+try:
+    import offline  # noqa: F401  (never talk to a real local model)
+except ImportError:
+    from tests import offline  # noqa: F401
 import pathlib
 import tempfile
 import unittest

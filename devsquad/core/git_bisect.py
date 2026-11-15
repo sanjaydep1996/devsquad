@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 from typing import Any, Callable, Dict, List, Optional
+from .command_guard import CommandGuard
 
 
 class AutonomousBisect:
@@ -136,6 +137,10 @@ class AutonomousBisect:
             return {"status": "error", "error": f"The test command can't be read: {e}"}
         if not argv:
             return {"status": "error", "error": "Give the command that shows the failure, for example: python3 -m pytest tests/test_login.py"}
+        verdict = CommandGuard(self.repo_root).enforce(argv, "git bisect")
+        if not verdict.allowed:
+            return {"status": "blocked", "rule": verdict.rule,
+                    "error": f"Not run: blocked by the command guard. {verdict.reason} Allow it in Tools → Command guard if you trust it."}
         commits = self.get_commit_history(count=max(2, int(lookback)))
         if len(commits) < 2:
             return {"status": "error", "error": f"Need at least 2 commits to bisect, found {len(commits)}."}

@@ -50,6 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     # apply
     p_apply = sub.add_parser("apply", help="Apply staged task diffs directly to the repository")
     p_apply.add_argument("task_id", help="Task ID to apply")
+    p_apply.add_argument("--force", action="store_true", help="Apply even though its test never failed (not proven)")
 
     # rollback
     p_rollback = sub.add_parser("rollback", help="Rollback previously applied task from backup")
@@ -109,6 +110,8 @@ def run_task(args: argparse.Namespace) -> int:
     print("-" * 65)
     status_icon = "✅" if staged.status == "tested_green" else "⚠️"
     print(f"{status_icon} \033[1mTask {staged.task_id} completed: status={staged.status}\033[0m")
+    if staged.tdd:
+        print(f"• Proven TDD: {staged.tdd.get('verdict', '')}")
     print(f"• Git Branch: \033[1;35m{staged.git_branch}\033[0m")
     print(f"• Diffs Staged: {len(staged.diffs)} file(s)")
     for d in staged.diffs:
@@ -196,7 +199,7 @@ def run_review(args: argparse.Namespace) -> int:
 def run_apply(args: argparse.Namespace) -> int:
     staging = StagingDeck(pathlib.Path.cwd())
     try:
-        results = staging.apply_task(args.task_id)
+        results = staging.apply_task(args.task_id, force=args.force)
         print(f"\n\033[1;32m✓ Staged changes applied to codebase:\033[0m")
         for r in results:
             print(f"  • {r}")

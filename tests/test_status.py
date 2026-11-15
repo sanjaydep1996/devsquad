@@ -3,6 +3,10 @@
 
 """Status answers: "What is Delta working on?" gets facts DevSquad actually has, never invented progress."""
 
+try:
+    import offline  # noqa: F401  (never talk to a real local model)
+except ImportError:
+    from tests import offline  # noqa: F401
 import pathlib
 import tempfile
 import unittest

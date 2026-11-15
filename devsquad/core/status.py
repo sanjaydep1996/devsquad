@@ -27,7 +27,7 @@ TEAM = {
     "zeta_docs": ("Zeta", "docs", ["zeta", "docs", "technical writer"]),
     "delta_devops": ("Delta", "prepares the branch and commit message", ["delta", "devops", "dev ops"]),
 }
-WAITING_REVIEW = ("staged", "tested_green", "tested_red")
+WAITING_REVIEW = ("staged", "tested_green", "tested_red", "unproven")
 
 # A message is a status question only if it matches one of these. Plain tasks such as
 # "Fix the blocked user bug" must not match, so each pattern needs question wording.
@@ -149,7 +149,7 @@ class StatusReporter:
                 working_on = f"\"{goal}\" has just started. {name} {TEAM[agent_id][1]} when it reaches their stage."
         last = tasks[0] if tasks else None
         outcome = {"tested_green": "tests passed", "tested_red": "tests failed", "applied": "applied to the repo",
-                   "rejected": "rejected", "staged": "staged"}
+                   "rejected": "rejected", "staged": "staged", "unproven": "test never failed, not proven"}
         last_done = f"Last finished task: \"{last.goal}\" ({outcome.get(last.status, last.status)})." if last and agent_id in STAGE_ORDER else ""
         return {"id": agent_id, "name": name, "state": state, "working_on": working_on, "last_done": last_done}
 
@@ -184,7 +184,7 @@ class StatusReporter:
     def _decisions(tasks: List[StagedTask]) -> List[str]:
         waiting = [t for t in tasks if t.status in WAITING_REVIEW]
         decisions = [
-            f"\"{t.goal}\" is waiting in the Review Desk ({'tests passed' if t.status == 'tested_green' else 'tests failed' if t.status == 'tested_red' else 'not tested'}). Apply it or reject it."
+            f"\"{t.goal}\" is waiting in the Review Desk ({'tests passed' if t.status == 'tested_green' else 'tests failed' if t.status == 'tested_red' else 'its test never failed, so it is not proven' if t.status == 'unproven' else 'not tested'}). Apply it or reject it."
             for t in waiting[:3]
         ]
         if len(waiting) > 3:

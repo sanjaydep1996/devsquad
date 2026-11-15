@@ -12,6 +12,7 @@ import sys
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional
+from ..llm import endpoints
 
 RECOMMENDED_MODEL = "qwen2.5-coder:7b"
 VISION_MODELS = ("llava", "llama3.2-vision", "moondream", "bakllava", "minicpm-v", "qwen2.5vl")
@@ -27,10 +28,10 @@ def vision_model(models: List[str]) -> Optional[str]:
 
 
 class SetupCheck:
-    def __init__(self, root: Optional[pathlib.Path] = None, ollama_url: str = "http://localhost:11434",
+    def __init__(self, root: Optional[pathlib.Path] = None, ollama_url: Optional[str] = None,
                  which: Callable[[str], Optional[str]] = shutil.which):
         self.root = (root or pathlib.Path.cwd()).resolve()
-        self.ollama_url = ollama_url.rstrip("/")
+        self.ollama_url = (ollama_url or endpoints.ollama_url()).rstrip("/")
         self.which = which
 
     def _get(self, path: str, timeout: float = 1.5) -> Optional[Dict[str, Any]]:

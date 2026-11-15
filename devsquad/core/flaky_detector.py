@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from .command_guard import CommandGuard
 
 MAX_RUNS = 50
 CLUES = [  # pattern in the failing output, likely cause, what usually fixes it
@@ -68,6 +69,10 @@ class FlakyTestDetector:
             return {"status": "error", "error": f"The test command can't be read: {e}"}
         if not argv:
             return {"status": "error", "error": "Give the test command, for example: python3 -m pytest tests/test_login.py::test_token"}
+        verdict = CommandGuard(self.repo_root).enforce(argv, "flaky test chamber")
+        if not verdict.allowed:
+            return {"status": "blocked", "rule": verdict.rule,
+                    "error": f"Not run: blocked by the command guard. {verdict.reason} Allow it in Tools → Command guard if you trust it."}
         runs = max(2, min(int(runs or 10), MAX_RUNS))
         run = run or subprocess.run
         results: List[Dict[str, Any]] = []
