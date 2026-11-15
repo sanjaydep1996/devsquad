@@ -63,4 +63,7 @@ class Sandbox:
 
     def run(self, command: List[str]) -> TestRunResult:
         # The real project's guard decides, so what you've allowed there applies here too
-        return SandboxRunner(self.path, timeout_s=self.timeout_s, guard=CommandGuard(self.root)).run_tests(command)
+        # No compiled-module caches: Python checks them by modification time in whole seconds plus size, so a
+        # fix the same length as the code it replaces, written in the same second, would run the old code
+        return SandboxRunner(self.path, timeout_s=self.timeout_s, guard=CommandGuard(self.root),
+                             env={"PYTHONDONTWRITEBYTECODE": "1"}).run_tests(command)

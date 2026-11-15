@@ -26,11 +26,13 @@ class TestRunResult:
 class SandboxRunner:
     """Executes local test harnesses with timeouts and structured diagnosis."""
 
-    def __init__(self, root: Optional[pathlib.Path] = None, timeout_s: float = 60.0, guard: Optional[CommandGuard] = None):
+    def __init__(self, root: Optional[pathlib.Path] = None, timeout_s: float = 60.0, guard: Optional[CommandGuard] = None,
+                 env: Optional[dict] = None):
         self.root = (root or pathlib.Path.cwd()).resolve()
         self.timeout_s = timeout_s
         # Commands are checked against the project's guard; a sandbox copy passes the real project's guard
         self.guard = guard or CommandGuard(self.root)
+        self.env = env or {}
 
     def run_tests(self, command: Optional[List[str]] = None) -> TestRunResult:
         """Runs the test suite and captures output."""
@@ -51,7 +53,7 @@ class SandboxRunner:
                 stderr=subprocess.STDOUT,
                 text=True,
                 timeout=self.timeout_s,
-                env=os.environ.copy(),
+                env={**os.environ, **self.env},
             )
             duration = time.time() - start
             passed = (proc.returncode == 0)

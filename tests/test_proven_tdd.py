@@ -3,6 +3,7 @@
 
 """E1: the relay writes the test first, proves it fails, then makes it pass, all in a sandbox copy."""
 
+import os
 import pathlib
 import sys
 import tempfile
@@ -101,6 +102,21 @@ class ProvenTddTests(unittest.TestCase):
 
 
 class SandboxTests(unittest.TestCase):
+    def test_a_rewritten_file_of_the_same_size_runs_as_rewritten(self):
+        # Python caches compiled modules by modification time (whole seconds) and size. A fix of the
+        # same length written in the same second must still be the code that runs.
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "calc.py").write_text("x = 1\n")
+            check = [PY, "-c", "import calc, sys; sys.exit(0 if calc.x == 2 else 1)"]
+            with Sandbox(root) as box:
+                box.write("calc.py", "x = 3\n")
+                self.assertFalse(box.run(check).passed)
+                stamp = (box.path / "calc.py").stat().st_mtime
+                box.write("calc.py", "x = 2\n")
+                os.utime(box.path / "calc.py", (stamp, stamp))
+                self.assertTrue(box.run(check).passed)
+
     def test_the_sandbox_is_a_throwaway_copy_with_dependencies_linked(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
