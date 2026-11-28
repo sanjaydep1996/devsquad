@@ -57,11 +57,14 @@ class DiffEngine:
     @staticmethod
     def apply_file_change(root: pathlib.Path, file_path: str, new_content: str, backup: bool = True) -> Tuple[bool, str]:
         """Safely writes content to target file with automatic backup."""
+        root_resolved = root.resolve()
         target = (root / file_path).resolve()
 
-        # Prevent directory traversal attacks
-        if not str(target).startswith(str(root.resolve())):
+        # Prevent directory traversal, including symlinks that resolve outside the root
+        if not target.is_relative_to(root_resolved) or target == root_resolved:
             return False, f"Target path escapes repository root: {file_path}"
+        if any(part.lower() == ".git" for part in target.relative_to(root_resolved).parts):
+            return False, f"Refusing to write inside .git: {file_path}"
 
         target.parent.mkdir(parents=True, exist_ok=True)
 

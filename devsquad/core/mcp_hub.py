@@ -8,6 +8,8 @@ import pathlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
+from .. import __version__
+
 
 @dataclass
 class MCPToolDefinition:
@@ -105,7 +107,7 @@ class MCPHub:
                 "id": req_id,
                 "result": {
                     "protocolVersion": "2024-11-05",
-                    "serverInfo": {"name": "DevSquad MCP Desk Hub", "version": "0.3.0"},
+                    "serverInfo": {"name": "DevSquad MCP Desk Hub", "version": __version__},
                     "capabilities": {"tools": {}},
                 },
             }

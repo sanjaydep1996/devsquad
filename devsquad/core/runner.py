@@ -13,6 +13,14 @@ from typing import List, Optional
 from .command_guard import CommandGuard
 
 
+SECRET_MARKERS = ("KEY", "SECRET", "TOKEN", "PASSWORD")
+
+
+def scrubbed_environ() -> dict:
+    """os.environ without variables whose names look like credentials, so generated test code can't read them."""
+    return {k: v for k, v in os.environ.items() if not any(m in k.upper() for m in SECRET_MARKERS)}
+
+
 @dataclass
 class TestRunResult:
     passed: bool
@@ -53,7 +61,7 @@ class SandboxRunner:
                 stderr=subprocess.STDOUT,
                 text=True,
                 timeout=self.timeout_s,
-                env={**os.environ, **self.env},
+                env={**scrubbed_environ(), **self.env},
             )
             duration = time.time() - start
             passed = (proc.returncode == 0)

@@ -44,6 +44,24 @@ from ..core.export import Download
 
 
 MODELS_DIR = pathlib.Path(__file__).resolve().parent.parent / "web" / "models" / "people"
+MAX_JSON_BYTES = 2 * 1024 * 1024
+
+# The studio page uses inline scripts, xterm/three.js from jsDelivr and Google Fonts, and talks to local servers.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self' blob: https://cdn.jsdelivr.net http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; "
+    "worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+)
 
 
 class StudioHandler(http.server.BaseHTTPRequestHandler):
@@ -64,6 +82,11 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
     artifacts_publisher: ArtifactsPublisher = ArtifactsPublisher()
     v5: Optional[V5Api] = None
     v6: Optional[V6Api] = None
+
+    def end_headers(self):
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
+        super().end_headers()
 
     def log_message(self, format, *args):
         # Mute default server access logs to keep terminal clean
@@ -273,12 +296,23 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
 
-        content_length = int(self.headers.get("Content-Length", 0))
+        try:
+            content_length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            content_length = -1
+        if content_length < 0:
+            self.close_connection = True
+            self._serve_json({"error": "Bad Content-Length header."}, status=400)
+            return
         if path == "/api/files":
             # Uploads are raw bytes, so they're handled before the body is read as JSON
             self._upload_file((query.get("name") or [""])[0], content_length)
             return
-        body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+        if content_length > MAX_JSON_BYTES:
+            self.close_connection = True
+            self._serve_json({"error": f"Request body is over the {MAX_JSON_BYTES // (1024 * 1024)} MB limit."}, status=413)
+            return
+        body = self.rfile.read(content_length).decode("utf-8", errors="replace") if content_length > 0 else "{}"
         try:
             payload = json.loads(body)
         except Exception:
@@ -575,7 +609,6 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
     def _send_download(self, file: Download):
         self.send_response(200)
         self.send_header("Content-Type", file.content_type)
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(file.filename)}")
         self.send_header("Content-Length", str(len(file.data)))
         self.end_headers()
@@ -601,7 +634,6 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         # Always a download, never a page: an uploaded .html file must not run on the studio's own address
         self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(safe)}")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
