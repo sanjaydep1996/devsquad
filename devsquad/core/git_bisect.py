@@ -6,6 +6,7 @@
 import pathlib
 import shlex
 import shutil
+import os
 import subprocess
 import tempfile
 from typing import Any, Callable, Dict, List, Optional
@@ -117,7 +118,8 @@ class AutonomousBisect:
         """Checks out one commit in the scratch worktree and runs the test command there. True means it passed."""
         subprocess.run(["git", "checkout", "-q", "--detach", "--force", sha], cwd=str(worktree), check=True, capture_output=True, timeout=60)
         subprocess.run(["git", "clean", "-q", "-fdx"], cwd=str(worktree), check=True, capture_output=True, timeout=60)
-        result = subprocess.run(argv, cwd=str(worktree), capture_output=True, timeout=self.timeout_s)
+        result = subprocess.run(argv, cwd=str(worktree), capture_output=True, timeout=self.timeout_s,
+                                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         return result.returncode == 0
 
     def bisect_with_test_command(

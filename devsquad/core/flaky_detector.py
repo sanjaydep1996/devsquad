@@ -79,7 +79,7 @@ class FlakyTestDetector:
         started = time.monotonic()
         for i in range(runs):
             seed = random.randint(0, 2 ** 32 - 1)
-            env = dict(os.environ, PYTHONHASHSEED=str(seed))
+            env = dict(os.environ, PYTHONHASHSEED=str(seed), PYTHONDONTWRITEBYTECODE="1")
             t0 = time.monotonic()
             try:
                 proc = run(argv, cwd=str(self.repo_root), env=env, capture_output=True, text=True, timeout=timeout_s)
