@@ -164,23 +164,42 @@ DevSquad breaks engineering work across four specialized personas:
 
 ## 🚀 Quickstart
 
-DevSquad requires **Python 3.10+** and zero external packages.
+DevSquad needs **Python 3.10+** and no other packages.
+
+**1. Install it once**
 
 ```bash
-# 1. Clone DevSquad
 git clone https://github.com/sanjaydep1996/devsquad.git
 cd devsquad
-
-# 2. Run in any repository you are working on
-python3 -m devsquad.cli init
-
-# 3. Launch the visual DevSquad Studio (Zero external dependencies)
-python3 -m devsquad.cli up
-
-# OR launch with FastAPI, Uvicorn & real-time WebSockets
-pip install -e ".[server]"
-devsquad up --fastapi
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
 ```
+
+This puts a `devsquad` command in that virtual environment. In a new terminal, run `source ~/devsquad/.venv/bin/activate` again (use your clone's path), or call `~/devsquad/.venv/bin/devsquad` directly.
+
+**2. Run it in your own project**
+
+```bash
+cd ~/code/your-project
+devsquad init        # what DevSquad sees: languages, test runner, files
+devsquad up          # the Studio at http://localhost:8080
+```
+
+DevSquad works on the folder you start it in. Its runs, plans and settings go in `.devsquad/` in that folder, so add `.devsquad/` to your `.gitignore`. Nothing else in your project changes until you click **Apply** on the Review Desk (or run `devsquad apply`), and `devsquad rollback` undoes it.
+
+**3. Add a free local model (optional)**
+
+```bash
+ollama pull qwen2.5-coder:7b     # https://ollama.com
+```
+
+DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates.
+
+| Works without a model | Needs a model to be useful |
+| --- | --- |
+| Review Desk (diffs, apply, rollback), command guard, contract drift, flaky tests, git bisect, licences & SBOM, UAE data guard, standups, test data, alerts, task board, flight recorder, replay | Run a relay (`devsquad task`), fix failing tests (`devsquad fix`), fresh-eyes review, plan then build, new app, research desk, code review |
+
+**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`.
 
 Open `http://localhost:8080` to access the **DevSquad Studio**:
 - **Virtual Office Floor**: Watch Apex, Alpha, Beta, Gamma, Delta, and Zeta collaborate in real-time.
@@ -197,7 +216,7 @@ Open `http://localhost:8080` to access the **DevSquad Studio**:
 Prefer working directly in the terminal? DevSquad provides clean, intuitive CLI commands:
 
 ```bash
-# 1. Initialize DevSquad in your current repo
+# 1. See what DevSquad finds in your current repo
 devsquad init
 
 # 2. Dispatch an autonomous feature relay
