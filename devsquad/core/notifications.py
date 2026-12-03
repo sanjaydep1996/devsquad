@@ -117,12 +117,23 @@ class Notifier:
             events = [e for e in (changes["events"] or []) if e in EVENTS]
             cfg["events"] = events
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._keep_out_of_git()
         self.path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         try:
             os.chmod(self.path, 0o600)
         except OSError:
             pass
         return self.public_config()
+
+    def _keep_out_of_git(self) -> None:
+        """Webhook URLs and bot tokens are secrets: .devsquad/.gitignore lists the file before it is written."""
+        ignore = self.path.parent / ".gitignore"
+        try:
+            lines = ignore.read_text(encoding="utf-8").splitlines() if ignore.is_file() else []
+            if self.path.name not in lines:
+                ignore.write_text("\n".join(lines + [self.path.name]) + "\n", encoding="utf-8")
+        except OSError:
+            pass
 
     def public_config(self) -> Dict[str, Any]:
         c = self.config()

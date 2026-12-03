@@ -68,6 +68,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("action", choices=["list", "allow", "forget"], nargs="?", default="list")
     p_guard.add_argument("command_text", nargs="?", help="The exact command to allow or forget")
 
+    # v0.7
+    p_deps = sub.add_parser("deps", help="Check dependency licenses against the project's (exits 1 on a copyleft conflict)")
+    p_deps.add_argument("--sbom", metavar="FILE", help="Also write a CycloneDX 1.5 SBOM to FILE")
+    sub.add_parser("uae-scan", help="Find Emirates IDs, UAE IBANs, mobiles and TRNs in the code (exits 1 if any)")
+    p_standup = sub.add_parser("standup", help="Each agent's 30-second standup from commits, cards and test runs")
+    p_standup.add_argument("--hours", type=int, default=36, help="Look back this many hours (default: 36)")
+    p_data = sub.add_parser("testdata", help="Seed data from SQL CREATE TABLEs or Pydantic models, saved to .devsquad/synthetic/")
+    p_data.add_argument("schema", help="File with the schema")
+    p_data.add_argument("--rows", type=int, default=10, help="Rows per table (default: 10)")
+    p_data.add_argument("--seed", type=int, default=42, help="Same seed, same data (default: 42)")
+    p_data.add_argument("--fuzz", action="store_true", help="Add edge-case rows and fuzz-cases.json")
+
     return p
 
 
@@ -203,6 +215,11 @@ def run_review(args: argparse.Namespace) -> int:
                     print(f"     {color}{line}\033[0m")
                 if len(d.patch_text.splitlines()) > 15:
                     print(f"     \033[2m... (+{len(d.patch_text.splitlines()) - 15} lines)\033[0m")
+        uae = (t.review or {}).get("uae_data")
+        if uae:
+            print(f"  \033[1;33m⚠ UAE data:\033[0m {uae['summary']}")
+            for f in uae.get("findings", [])[:10]:
+                print(f"     {f['file']}:{f['line']}  {f['kind'].replace('_', ' ')} {f['masked']}  ({f['severity']})")
 
     print(f"\n\033[2mTo apply to workspace: devsquad apply <task_id>\033[0m\n")
     return 0
@@ -307,6 +324,58 @@ def run_guard(args) -> int:
     return 0
 
 
+def run_deps(args) -> int:
+    from .core import dependency_guard
+    root = pathlib.Path.cwd()
+    report = dependency_guard.check(root)
+    print(f"\n  {report['project'] or root.name} ({report['project_license'] or 'no license found'}): {report['summary']}")
+    for i in report["issues"]:
+        print(f"  {'✗' if i['severity'] == 'high' else '•'} {i['severity']}: {i['message']}")
+    if args.sbom:
+        path = dependency_guard.write_sbom(root, pathlib.Path(args.sbom))
+        print(f"  SBOM written to {path}")
+    print()
+    return 0 if report["ok"] else 1
+
+
+def run_uae_scan(args) -> int:
+    from .core.uae_data_guard import scan_tree
+    report = scan_tree(pathlib.Path.cwd())
+    print(f"\n  {report['summary']} ({report.get('files_scanned', 0)} files scanned)")
+    for f in report["findings"]:
+        print(f"  {f['file']}:{f['line']}  {f['kind'].replace('_', ' ')} {f['masked']}  ({f['severity']}) {f['hint']}")
+    if report["findings"]:
+        print(f"\n  {report['law']}")
+    print()
+    return 0 if report["ok"] else 1
+
+
+def run_standup(args) -> int:
+    from .core.speech_standup import build_standup
+    report = build_standup(pathlib.Path.cwd(), since_hours=args.hours)
+    print()
+    for s in report["speakers"]:
+        print(f"  \033[1m{s['agent']}\033[0m ({s['role']}, ~{s['seconds']}s): {s['script']}")
+    print()
+    return 0
+
+
+def run_testdata(args) -> int:
+    from .core import synthetic_data
+    root = pathlib.Path.cwd()
+    try:
+        schema = (root / args.schema).read_text(encoding="utf-8")
+        out = synthetic_data.write(root, schema, rows=max(1, min(args.rows, synthetic_data.MAX_ROWS)), seed=args.seed, fuzz=args.fuzz)
+    except (OSError, ValueError) as e:
+        print(f"\n  {e}\n")
+        return 1
+    print("\n  " + ", ".join(f"{t}: {n} rows" for t, n in out["rows"].items()))
+    for f in out["files"]:
+        print(f"  wrote {f}")
+    print()
+    return 0
+
+
 def main(args: Optional[List[str]] = None) -> int:
     parser = build_parser()
     parsed = parser.parse_args(args)
@@ -331,6 +400,14 @@ def main(args: Optional[List[str]] = None) -> int:
         return run_workspace(parsed)
     elif parsed.command == "guard":
         return run_guard(parsed)
+    elif parsed.command == "deps":
+        return run_deps(parsed)
+    elif parsed.command == "uae-scan":
+        return run_uae_scan(parsed)
+    elif parsed.command == "standup":
+        return run_standup(parsed)
+    elif parsed.command == "testdata":
+        return run_testdata(parsed)
     return 0
 
 

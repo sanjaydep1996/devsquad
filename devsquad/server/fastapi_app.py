@@ -46,6 +46,7 @@ from ..runtime.relay import AutonomousRelay
 from ..runtime.swarm import BugSwarm
 from .v5_api import V5Api
 from .v6_api import V6Api
+from .v7_api import V7Api
 from ..core.replay import build_replay
 
 
@@ -370,6 +371,18 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     @app.post("/api/v6/{route:path}")
     def v6_post(route: str, payload: Optional[Dict[str, Any]] = None):
         status, body = v6.handle("POST", "/api/v6/" + route, payload or {})
+        return JSONResponse(body, status_code=status)
+
+    v7 = V7Api(root)
+
+    @app.get("/api/v7/{route:path}")
+    def v7_get(route: str):
+        status, body = v7.handle("GET", "/api/v7/" + route)
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/v7/{route:path}")
+    def v7_post(route: str, payload: Optional[Dict[str, Any]] = None):
+        status, body = v7.handle("POST", "/api/v7/" + route, payload or {})
         return JSONResponse(body, status_code=status)
 
     @app.post("/api/ask")

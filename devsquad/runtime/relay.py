@@ -18,7 +18,9 @@ from ..core.fixer import suspects
 from ..core.workspace import Workspace
 from ..core.code_review import CodeReviewer
 from ..core.fresh_review import FreshReviewer
+from ..core.notifications import notify_event
 from ..core.staging import StagedTask, StagingDeck
+from ..core.uae_data_guard import scan_diffs
 from ..llm.base import BaseProvider
 
 
@@ -130,6 +132,22 @@ class AutonomousRelay:
         if out["check"]["endpoints"] or out["check"]["calls"] or out["breaking"]:
             task.review["contracts"] = out
             self._log(task, "Gamma", "CONTRACT_DRIFT" if out["breaking"] else "CONTRACTS_OK", out["summary"])
+        # UAE personal data: Emirates IDs, IBANs, mobiles and TRNs the change would add (masked, never the value)
+        uae = scan_diffs(task.diffs)
+        if uae["findings"]:
+            task.review["uae_data"] = uae
+            self._log(task, "Gamma", "UAE_DATA", uae["summary"])
+
+    def stage(self, task: StagedTask) -> StagedTask:
+        """Saves a finished run to the Review Desk and sends the alert the person set up, if any."""
+        self.staging.save_task(task)
+        if task.status == "tested_red":
+            notify_event(self.root, "ci_broken", f"Tests failed: {task.goal[:80]}",
+                         f"{task.task_id} is on the Review Desk; the suite still fails.")
+        else:
+            notify_event(self.root, "task_staged", f"Ready for review: {task.goal[:80]}",
+                         f"{task.task_id} ({task.status.replace('_', ' ')}) is on the Review Desk.")
+        return task
 
     def fix_failing(self, command: Optional[List[str]] = None, task_id: Optional[str] = None) -> StagedTask:
         """Fix my failing test: runs the tests, finds the code the failure points at, and fixes that code
@@ -175,8 +193,7 @@ class AutonomousRelay:
         task.git_branch = git_meta.get("branch", f"fix/{tid}")
         task.artifacts["COMMIT_MSG"] = git_meta.get("commit_message", f"fix: {goal}")
         self._log(task, "Delta", "STAGED", "Ready for review at the Review Desk.")
-        self.staging.save_task(task)
-        return task
+        return self.stage(task)
 
     def run_task(
         self,
@@ -307,5 +324,4 @@ class AutonomousRelay:
         self._log(task, "Delta", "STAGED", f"Branch '{task.git_branch}' prepared. Ready for human review at Review Desk.")
 
         # Save to Staging Deck
-        self.staging.save_task(task)
-        return task
+        return self.stage(task)

@@ -3,6 +3,24 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-03
+### Added
+- **Standups** (`devsquad/core/speech_standup.py`, `devsquad standup`, Workshop → Standup): each agent's 30-second script from recent commits, the task board and test runs, read aloud with the browser's voices.
+- **Test data** (`devsquad/core/synthetic_data.py`, `devsquad testdata`, Workshop → Test data): seed rows from SQL `CREATE TABLE` statements or Pydantic / dataclass models, with UAE names, mobiles, Emirates IDs and IBANs that pass their checksums but belong to no one. Same seed, same data. Optional edge-case rows and fuzz cases; JSON and SQL saved to `.devsquad/synthetic/`.
+- **Licence check and SBOM** (`devsquad/core/dependency_guard.py`, `devsquad deps [--sbom FILE]`, Quality → Licences & SBOM): each direct dependency's licence family checked against the project's; strong copyleft in a permissive project is a conflict and `devsquad deps` exits 1. CycloneDX 1.5 SBOM to download or save.
+- **UAE data guard** (`devsquad/core/uae_data_guard.py`, `devsquad uae-scan`, Quality → UAE data guard): checksum-verified Emirates IDs and UAE IBANs, UAE mobiles and TRNs in the code, masked; ones written to a log or printed are high. Every relay run now checks what its change would add, shown on the Review Desk and in `devsquad review`.
+- **Alerts** (`devsquad/core/notifications.py`, Workshop → Alerts): Slack, Discord, Telegram or desktop notifications when a run is staged for review, a run's tests fail, or a change is applied. Webhooks stay on this computer, shown masked, and the file that holds them is added to `.devsquad/.gitignore` so it can't be committed by accident.
+- `/api/v7/` routes on both the built-in server and the FastAPI server.
+
+### Fixed
+- Undefined `meta_total` in the file tree when a repo had more files than the limit.
+- `apply` checked paths with a string prefix, so a sibling folder such as `/repo_evil` passed as `/repo`; it also refuses `.git` and symlinks that point outside now.
+- Generated test code no longer sees environment variables named like keys, secrets, tokens or passwords.
+- Bisect and the flaky test chamber no longer write `.pyc` files, which made two bisect tests fail on macOS.
+- The local-only check refuses a request with no Host header.
+- The built-in server sends a Content-Security-Policy, nosniff, `X-Frame-Options: DENY` and no-referrer; a bad Content-Length is a 400 and a JSON body over 2 MB a 413.
+- The FastAPI app and the MCP hub report the real version instead of 0.5.1, 0.2.0 and 0.3.0.
+
 ## [0.6.0] - 2026-11-15
 ### Added
 - **Proven TDD** (`devsquad/core/sandbox.py`, `devsquad/runtime/relay.py`): the test is written first and must fail against today's code before any code is written; a test that passes too early is rewritten once. Red and green evidence is saved with the run and shown on the Review Desk. A change whose test never failed has the new status `unproven` and is refused by `apply` unless forced.

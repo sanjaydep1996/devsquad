@@ -33,7 +33,7 @@ LOG_CALL = re.compile(r"\b(log(?:ger)?\.\w+|logging\.\w+|console\.(log|info|warn
                       r"log\.(info|debug|warn|error)|LOG\.\w+|puts\b|fmt\.Print)", re.IGNORECASE)
 
 HINTS = {
-    "emirates_id": "An Emirates ID is personal data. Load test IDs from fixtures made by `devsquad data`, and never commit a real one.",
+    "emirates_id": "An Emirates ID is personal data. Load test IDs from fixtures made by `devsquad testdata`, and never commit a real one.",
     "iban": "A UAE IBAN identifies a person's bank account. Mask it (keep the last 4) anywhere it is stored, shown or logged.",
     "uae_mobile": "A UAE mobile number is personal data. Use clearly fake numbers in code and tests.",
     "trn": "A Tax Registration Number identifies a business or person for VAT. Keep real ones out of source code.",

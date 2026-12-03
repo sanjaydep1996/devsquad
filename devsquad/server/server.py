@@ -39,6 +39,7 @@ from ..runtime.relay import AutonomousRelay
 from ..runtime.swarm import BugSwarm
 from .v5_api import PREFIX as V5_PREFIX, V5Api
 from .v6_api import PREFIX as V6_PREFIX, V6Api
+from .v7_api import PREFIX as V7_PREFIX, V7Api
 from ..core.replay import build_replay
 from ..core.export import Download
 
@@ -82,6 +83,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
     artifacts_publisher: ArtifactsPublisher = ArtifactsPublisher()
     v5: Optional[V5Api] = None
     v6: Optional[V6Api] = None
+    v7: Optional[V7Api] = None
 
     def end_headers(self):
         for name, value in SECURITY_HEADERS:
@@ -119,6 +121,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self._v5("GET", path, {})
         elif path.startswith(V6_PREFIX):
             self._v6("GET", path, {})
+        elif path.startswith(V7_PREFIX):
+            self._v7("GET", path, {})
         elif path == "/api/files":
             self._serve_json({"files": ProjectFiles(self.root).list()})
         elif path.startswith("/api/files/"):
@@ -323,6 +327,9 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             return
         if path.startswith(V6_PREFIX):
             self._v6("POST", path, payload)
+            return
+        if path.startswith(V7_PREFIX):
+            self._v7("POST", path, payload)
             return
 
         if path == "/api/ask":
@@ -597,6 +604,12 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         if StudioHandler.v6 is None or StudioHandler.v6.root != self.root:
             StudioHandler.v6 = _make_v6(self.root, lambda: StudioHandler.relay)
         status, body = StudioHandler.v6.handle(method, path, payload)
+        self._serve_json(body, status=status)
+
+    def _v7(self, method: str, path: str, payload: Dict):
+        if StudioHandler.v7 is None or StudioHandler.v7.root != self.root:
+            StudioHandler.v7 = V7Api(self.root)
+        status, body = StudioHandler.v7.handle(method, path, payload)
         self._serve_json(body, status=status)
 
     def _v5(self, method: str, path: str, payload: Dict):

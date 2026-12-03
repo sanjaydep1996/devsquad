@@ -211,6 +211,12 @@ devsquad apply <task_id>
 
 # 5. Rollback anytime if needed
 devsquad rollback <task_id>
+
+# v0.7: licences, UAE data, standups and test data (deps and uae-scan exit 1 on a finding, for CI)
+devsquad deps --sbom sbom.cdx.json
+devsquad uae-scan
+devsquad standup
+devsquad testdata schema.sql --rows 50
 ```
 
 ---
@@ -320,6 +326,23 @@ List your repos in `.devsquad/workspace.json` (or **Workshop → Workspace**, or
 
 ### 6. 🔗 Contract drift guard
 Reads backend endpoints from OpenAPI files and from FastAPI, Flask, Django, Express and Spring routes, and frontend calls from `fetch`, axios and HttpClient. `/users/{id}`, `/users/:id`, `/users/<int:pk>` and `` `/users/${id}` `` are the same endpoint. It flags calls with no endpoint or the wrong method, and warns when a staged backend change removes an endpoint the frontend still calls. `devsquad contracts` exits 1 on drift, so it works in CI. It compares methods and paths, not request or response fields.
+
+## 🛰️ DevSquad Studio v0.7.0 "Nexus": compliance and the team around the code
+
+### 1. 🎙️ Standups
+**Tools → Standup**, or `devsquad standup`. Apex, Alpha, Beta and Gamma each get about 30 seconds, written from the last day and a half of commits, the task board and test runs. Press Play to hear them in your browser's voices.
+
+### 2. 🧪 Test data
+**Tools → Test data**, or `devsquad testdata schema.sql`. Paste SQL `CREATE TABLE` statements or Pydantic / dataclass models and get realistic rows: UAE names, mobiles, Emirates IDs and IBANs that pass their checksums but belong to no one. The same seed always gives the same data. Add edge-case rows (empty strings, Unicode, SQL-injection strings, limits) for fuzzing.
+
+### 3. 📜 Licences & SBOM
+**Quality → Licences & SBOM**, or `devsquad deps`. Every direct dependency's licence, read from what is installed, against your project's licence: GPL or AGPL in an MIT project is a conflict and `devsquad deps` exits 1. Download a CycloneDX 1.5 SBOM, or `devsquad deps --sbom sbom.cdx.json`.
+
+### 4. 🇦🇪 UAE data guard
+**Quality → UAE data guard**, or `devsquad uae-scan`. Finds Emirates IDs and UAE IBANs (checksums checked, so random numbers aren't flagged), UAE mobiles and TRNs in your code. Only the last digits are shown. Ones printed or logged are marked high, since logs are where personal data leaks under the UAE PDPL. Every change the agents stage is checked too, on the Review Desk.
+
+### 5. 🔔 Alerts
+**Tools → Alerts**. Slack, Discord, Telegram or desktop notifications when a run is ready for review, a run's tests fail, or a change is applied. Webhooks stay in `.devsquad/` on your computer and are shown masked.
 
 ## 🧪 Testing & Verification
 
