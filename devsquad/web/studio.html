@@ -447,6 +447,8 @@
             <button type="button" role="menuitem" tabindex="-1" data-fn="openCodeReviewModal"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span><b>Code review</b><small>Gamma reviews a change against the guides</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="fix"><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg><span><b>Fix failing tests</b><small>Fix the code until the tests pass, proven red then green</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="workspace"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span><b>Contract drift</b><small>Frontend calls checked against backend endpoints</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="deps"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span><b>Licences &amp; SBOM</b><small>Copyleft conflicts and a CycloneDX bill of materials</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="uae"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span><b>UAE data guard</b><small>Emirates IDs, IBANs, mobiles and TRNs in the code</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openFlakyChamberModal"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg><span><b>Flaky Tests</b><small>Rerun a test to catch flakiness</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openBisectModal"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg><span><b>Git Bisect</b><small>Find the commit that broke a test</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openVisualQAModal"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span><b>Visual QA</b><small>Accessibility and layout checks on your pages</small></span></button>
@@ -459,6 +461,9 @@
           <div class="tb-menu-panel" id="menu-tools" role="menu" aria-labelledby="menuBtn-tools" hidden>
             <button type="button" role="menuitem" tabindex="-1" data-fn="startTour"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span><b>Take the tour</b><small>A two-minute walk through the studio</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="guard"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span><b>Command guard</b><small>Risky commands the agents were stopped from running</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="standup"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg><span><b>Standup</b><small>Each agent's 30 seconds, read aloud</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="testdata"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span><b>Test data</b><small>Seed rows from your schema, same seed same data</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openWorkshop" data-arg="alerts"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span><b>Alerts</b><small>Slack, Discord, Telegram or desktop when a run finishes</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openFlightRecorderModal"><svg class="i" aria-hidden="true"><use href="#i-film"/></svg><span><b>Flight Recorder</b><small>Step through what each run did</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openReplayModal"><svg class="i" aria-hidden="true"><use href="#i-film"/></svg><span><b>Replay</b><small>Replay a past agent session</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openTerminalSidecar" data-arg="apex"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg><span><b>Terminal</b><small>The agents' command line</small></span></button>
@@ -729,6 +734,11 @@
         <button class="ws-tab" role="tab" data-tab="workspace" onclick="wsTab('workspace')">Workspace</button>
         <button class="ws-tab" role="tab" data-tab="fix" onclick="wsTab('fix')">Fix tests</button>
         <button class="ws-tab" role="tab" data-tab="guard" onclick="wsTab('guard')">Command guard</button>
+        <button class="ws-tab" role="tab" data-tab="standup" onclick="wsTab('standup')">Standup</button>
+        <button class="ws-tab" role="tab" data-tab="testdata" onclick="wsTab('testdata')">Test data</button>
+        <button class="ws-tab" role="tab" data-tab="deps" onclick="wsTab('deps')">Licences</button>
+        <button class="ws-tab" role="tab" data-tab="uae" onclick="wsTab('uae')">UAE data</button>
+        <button class="ws-tab" role="tab" data-tab="alerts" onclick="wsTab('alerts')">Alerts</button>
         <button class="ws-tab" role="tab" data-tab="know" onclick="wsTab('know')">Know-how</button>
         <button class="ws-tab" role="tab" data-tab="setup" onclick="wsTab('setup')">Setup <span class="dot" id="wsSetupDot"></span></button>
       </div>
@@ -819,6 +829,52 @@
         </form>
         <div class="ws-msg" id="wsGuardMsg" role="status"></div>
         <div id="wsGuard" class="ws-list"></div>
+      </div>
+      <div class="ws-pane" id="ws-standup" role="tabpanel">
+        <p class="ws-help">Each teammate's standup, written from the last day and a half of commits, the task board and test runs. About 30 seconds each. Press Play to hear it in your browser's voices.</p>
+        <div class="ws-row"><button class="action-pill-btn" onclick="wsLoadStandup()">Refresh</button><button class="action-pill-btn primary" id="wsStandupPlay" onclick="wsPlayStandup()">Play</button></div>
+        <div class="ws-msg" id="wsStandupMsg" role="status"></div>
+        <div id="wsStandup" class="ws-list"></div>
+      </div>
+      <div class="ws-pane" id="ws-testdata" role="tabpanel">
+        <p class="ws-help">Paste SQL <code>CREATE TABLE</code> statements or Pydantic / dataclass models. You get realistic rows with UAE names, mobiles, Emirates IDs and IBANs that pass their checksums but belong to no one. The same seed always gives the same data.</p>
+        <textarea id="wsDataSchema" rows="6" maxlength="200000" aria-label="Schema" placeholder="CREATE TABLE tenants (id INT PRIMARY KEY, name TEXT, emirates_id TEXT, rent DECIMAL);"></textarea>
+        <form class="ws-row" onsubmit="event.preventDefault(); wsGenerateData(false);">
+          <label class="ws-help">Rows <input id="wsDataRows" type="number" min="1" max="1000" value="10" style="width:70px;"></label>
+          <label class="ws-help">Seed <input id="wsDataSeed" type="number" min="0" value="42" style="width:90px;"></label>
+          <label class="ws-help"><input id="wsDataFuzz" type="checkbox"> Edge cases</label>
+          <button class="action-pill-btn" type="submit">Preview</button>
+          <button class="action-pill-btn primary" type="button" onclick="wsGenerateData(true)">Save to .devsquad/synthetic</button>
+        </form>
+        <div class="ws-msg" id="wsDataMsg" role="status"></div>
+        <div id="wsData"></div>
+      </div>
+      <div class="ws-pane" id="ws-deps" role="tabpanel">
+        <p class="ws-help">Every direct dependency's licence, read from what is installed here, checked against your project's licence. A strong-copyleft library (GPL, AGPL) in a permissive project is a conflict. Save a CycloneDX 1.5 SBOM for your compliance file. Also <code>devsquad deps</code> in CI.</p>
+        <div class="ws-row"><button class="action-pill-btn" onclick="wsLoadDeps()">Check again</button><button class="action-pill-btn primary" onclick="wsSaveSbom()">Save SBOM</button><a class="action-pill-btn" href="/api/v7/sbom" download="sbom.cdx.json">Download SBOM</a></div>
+        <div class="ws-msg" id="wsDepsMsg" role="status"></div>
+        <div id="wsDeps" class="ws-list"></div>
+      </div>
+      <div class="ws-pane" id="ws-uae" role="tabpanel">
+        <p class="ws-help">Finds real-looking Emirates IDs, UAE IBANs, UAE mobiles and TRNs in your code, checking each checksum so random numbers aren't flagged. Values are never shown, only the last digits. Ones written to a log or printed are marked high. Changes the agents make are checked too, on the Review Desk. Also <code>devsquad uae-scan</code>.</p>
+        <div class="ws-row"><button class="action-pill-btn primary" onclick="wsUaeScan()">Scan the project</button></div>
+        <textarea id="wsUaeText" rows="4" maxlength="500000" aria-label="Text to scan" placeholder="Or paste code or a log to check it"></textarea>
+        <div class="ws-row"><button class="action-pill-btn" onclick="wsUaeScan(true)">Check pasted text</button></div>
+        <div class="ws-msg" id="wsUaeMsg" role="status"></div>
+        <div id="wsUae" class="ws-list"></div>
+      </div>
+      <div class="ws-pane" id="ws-alerts" role="tabpanel">
+        <p class="ws-help">Get told when a run is ready for review, a run's tests fail, or a change is applied. Webhook addresses are stored only on this computer, in <code>.devsquad/</code>, and shown masked.</p>
+        <form class="ws-list" onsubmit="event.preventDefault(); wsSaveAlerts();">
+          <input class="chat-input" id="wsAlertSlack" maxlength="300" placeholder="Slack incoming webhook (https://hooks.slack.com/…)" aria-label="Slack webhook" autocomplete="off">
+          <input class="chat-input" id="wsAlertDiscord" maxlength="300" placeholder="Discord webhook (https://discord.com/api/webhooks/…)" aria-label="Discord webhook" autocomplete="off">
+          <div class="ws-row"><input class="chat-input" id="wsAlertTgToken" maxlength="100" placeholder="Telegram bot token" aria-label="Telegram bot token" autocomplete="off"><input class="chat-input" id="wsAlertTgChat" maxlength="40" placeholder="Telegram chat ID" aria-label="Telegram chat ID" autocomplete="off"></div>
+          <label class="ws-help"><input id="wsAlertDesktop" type="checkbox"> Desktop notifications on this computer</label>
+          <div class="ws-row" id="wsAlertEvents"></div>
+          <div class="ws-row"><button class="action-pill-btn primary" type="submit">Save</button><button class="action-pill-btn" type="button" onclick="wsTestAlert()">Send a test</button></div>
+        </form>
+        <div class="ws-msg" id="wsAlertMsg" role="status"></div>
+        <div id="wsAlerts" class="ws-list"></div>
       </div>
       <div class="ws-pane" id="ws-know" role="tabpanel">
         <p class="ws-help">Each teammate keeps field guides with fundamentals and decision rules. When a task is assigned, they look up what fits and decide from it, naming the guide. Add your own guides as Markdown files in <code>.devsquad/knowledge/</code>.</p>
@@ -3216,13 +3272,14 @@ def fetch_user_profile(user_id: str, db_pool=None):
             </div>
             ${tdd.rewrites || tdd.heals ? `<div style="font-size:10.5px;color:var(--dim);margin-top:6px;">${tdd.rewrites ? `Test rewritten ${tdd.rewrites}× because it passed too early. ` : ""}${tdd.heals ? `Code fixed ${tdd.heals}× to go green.` : ""}</div>` : ""}
           </div>` : "";
-        const fresh = rv.fresh, pats = rv.patterns, con = rv.contracts;
-        const reviewsHtml = (fresh || pats || con) ? `
+        const fresh = rv.fresh, pats = rv.patterns, con = rv.contracts, uae = rv.uae_data;
+        const reviewsHtml = (fresh || pats || con || uae) ? `
           <div style="padding:10px;border-radius:6px;margin:10px 0;border:1px solid var(--line);background:var(--lot);display:flex;flex-direction:column;gap:8px;">
             ${fresh ? `<div><b style="font-size:11.5px;">Fresh-eyes review</b> <span style="font-size:10.5px;color:var(--dim);">(saw only the goal and the diff${fresh.model ? ", " + escHtml(fresh.model) : ""})</span>
               <div style="font-size:11px;margin-top:3px;">${fresh.verdict === "pass" ? '<span style="color:var(--ok);">No problems found.</span>' : fresh.findings && fresh.findings.length ? fresh.findings.map(f => `<div><b style="color:${sevColor(f.severity)};">${escHtml(f.severity)}</b> ${f.file ? `<code>${escHtml(f.file)}${f.line ? ":" + f.line : ""}</code> ` : ""}${escHtml(f.message)}</div>`).join("") : escHtml(fresh.note || fresh.verdict)}</div>
               <button class="action-pill-btn" style="font-size:10.5px;margin-top:4px;" onclick="rerunFreshReview('${t.task_id}', this)">Review again</button></div>` : ""}
             ${pats ? `<div><b style="font-size:11.5px;">Gamma's pattern review</b><div style="font-size:11px;margin-top:3px;">${escHtml(pats.summary)}${(pats.findings || []).slice(0, 6).map(f => `<div><b style="color:${sevColor(f.severity)};">${escHtml(f.severity)}</b> <code>${escHtml(f.file)}${f.line ? ":" + f.line : ""}</code> ${escHtml(f.message)}</div>`).join("")}</div></div>` : ""}
+            ${uae ? `<div><b style="font-size:11.5px;">UAE personal data</b><div style="font-size:11px;margin-top:3px;color:${uae.high ? "var(--bad)" : "var(--warn)"};">${escHtml(uae.summary)}${(uae.findings || []).slice(0, 8).map(f => `<div><code>${escHtml(f.file)}:${f.line}</code> ${escHtml(f.kind.replace(/_/g, " "))} <code>${escHtml(f.masked)}</code> · ${escHtml(f.hint)}</div>`).join("")}</div></div>` : ""}
             ${con ? `<div><b style="font-size:11.5px;">Contract drift</b><div style="font-size:11px;margin-top:3px;color:${con.breaking && con.breaking.length ? "var(--bad)" : "inherit"};">${escHtml(con.summary)}${(con.breaking || []).map(b => `<div>✗ ${escHtml(b.message)}</div>`).join("")}</div></div>` : ""}
           </div>` : "";
 
@@ -3605,7 +3662,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           if (xtermFitAddon) xtermFitAddon.fit();
 
           xtermInstance.writeln("\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m");
-          xtermInstance.writeln("\x1b[1;36m  DEVSQUAD CRT TERMINAL v0.2.0  ─  ATTACHED TO: " + aid.toUpperCase() + "\x1b[0m");
+          xtermInstance.writeln("\x1b[1;36m  DEVSQUAD CRT TERMINAL  ─  ATTACHED TO: " + aid.toUpperCase() + "\x1b[0m");
           xtermInstance.writeln("\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m");
           xtermInstance.writeln("\x1b[90mSession active on sandbox pseudo-terminal. Type commands:\x1b[0m\r\n");
           xtermInstance.write("\x1b[1;33m" + aid + "@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ ");
@@ -4925,6 +4982,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (tab === "know") wsLoadKnow();
       if (tab === "workspace") wsLoadWorkspace();
       if (tab === "guard") wsLoadGuard();
+      if (tab === "standup") wsLoadStandup();
+      if (tab === "deps") wsLoadDeps();
+      if (tab === "alerts") wsLoadAlerts();
     }
 
     // Board
@@ -5058,6 +5118,104 @@ def fetch_user_profile(user_id: str, db_pool=None):
       box.innerHTML = `<div class="ws-section"><h5>${wsEsc(t.goal)}</h5><p class="ws-help" style="margin:0;">${wsEsc(t.tdd.verdict || "")} Changed: ${wsEsc(t.files.join(", "))}.</p>
         <div class="ws-row"><button class="action-pill-btn primary" onclick="closeWorkshop(); openReviewDesk(); setTimeout(() => selectReviewTask('${wsEsc(t.task_id)}'), 300);">Open on the Review Desk</button></div></div>`;
       if (typeof loadReviewTasks === "function") loadReviewTasks();
+    }
+    // ----- v0.7: standup, test data, licences, UAE data, alerts -----
+    async function v7(path, method = "GET", body) {
+      try {
+        const res = await fetch("/api/v7/" + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+        const data = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, data };
+      } catch (e) {
+        return { ok: false, status: 0, data: { error: "The studio server isn't answering. Is it still running?" } };
+      }
+    }
+    let wsStandupData = null;
+    async function wsLoadStandup() {
+      const r = await v7("standup");
+      if (!r.ok) { wsSay("wsStandupMsg", r.data.error || "Couldn't build the standup.", "bad"); return; }
+      wsStandupData = r.data;
+      const src = r.data.sources;
+      wsSay("wsStandupMsg", `From ${src.commits} commit${src.commits === 1 ? "" : "s"}, ${src.tasks} run${src.tasks === 1 ? "" : "s"} and ${src.tests} test result${src.tests === 1 ? "" : "s"}.`);
+      document.getElementById("wsStandup").innerHTML = r.data.speakers.map(s => `<div class="ws-section"><h5>${wsEsc(s.agent)} <span class="ws-chip">${wsEsc(s.role)}</span> <span class="ws-help">~${s.seconds}s</span></h5><p class="ws-help" style="color:var(--ink);">${wsEsc(s.script)}</p></div>`).join("");
+    }
+    function wsPlayStandup() {
+      const btn = document.getElementById("wsStandupPlay");
+      if (!("speechSynthesis" in window)) { wsSay("wsStandupMsg", "This browser can't read aloud.", "bad"); return; }
+      if (speechSynthesis.speaking) { speechSynthesis.cancel(); btn.textContent = "Play"; return; }
+      if (!wsStandupData) return;
+      const voices = speechSynthesis.getVoices().filter(v => v.lang && v.lang.startsWith("en"));
+      wsStandupData.speakers.forEach((s, i) => {
+        const u = new SpeechSynthesisUtterance(`${s.agent}. ${s.script}`);
+        u.pitch = s.voice.pitch; u.rate = s.voice.rate;
+        if (voices.length) u.voice = voices[i % voices.length];
+        if (i === wsStandupData.speakers.length - 1) u.onend = () => { btn.textContent = "Play"; };
+        speechSynthesis.speak(u);
+      });
+      btn.textContent = "Stop";
+    }
+    async function wsGenerateData(save) {
+      const r = await v7("data/generate", "POST", { schema: document.getElementById("wsDataSchema").value, rows: +document.getElementById("wsDataRows").value,
+        seed: +document.getElementById("wsDataSeed").value, fuzz: document.getElementById("wsDataFuzz").checked, save });
+      if (!r.ok) { wsSay("wsDataMsg", r.data.error, "bad"); return; }
+      wsSay("wsDataMsg", save ? `Saved ${r.data.files.join(", ")}.` : `${r.data.tables.length} table${r.data.tables.length === 1 ? "" : "s"}.`, "ok");
+      document.getElementById("wsData").innerHTML = r.data.tables.map(t => {
+        const rows = r.data.data[t.name] || [], cols = t.columns.map(c => c.name);
+        return `<div class="ws-section"><h5>${wsEsc(t.name)} <span class="ws-help">${rows.length} rows</span></h5><div style="overflow-x:auto;"><table style="font:11px var(--f-mono);border-collapse:collapse;">
+          <tr>${cols.map(c => `<th style="text-align:left;padding:2px 8px;">${wsEsc(c)}</th>`).join("")}</tr>
+          ${rows.slice(0, 12).map(row => `<tr>${cols.map(c => `<td style="padding:2px 8px;white-space:nowrap;">${wsEsc(row[c] === null ? "NULL" : String(row[c]).slice(0, 60))}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
+      }).join("") + `<div class="ws-section"><h5>SQL</h5><pre>${wsEsc(r.data.sql.slice(0, 6000))}</pre></div>`;
+    }
+    async function wsLoadDeps() {
+      const r = await v7("deps"), box = document.getElementById("wsDeps");
+      if (!r.ok) { wsSay("wsDepsMsg", r.data.error || "Couldn't read the dependencies.", "bad"); return; }
+      const d = r.data, sev = s => s === "high" ? "var(--bad)" : s === "medium" ? "var(--warn)" : "var(--dim)";
+      wsSay("wsDepsMsg", `${d.project || "This project"} (${d.project_license || "no licence found"}): ${d.summary}`, d.ok ? "ok" : "bad");
+      box.innerHTML = (d.issues.length ? `<div class="ws-section"><h5>To look at</h5>${d.issues.map(i => `<p class="ws-help"><b style="color:${sev(i.severity)};">${wsEsc(i.severity)}</b> ${wsEsc(i.message)}</p>`).join("")}</div>` : "")
+        + (d.dependencies.length ? `<div class="ws-section"><h5>Dependencies</h5>${d.dependencies.map(x => `<p class="ws-help"><code>${wsEsc(x.name)}</code> ${wsEsc(x.version || "")} · ${wsEsc(x.license || "licence not found")} <span class="ws-chip">${wsEsc(x.family)}</span></p>`).join("")}</div>` : "");
+    }
+    async function wsSaveSbom() {
+      const r = await v7("sbom/save", "POST", {});
+      wsSay("wsDepsMsg", r.ok ? `Saved ${r.data.file}.` : r.data.error, r.ok ? "ok" : "bad");
+    }
+    async function wsUaeScan(pasted) {
+      wsSay("wsUaeMsg", "Scanning…");
+      const r = pasted ? await v7("uae/scan", "POST", { text: document.getElementById("wsUaeText").value }) : await v7("uae/scan");
+      if (!r.ok) { wsSay("wsUaeMsg", r.data.error, "bad"); return; }
+      wsSay("wsUaeMsg", r.data.summary + (r.data.files_scanned !== undefined ? ` (${r.data.files_scanned} files)` : ""), r.data.ok ? "ok" : "bad");
+      document.getElementById("wsUae").innerHTML = r.data.findings.map(f => `<div class="ws-section"><p class="ws-help"><b style="color:${f.severity === "high" ? "var(--bad)" : "var(--warn)"};">${wsEsc(f.severity)}</b> <code>${wsEsc(f.file)}:${f.line}</code> ${wsEsc(f.kind.replace(/_/g, " "))} <code>${wsEsc(f.masked)}</code></p><p class="ws-help">${wsEsc(f.hint)}</p></div>`).join("")
+        + (r.data.findings.length ? `<p class="ws-help">${wsEsc(r.data.law)}</p>` : "");
+    }
+    async function wsLoadAlerts() {
+      const r = await v7("notify");
+      if (!r.ok) { wsSay("wsAlertMsg", r.data.error, "bad"); return; }
+      const c = r.data.config;
+      document.getElementById("wsAlertSlack").placeholder = c.slack || "Slack incoming webhook (https://hooks.slack.com/…)";
+      document.getElementById("wsAlertDiscord").placeholder = c.discord || "Discord webhook (https://discord.com/api/webhooks/…)";
+      document.getElementById("wsAlertTgToken").placeholder = c.telegram_token ? "Telegram bot token " + c.telegram_token : "Telegram bot token";
+      document.getElementById("wsAlertTgChat").value = c.telegram_chat_id || "";
+      document.getElementById("wsAlertDesktop").checked = c.desktop;
+      document.getElementById("wsAlertEvents").innerHTML = Object.entries(r.data.events).map(([k, label]) => `<label class="ws-help"><input type="checkbox" data-event="${wsEsc(k)}" ${c.events.includes(k) ? "checked" : ""}> ${wsEsc(label)}</label>`).join("");
+      document.getElementById("wsAlerts").innerHTML = r.data.history.length ? `<div class="ws-section"><h5>Sent</h5>${r.data.history.slice().reverse().map(h => `<p class="ws-help">${new Date(h.ts * 1000).toLocaleString()} · ${wsEsc(h.channel)} · ${wsEsc(h.title)} ${h.ok ? '<span style="color:var(--ok);">sent</span>' : `<span style="color:var(--bad);">${wsEsc(h.error || "failed")}</span>`}</p>`).join("")}</div>` : "";
+    }
+    async function wsSaveAlerts() {
+      const val = id => document.getElementById(id).value.trim(), body = {
+        telegram_chat_id: val("wsAlertTgChat"), desktop: document.getElementById("wsAlertDesktop").checked,
+        events: [...document.querySelectorAll("#wsAlertEvents input:checked")].map(i => i.dataset.event) };
+      if (val("wsAlertSlack")) body.slack = val("wsAlertSlack");                   // empty fields keep what is saved
+      if (val("wsAlertDiscord")) body.discord = val("wsAlertDiscord");
+      if (val("wsAlertTgToken")) body.telegram_token = val("wsAlertTgToken");
+      const r = await v7("notify", "POST", body);
+      if (!r.ok) { wsSay("wsAlertMsg", r.data.error, "bad"); return; }
+      ["wsAlertSlack", "wsAlertDiscord", "wsAlertTgToken"].forEach(id => { document.getElementById(id).value = ""; });
+      wsSay("wsAlertMsg", "Saved.", "ok");
+      wsLoadAlerts();
+    }
+    async function wsTestAlert() {
+      const r = await v7("notify/test", "POST", {});
+      if (!r.ok) { wsSay("wsAlertMsg", r.data.error, "bad"); return; }
+      const bad = r.data.sent.filter(x => !x.ok);
+      wsSay("wsAlertMsg", bad.length ? `Not sent to ${bad.map(x => `${x.channel} (${x.error})`).join(", ")}.` : `Sent to ${r.data.sent.map(x => x.channel).join(", ")}.`, bad.length ? "bad" : "ok");
+      wsLoadAlerts();
     }
     async function wsLoadGuard() {
       const r = await v6("guard"), box = document.getElementById("wsGuard");

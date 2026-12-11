@@ -10,6 +10,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 from .diff import DiffEngine, FileDiff
+from .notifications import notify_event
 from .runner import TestRunResult
 
 
@@ -142,6 +143,7 @@ class StagingDeck:
 
         task.status = "applied"
         self.save_task(task)
+        notify_event(self.root, "review_approved", f"Applied {task.task_id}", task.goal[:200])
         return results
 
     def rollback_task(self, task_id: str) -> List[str]:

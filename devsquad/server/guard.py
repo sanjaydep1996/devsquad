@@ -11,8 +11,8 @@ LOCAL_HOSTNAMES = ("localhost", "127.0.0.1", "::1")
 
 def is_local_host(host_header: Optional[str]) -> bool:
     """False when another site name was pointed at this computer (DNS rebinding)."""
-    if host_header is None:
-        return True
+    if not host_header:
+        return False  # fail closed: every HTTP/1.1 client sends Host
     return urllib.parse.urlsplit(f"//{host_header}").hostname in LOCAL_HOSTNAMES
 
 

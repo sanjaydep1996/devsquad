@@ -164,23 +164,42 @@ DevSquad breaks engineering work across four specialized personas:
 
 ## 🚀 Quickstart
 
-DevSquad requires **Python 3.10+** and zero external packages.
+DevSquad needs **Python 3.10+** and no other packages.
+
+**1. Install it once**
 
 ```bash
-# 1. Clone DevSquad
 git clone https://github.com/sanjaydep1996/devsquad.git
 cd devsquad
-
-# 2. Run in any repository you are working on
-python3 -m devsquad.cli init
-
-# 3. Launch the visual DevSquad Studio (Zero external dependencies)
-python3 -m devsquad.cli up
-
-# OR launch with FastAPI, Uvicorn & real-time WebSockets
-pip install -e ".[server]"
-devsquad up --fastapi
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
 ```
+
+This puts a `devsquad` command in that virtual environment. In a new terminal, run `source ~/devsquad/.venv/bin/activate` again (use your clone's path), or call `~/devsquad/.venv/bin/devsquad` directly.
+
+**2. Run it in your own project**
+
+```bash
+cd ~/code/your-project
+devsquad init        # what DevSquad sees: languages, test runner, files
+devsquad up          # the Studio at http://localhost:8080
+```
+
+DevSquad works on the folder you start it in. Its runs, plans and settings go in `.devsquad/` in that folder, so add `.devsquad/` to your `.gitignore`. Nothing else in your project changes until you click **Apply** on the Review Desk (or run `devsquad apply`), and `devsquad rollback` undoes it.
+
+**3. Add a free local model (optional)**
+
+```bash
+ollama pull qwen2.5-coder:7b     # https://ollama.com
+```
+
+DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates.
+
+| Works without a model | Needs a model to be useful |
+| --- | --- |
+| Review Desk (diffs, apply, rollback), command guard, contract drift, flaky tests, git bisect, licences & SBOM, UAE data guard, standups, test data, alerts, task board, flight recorder, replay | Run a relay (`devsquad task`), fix failing tests (`devsquad fix`), fresh-eyes review, plan then build, new app, research desk, code review |
+
+**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`.
 
 Open `http://localhost:8080` to access the **DevSquad Studio**:
 - **Virtual Office Floor**: Watch Apex, Alpha, Beta, Gamma, Delta, and Zeta collaborate in real-time.
@@ -197,7 +216,7 @@ Open `http://localhost:8080` to access the **DevSquad Studio**:
 Prefer working directly in the terminal? DevSquad provides clean, intuitive CLI commands:
 
 ```bash
-# 1. Initialize DevSquad in your current repo
+# 1. See what DevSquad finds in your current repo
 devsquad init
 
 # 2. Dispatch an autonomous feature relay
@@ -211,6 +230,12 @@ devsquad apply <task_id>
 
 # 5. Rollback anytime if needed
 devsquad rollback <task_id>
+
+# v0.7: licences, UAE data, standups and test data (deps and uae-scan exit 1 on a finding, for CI)
+devsquad deps --sbom sbom.cdx.json
+devsquad uae-scan
+devsquad standup
+devsquad testdata schema.sql --rows 50
 ```
 
 ---
@@ -320,6 +345,23 @@ List your repos in `.devsquad/workspace.json` (or **Workshop → Workspace**, or
 
 ### 6. 🔗 Contract drift guard
 Reads backend endpoints from OpenAPI files and from FastAPI, Flask, Django, Express and Spring routes, and frontend calls from `fetch`, axios and HttpClient. `/users/{id}`, `/users/:id`, `/users/<int:pk>` and `` `/users/${id}` `` are the same endpoint. It flags calls with no endpoint or the wrong method, and warns when a staged backend change removes an endpoint the frontend still calls. `devsquad contracts` exits 1 on drift, so it works in CI. It compares methods and paths, not request or response fields.
+
+## 🛰️ DevSquad Studio v0.7.0 "Nexus": compliance and the team around the code
+
+### 1. 🎙️ Standups
+**Tools → Standup**, or `devsquad standup`. Apex, Alpha, Beta and Gamma each get about 30 seconds, written from the last day and a half of commits, the task board and test runs. Press Play to hear them in your browser's voices.
+
+### 2. 🧪 Test data
+**Tools → Test data**, or `devsquad testdata schema.sql`. Paste SQL `CREATE TABLE` statements or Pydantic / dataclass models and get realistic rows: UAE names, mobiles, Emirates IDs and IBANs that pass their checksums but belong to no one. The same seed always gives the same data. Add edge-case rows (empty strings, Unicode, SQL-injection strings, limits) for fuzzing.
+
+### 3. 📜 Licences & SBOM
+**Quality → Licences & SBOM**, or `devsquad deps`. Every direct dependency's licence, read from what is installed, against your project's licence: GPL or AGPL in an MIT project is a conflict and `devsquad deps` exits 1. Download a CycloneDX 1.5 SBOM, or `devsquad deps --sbom sbom.cdx.json`.
+
+### 4. 🇦🇪 UAE data guard
+**Quality → UAE data guard**, or `devsquad uae-scan`. Finds Emirates IDs and UAE IBANs (checksums checked, so random numbers aren't flagged), UAE mobiles and TRNs in your code. Only the last digits are shown. Ones printed or logged are marked high, since logs are where personal data leaks under the UAE PDPL. Every change the agents stage is checked too, on the Review Desk.
+
+### 5. 🔔 Alerts
+**Tools → Alerts**. Slack, Discord, Telegram or desktop notifications when a run is ready for review, a run's tests fail, or a change is applied. Webhooks stay in `.devsquad/` on your computer and are shown masked.
 
 ## 🧪 Testing & Verification
 

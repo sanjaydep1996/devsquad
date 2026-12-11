@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.
 # Licensed under the MIT License. See LICENSE in the project root.
 
-"""FastAPI application with WebSockets for DevSquad Studio v0.2.0."""
+"""FastAPI application with WebSockets for DevSquad Studio."""
 
 import asyncio
 import json
@@ -19,6 +19,7 @@ try:
 except ImportError:
     FASTAPI_AVAILABLE = False
 
+from .. import __version__
 from .guard import is_local_host, origin_matches_host
 from ..core.files import MAX_FILE_BYTES, FileRejected, ProjectFiles
 from ..core.status import StatusBoard, StatusReporter
@@ -45,6 +46,7 @@ from ..runtime.relay import AutonomousRelay
 from ..runtime.swarm import BugSwarm
 from .v5_api import V5Api
 from .v6_api import V6Api
+from .v7_api import V7Api
 from ..core.replay import build_replay
 
 
@@ -58,7 +60,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     root = (root_dir or pathlib.Path.cwd()).resolve()
     app = FastAPI(
         title="DevSquad Studio API",
-        version="0.5.1",
+        version=__version__,
         description="Local-first autonomous AI engineering studio and multi-agent development team.",
     )
 
@@ -105,7 +107,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         return {
             "status": "online",
             "server": "fastapi_uvicorn",
-            "version": "0.2.0",
+            "version": __version__,
             "repo_name": root.name,
             "root_path": str(root),
             "files_count": ctx.total_files,
@@ -371,6 +373,18 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         status, body = v6.handle("POST", "/api/v6/" + route, payload or {})
         return JSONResponse(body, status_code=status)
 
+    v7 = V7Api(root)
+
+    @app.get("/api/v7/{route:path}")
+    def v7_get(route: str):
+        status, body = v7.handle("GET", "/api/v7/" + route)
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/v7/{route:path}")
+    def v7_post(route: str, payload: Optional[Dict[str, Any]] = None):
+        status, body = v7.handle("POST", "/api/v7/" + route, payload or {})
+        return JSONResponse(body, status_code=status)
+
     @app.post("/api/ask")
     async def ask(payload: Dict[str, Any]):
         provider = get_provider()
@@ -479,7 +493,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         # Welcome CRT banner in ANSI colors
         await websocket.send_text(
             f"\r\n\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m\r\n"
-            f"\x1b[1;36m  DEVSQUAD CRT TERMINAL v0.2.0  ─  ATTACHED TO: {agent_name}\x1b[0m\r\n"
+            f"\x1b[1;36m  DEVSQUAD CRT TERMINAL v{__version__}  ─  ATTACHED TO: {agent_name}\x1b[0m\r\n"
             f"\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m\r\n"
             f"\x1b[90mSession active on pseudo-tty /dev/pts/agent-{agent_id}. Type commands:\x1b[0m\r\n\r\n"
             f"\x1b[1;33m{agent_id}@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ "

@@ -131,18 +131,18 @@ class RepoContextEngine:
                 continue
 
             indent = "  " * depth
-            if str(rel_dir) != ".":
+            if str(rel_dir) != "." and count < max_files:
                 lines.append(f"{indent}📁 {rel_dir.name}/")
 
             for f in sorted(filenames):
                 if f.startswith(".") and f not in (".cursorrules",):
                     continue
                 count += 1
-                if count > max_files:
-                    lines.append(f"{indent}  ... ({meta_total} more files)")
-                    return "\n".join(lines)
-                lines.append(f"{indent}  📄 {f}")
+                if count <= max_files:
+                    lines.append(f"{indent}  📄 {f}")
 
+        if count > max_files:
+            lines.append(f"  ... ({count - max_files} more files)")
         return "\n".join(lines)
 
     def read_rules_context(self) -> str:
