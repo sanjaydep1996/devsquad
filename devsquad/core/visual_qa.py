@@ -30,6 +30,33 @@ class VisualAuditReport:
     recommendations: List[str]
 
 
+# What audit_html actually checks. It reads the HTML text; it doesn't render the page.
+CHECKS = ("tap target size", "icon button labels", "image dimensions", "mobile overflow")
+
+
+def audit_project_page(root: pathlib.Path, auditor: Optional["VisualQAAuditor"] = None) -> Dict[str, Any]:
+    """Audits the project's index.html for the studio. With no index.html there is nothing to audit: the
+    result says so (ran: False, score: None) instead of scoring an empty page 100."""
+    index_path = pathlib.Path(root) / "index.html"
+    if not index_path.is_file():
+        return {"ran": False, "url_or_file": "index.html", "score": None, "viewport_status": "NOT_CHECKED",
+                "total_issues": 0, "issues": [], "checks": list(CHECKS),
+                "recommendations": ["No index.html in the project folder, so nothing was checked."]}
+    report = (auditor or VisualQAAuditor(root)).audit_html(index_path.read_text(encoding="utf-8", errors="replace"),
+                                                           source_name="index.html")
+    return {
+        "ran": True,
+        "url_or_file": report.url_or_file,
+        "score": report.score,
+        "viewport_status": report.viewport_status,
+        "total_issues": report.total_issues,
+        "issues": [{"rule_id": i.rule_id, "severity": i.severity, "element_snippet": i.element_snippet,
+                    "description": i.description, "remediation_hint": i.remediation_hint} for i in report.issues],
+        "checks": list(CHECKS),
+        "recommendations": report.recommendations,
+    }
+
+
 class VisualQAAuditor:
     """Beta FE's browser mirror and accessibility auditor."""
 
@@ -99,9 +126,11 @@ class VisualQAAuditor:
 
         recommendations = []
         if not issues:
-            recommendations.append("Frontend passed all WCAG AA accessibility, touch-target, and responsive checks cleanly.")
+            recommendations.append(f"No problems found by these {len(CHECKS)} checks ({', '.join(CHECKS)}). "
+                                   "That is not a full WCAG 2.1 AA audit: test with a screen reader and a real phone too.")
         else:
-            recommendations.append(f"Remediate {len(issues)} layout and accessibility items to ensure 100% WCAG 2.1 AA compliance.")
+            recommendations.append(f"Fix {len(issues)} layout and accessibility items found by these {len(CHECKS)} checks. "
+                                   "Passing them is not the same as WCAG 2.1 AA compliance.")
 
         return VisualAuditReport(
             url_or_file=source_name,

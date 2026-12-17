@@ -1,0 +1,78 @@
+# DevSquad: what works today
+
+Checked against the code on 17 Dec 2026 (version 0.7.0 plus the `fix/honest-checks` changes). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
+
+## How to read the status
+
+| Status | Meaning |
+| --- | --- |
+| **Works** | Runs on your project and reports what really happened. Tests exercise it. |
+| **Works, needs a model** | Runs for real, but without a local model (Ollama, vLLM or another server on your computer) the agents write template text, and the run is marked unproven. |
+| **Partial** | Does real work, but less than its name suggests. The row says what's missing. |
+| **Simulation** | Practice only. It never runs anything on your project. |
+| **Demo only** | The public page on GitHub Pages: no server, so nothing runs. |
+
+Two rules hold everywhere (see `tests/test_honest_results.py`):
+
+1. **No evidence, no pass.** A check that ran nothing says "not run", "not scanned", "not checked" or `UNKNOWN`. It never reports a pass, a perfect score or `LOW` risk.
+2. **A failure never rolls up into a pass.** A change is *proven* only when its test failed before the change and the whole suite passed after it, with at least one test run.
+
+## The core loop
+
+| Part | Status | What it really does | Checked by |
+| --- | --- | --- | --- |
+| Relay (`devsquad task`, **Run a relay**) | Works, needs a model | Gamma writes the test first, and it must fail on today's code. Alpha then writes code until the whole suite passes, in a throwaway copy of your project. A run where no tests ran is *unproven*, not green. | `test_proven_tdd.py`, `test_relay.py`, `test_honest_results.py` |
+| Review Desk (apply, rollback) | Works | Changes wait as diffs. Applying keeps `.devsquad.bak` backups. Unproven and still-failing changes are refused unless you force them (`--force`, or confirm in the Studio). The badge says PROVEN, FAILING, UNPROVEN or NOT TESTED. | `test_staging.py`, `test_proven_tdd.py`, `test_honest_results.py` |
+| Fix failing tests (`devsquad fix`) | Works, needs a model | The real failure is the red evidence. Only the code it points at is changed, never the tests. | `test_fix_failing.py` |
+| Bug Swarm | Works, needs a model | Runs the relay's proven flow with the bug report as reference: a reproduction test that must fail, then a fix. Until this branch it staged a stub that replaced the target file and an `assertTrue(True)` "repro". | `test_features.py` |
+| Command guard | Works | Blocks `rm -rf`, `git reset --hard`, force pushes, `curl \| sh` and similar before anything runs; logs them. | `test_command_guard.py` |
+| Studio terminal | Works (short list) | Runs `test`, `git status`, `blast` and `audit` on your project and shows the real output. Anything else is refused: it isn't a shell. Same commands over HTTP and over the FastAPI WebSocket. Until this branch it printed canned "100% PASS" results. | `test_honest_results.py` |
+| Fresh-eyes reviewer | Works, needs a model | Sees only the goal and the diff. With templates it says it was skipped. | `test_fresh_review.py` |
+
+## Quality tools
+
+| Part | Status | What it really does | Checked by |
+| --- | --- | --- | --- |
+| Blast radius | Partial | Traces **Python imports** to find files that import the changed files (default: what you changed in git). Other languages aren't analyzed and are listed as such. Nothing analyzable gives `UNKNOWN`, not `LOW`. | `test_honest_results.py` |
+| Security vault | Works (pattern scan) | Regex rules for secrets, unsafe DOM sinks, shell injection and some OWASP patterns, with a 0–100 score. **Not a penetration test.** With no files to read it says `NOT_SCANNED`. | `test_v2_features.py`, `test_honest_results.py` |
+| Visual QA | Partial | Four checks on the text of the project's `index.html`: tap-target size, icon-button labels, image dimensions and mobile overflow. It doesn't render the page and isn't a WCAG 2.1 AA audit. No `index.html` means not checked. | `test_v3_features.py`, `test_honest_results.py` |
+| Flaky test chamber | Works | Runs your real test command 5–50 times with different `PYTHONHASHSEED`s and shows which runs failed. | `test_flaky_real.py` |
+| Git bisect | Works | Runs your test command on past commits in a scratch worktree. Your branch and working tree are never touched. | `test_v4_features.py`, `test_audit_fixes.py` |
+| Code review agent | Works | Pattern rules on the added lines of a diff, each naming its field guide. | `test_review_loop.py` |
+| Contract drift | Works | Matches frontend calls to backend routes by method and path, not by request or response fields. | `test_workspace_contracts.py` |
+| Licences & SBOM, UAE data guard | Works | Read installed packages' licences; checksum-checked Emirates IDs and IBANs. | `test_v7_features.py`, `test_v7_wiring.py` |
+
+## The rest of the Studio
+
+| Part | Status | What it really does | Checked by |
+| --- | --- | --- | --- |
+| Merge arena | Partial | Finds conflicts with Python's AST and combines both sides' imports. Where both changed the same function or lines, it keeps **one version whole** and names the dropped side (`NEEDS_REVIEW`). Only syntax is checked. A real line-level three-way merge isn't built yet. | `test_v2_features.py` |
+| Chaos Lab | Simulation | Simulated faults and template resilience patches. Nothing runs or is applied, so nothing is verified. | `test_v2_features.py` |
+| Local model router | Works | Lists the models Ollama or vLLM serve on this computer. It never calls a cloud model, and with none found it says agents use templates. "Savings" is an estimate: local tokens priced at frontier API rates. | `test_v2_features.py`, `test_endpoints.py` |
+| MCP desk hub | Works | Four tools (`run_test_suite`, `ast_blast_radius`, `flaky_stress_runner`, `security_audit`) do the real work on your project. Until this branch they returned fixed answers. | `test_honest_results.py` |
+| Memory lake | Partial | Collects conventions from `CLAUDE.md`, `.cursorrules` and Aider into `.devsquad/memory.json` for you to see. That file isn't sent to the agents yet. They read `CLAUDE.md`, `.cursorrules` and `AGENTS.md` directly, plus the rules you teach on the Review Desk. | `test_memory.py`, `test_knowledge.py` |
+| Worktree manager | Partial | Can create, list and remove task worktrees, but relays don't use it: each run's tests use a throwaway copy of the project. **Ship** uses its own worktree. | `test_worktree.py` |
+| ADR publisher | Works (template) | Writes an ADR from the fields you give. The OpenAPI extractor and changelog generator exist as functions, but nothing in the Studio or CLI calls them yet. | `test_v3_features.py` |
+| Roadmap projector | Partial | Turns a PRD's headings and bullets into tasks, an order and a Mermaid graph. Token numbers are estimates. It doesn't dispatch anything. | `test_v3_features.py` |
+| Workshop (board, plan then build, new app, DevOps desk, setup, research, teach, ship) | Works; plans and research need a model to go beyond templates | See the README sections. | `test_v5_features.py`, `test_review_loop.py`, `test_knowledge.py` |
+| Standups, test data | Works | Built from commits, the board and recorded runs; seeded fake data. | `test_v7_features.py` |
+| Alerts | Works, partly checked | Slack, Discord, Telegram and desktop. Tested against a fake webhook: no real message has been sent in the tests. | `test_v7_features.py`, `test_v7_wiring.py` |
+| Flight recorder, replay, post-mortems | Works | Only what was recorded. A post-mortem says when the cause isn't known. | `test_replay.py`, `test_v4_features.py` |
+
+## Servers and pages
+
+| Part | Status | Notes |
+| --- | --- | --- |
+| `devsquad up` (standard library server) | Works | The full Studio. |
+| `devsquad up --fastapi` | Partial | 15 routes of the standard server are missing (`/api/dispatch`, `/api/spawn`, `/api/pipeline`, `/api/apply`, `/api/rollback`, `/api/tasks`, `/api/task`, `/api/stream`, `/api/events`, `/api/blast-radius`, `/api/bug-swarm`, `/api/memory`, `/api/memory/ingest`, `/api/sessions`, `/api/worktrees`), so Run a relay, the Review Desk and live events don't work there. Use `devsquad up` for the full Studio. Its tests now run in CI (they used to be skipped). |
+| Public demo (GitHub Pages) | Demo only | The office and panels load, but with no server nothing runs. Panels say "not connected" instead of showing results. |
+
+## How this is checked
+
+```bash
+python3 -m unittest discover tests -v            # standard library only
+pip install -e ".[server]" "starlette[full]"     # then again with FastAPI: nothing may be skipped
+python3 -m unittest discover tests -v
+```
+
+CI runs both on Python 3.10, 3.11 and 3.12. On 3.10 three packaging tests skip because they need `tomllib` (Python 3.11+); a skipped FastAPI test fails the build.

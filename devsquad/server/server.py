@@ -27,8 +27,9 @@ from ..core.memory import MemoryLake
 from ..core.merge_arena import MergeConflictArena
 from ..core.roadmap import SpecRoadmapProjector
 from ..core.security_vault import SecurityVault
-from ..core.staging import StagingDeck
-from ..core.visual_qa import VisualQAAuditor
+from ..core.staging import StagingDeck, is_proven as proven
+from ..core.terminal import run_command as run_terminal_command
+from ..core.visual_qa import VisualQAAuditor, audit_project_page
 from ..core.worktree import WorktreeManager
 from ..core.ai_discovery import AIDiscoveryEngine
 from ..core.flight_recorder import FlightRecorder
@@ -178,6 +179,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                     "diff_count": len(t.diffs),
                     "git_branch": t.git_branch,
                     "tests_passed": t.test_result.passed if t.test_result else False,
+                    # Proven means red before the change and green after; a passing suite alone isn't proof
+                    "proven": proven(t),
                 }
                 for t in tasks
             ])
@@ -227,9 +230,9 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 t = self.staging.load_task(tid)
                 if t:
                     files = [d.file_path for d in t.diffs]
-            if not files:
-                files = ["devsquad/server/server.py"]
             analyzer = BlastRadiusAnalyzer(self.root)
+            if not files:
+                files = analyzer.changed_files()   # what you've changed; never a made-up default
             self._serve_json(analyzer.analyze(files))
         elif path == "/api/v1/chaos/presets":
             self._serve_json({"presets": self.chaos_lab.list_presets()})
@@ -262,26 +265,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                     adrs.append({"filename": p.name, "content": p.read_text(encoding="utf-8")})
             self._serve_json({"adrs": adrs})
         elif path == "/api/v1/visual/audit":
-            index_path = self.root / "index.html"
-            content = index_path.read_text(encoding="utf-8") if index_path.exists() else "<html><body></body></html>"
-            report = self.visual_auditor.audit_html(content, source_name="index.html")
-            self._serve_json({
-                "url_or_file": report.url_or_file,
-                "score": report.score,
-                "viewport_status": report.viewport_status,
-                "total_issues": report.total_issues,
-                "issues": [
-                    {
-                        "rule_id": i.rule_id,
-                        "severity": i.severity,
-                        "element_snippet": i.element_snippet,
-                        "description": i.description,
-                        "remediation_hint": i.remediation_hint,
-                    }
-                    for i in report.issues
-                ],
-                "recommendations": report.recommendations,
-            })
+            self._serve_json(audit_project_page(self.root, self.visual_auditor))
         elif path == "/api/v1/ai/discovery":
             self._serve_json(AIDiscoveryEngine(self.root).full_inventory())
         elif path == "/api/v1/flight-recorder/timeline":
@@ -332,6 +316,11 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self._v7("POST", path, payload)
             return
 
+        if path == "/api/terminal":
+            # A short list of real commands on this project; anything else is refused, never faked
+            self._serve_json(run_terminal_command(self.root, str(payload.get("command", ""))).as_dict())
+            return
+
         if path == "/api/ask":
             # A status question gets an answer from recorded facts; anything else comes back as not answered
             reporter = StatusReporter(
@@ -367,8 +356,9 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                     "task_id": task.task_id,
                     "status": task.status,
                     "artifacts": task.artifacts,
-                    "tests_passed": task.test_result.passed if task.test_result else True,
-                    "run_note": f"Completed by DevSquad with {len(task.diffs)} staged files and test verification.",
+                    "tests_passed": proven(task),
+                    "proven": proven(task),
+                    "run_note": f"{len(task.diffs)} files staged for review. " + ((task.tdd or {}).get("verdict") or "No tests ran for this change."),
                 })
             except Exception as e:
                 self._serve_json({"success": False, "error": str(e)}, status=500)
@@ -453,7 +443,9 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                     "status": task.status,
                     "artifacts": task.artifacts,
                     "diff_count": len(task.diffs),
-                    "tests_passed": task.test_result.passed if task.test_result else False,
+                    "tests_passed": proven(task),
+                    "proven": proven(task),
+                    "verdict": (task.tdd or {}).get("verdict", ""),
                 })
             except Exception as e:
                 self._serve_json({"success": False, "error": str(e)}, status=500)

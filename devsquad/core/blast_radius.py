@@ -7,6 +7,7 @@ import ast
 import os
 import pathlib
 import re
+import subprocess
 from typing import Dict, List, Set
 
 
@@ -46,8 +47,47 @@ class BlastRadiusAnalyzer:
                 pass
         return imported
 
+    def changed_files(self) -> List[str]:
+        """Files changed or added in the working tree, from git. Empty when it isn't a git repo or nothing changed."""
+        try:
+            out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=str(self.root),
+                                 capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if out.returncode != 0:
+            return []
+        files = []
+        for line in out.stdout.splitlines():
+            path = line[3:].split(" -> ")[-1].strip().strip('"')
+            if path and not path.startswith(".devsquad/") and "__pycache__/" not in path and not path.endswith((".pyc", ".pyo")):
+                files.append(path)
+        return files
+
     def analyze(self, modified_files: List[str]) -> Dict:
-        """Computes direct impacts, caller risks, and graph nodes/edges."""
+        """Computes direct impacts, caller risks, and graph nodes/edges.
+
+        Only Python imports are traced. Files that aren't in the project and files in other languages are
+        listed as not analyzed, and when nothing could be analyzed the risk is UNKNOWN, never LOW."""
+        modified_files = [f for f in (modified_files or []) if f]
+        missing = [f for f in modified_files if not (self.root / f).is_file()]
+        not_python = [f for f in modified_files if not f.endswith(".py")]
+        result = self._analyze(modified_files)
+        notes = []
+        if not modified_files:
+            notes.append("No files to check: name the files or a staged task, or change something first.")
+        if missing:
+            notes.append(f"Not found in this project: {', '.join(missing[:5])}"
+                         + (" (a deleted file's callers are still looked up by name)." if len(missing) < len(modified_files) else "."))
+        if not_python:
+            notes.append(f"Only Python imports are traced, so these weren't analyzed: {', '.join(not_python[:5])}.")
+        analyzable = [f for f in modified_files if f.endswith(".py") and f not in missing]
+        if not analyzable and not result["affected_callers_count"]:
+            result["risk_level"] = "UNKNOWN"   # nothing was analyzed: that is not the same as low risk
+        result.update({"missing_files": missing, "not_analyzed": not_python, "notes": notes,
+                       "analyzed": bool(analyzable or result["affected_callers_count"])})
+        return result
+
+    def _analyze(self, modified_files: List[str]) -> Dict:
         all_files = self._get_python_files()
         
         file_imports: Dict[str, Set[str]] = {}

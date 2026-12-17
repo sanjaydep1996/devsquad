@@ -35,7 +35,8 @@ from ..core.roadmap import SpecRoadmapProjector
 from ..core.security_vault import SecurityVault
 from ..core.staging import StagingDeck
 from ..core.export import Download
-from ..core.visual_qa import VisualQAAuditor
+from ..core.visual_qa import VisualQAAuditor, audit_project_page
+from ..core.terminal import CLEAR as TERMINAL_CLEAR, run_command as run_terminal_command
 from ..core.worktree import WorktreeManager
 from ..core.ai_discovery import AIDiscoveryEngine
 from ..core.flight_recorder import FlightRecorder
@@ -273,28 +274,14 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         return JSONResponse(body, status_code=status)
 
     # --- Visual QA & Accessibility Endpoints ---
+    @app.post("/api/terminal")
+    async def terminal_command(payload: Dict[str, Any]):
+        result = await asyncio.to_thread(run_terminal_command, root, str(payload.get("command", "")))
+        return result.as_dict()
+
     @app.get("/api/v1/visual/audit")
     async def visual_audit():
-        index_path = root / "index.html"
-        content = index_path.read_text(encoding="utf-8") if index_path.exists() else "<html><body></body></html>"
-        report = visual_auditor.audit_html(content, source_name="index.html")
-        return {
-            "url_or_file": report.url_or_file,
-            "score": report.score,
-            "viewport_status": report.viewport_status,
-            "total_issues": report.total_issues,
-            "issues": [
-                {
-                    "rule_id": i.rule_id,
-                    "severity": i.severity,
-                    "element_snippet": i.element_snippet,
-                    "description": i.description,
-                    "remediation_hint": i.remediation_hint,
-                }
-                for i in report.issues
-            ],
-            "recommendations": report.recommendations,
-        }
+        return audit_project_page(root, visual_auditor)
 
     # --- Status answers ("What is Delta working on?") ---
     status_board = StatusBoard()
@@ -490,36 +477,43 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
             terminal_sockets[agent_id] = []
         terminal_sockets[agent_id].append(websocket)
 
-        # Welcome CRT banner in ANSI colors
+        # The same short list of real commands as POST /api/terminal (devsquad/core/terminal.py)
+        prompt = f"\x1b[1;33m{agent_id}@devsquad\x1b[0m:\x1b[1;34m{root.name}\x1b[0m$ "
         await websocket.send_text(
-            f"\r\n\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m\r\n"
-            f"\x1b[1;36m  DEVSQUAD CRT TERMINAL v{__version__}  ─  ATTACHED TO: {agent_name}\x1b[0m\r\n"
-            f"\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m\r\n"
-            f"\x1b[90mSession active on pseudo-tty /dev/pts/agent-{agent_id}. Type commands:\x1b[0m\r\n\r\n"
-            f"\x1b[1;33m{agent_id}@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ "
+            f"\r\n\x1b[1;36m  DEVSQUAD TERMINAL v{__version__}  ─  {agent_name}\x1b[0m\r\n"
+            f"\x1b[90mRuns a few real commands on this project (type 'help'). It is not a shell.\x1b[0m\r\n\r\n" + prompt
         )
 
+        async def run_line(command: str) -> None:
+            if command.strip():
+                result = await asyncio.to_thread(run_terminal_command, root, command)
+                if result.output == TERMINAL_CLEAR:
+                    await websocket.send_text("\x1b[2J\x1b[H")
+                elif result.output:
+                    colour = {True: "\x1b[32m", False: "\x1b[31m"}.get(result.ok, "")
+                    await websocket.send_text(colour + result.output.replace("\n", "\r\n") + ("\x1b[0m" if colour else "") + "\r\n")
+            await websocket.send_text(prompt)
+
+        line, after_cr = "", False
         try:
             while True:
                 data = await websocket.receive_text()
-                # Handle command or key echo
-                if data == "\r" or data == "\n":
-                    await websocket.send_text("\r\n\x1b[32m[OK] Agent acknowledged command buffer.\x1b[0m\r\n")
-                    await websocket.send_text(f"\x1b[1;33m{agent_id}@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ ")
-                elif data.strip() in ("clear", "cls"):
-                    await websocket.send_text("\x1b[2J\x1b[H")
-                    await websocket.send_text(f"\x1b[1;33m{agent_id}@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ ")
-                elif "test" in data.lower() or "pytest" in data.lower():
-                    await websocket.send_text(
-                        f"\r\n\x1b[90mRunning test runner under agent sandbox...\x1b[0m\r\n"
-                        f"\x1b[32mtest_core_engine (test_v2) ... ok\x1b[0m\r\n"
-                        f"\x1b[32mtest_terminal_stream ... ok\x1b[0m\r\n"
-                        f"\x1b[1;32m100% PASS - 14 tests in 0.28s\x1b[0m\r\n"
-                        f"\x1b[1;33m{agent_id}@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ "
-                    )
-                else:
-                    # Echo input back
-                    await websocket.send_text(data)
+                for ch in data:
+                    if ch == "\n" and after_cr:     # \r\n is one Enter
+                        after_cr = False
+                        continue
+                    after_cr = ch == "\r"
+                    if ch in ("\r", "\n"):
+                        await websocket.send_text("\r\n")
+                        command, line = line, ""
+                        await run_line(command)
+                    elif ch in ("\x7f", "\b"):
+                        if line:
+                            line = line[:-1]
+                            await websocket.send_text("\b \b")
+                    elif ch >= " " and len(line) < 500:
+                        line += ch
+                        await websocket.send_text(ch)
         except WebSocketDisconnect:
             terminal_sockets[agent_id].remove(websocket)
 

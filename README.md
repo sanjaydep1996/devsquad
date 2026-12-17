@@ -7,7 +7,9 @@
 
 > **A local-first, zero-bloat autonomous engineering studio that gives solo developers an on-demand virtual team (Architect, Coder, QA, DevOps) to build, test, and branch features on real-world codebases.**
 
-**[▶ Open Live Interactive Demo](https://sanjaydep1996.github.io/devsquad/)** *(runs 100% in-browser with live animated agents, Review Desk, and Whiteboard)*
+**[▶ Open Live Interactive Demo](https://sanjaydep1996.github.io/devsquad/)** *(the office and panels in your browser; with no server behind it nothing runs, and the panels say so)*
+
+**What works today, what's partial, what's a simulation, and how each part is checked: [docs/STATUS.md](docs/STATUS.md).**
 
 <p align="center">
   <img src="docs/screenshot-office.jpg" alt="DevSquad Studio: the 3D office at night, with realistic, rigged people working at their desks and the city behind the glass" width="100%" />
@@ -28,7 +30,7 @@ Current AI coding tools fall into two frustrating extremes:
 - **The "Review Desk" (Human-in-the-Loop)**: Agents **never** directly overwrite your files. All work is quarantined in a Staging Deck as clean unified diffs. You inspect the visual diff, verify real test results, and apply or rollback with a single click.
 - **Interactive Whiteboard & Blast-Radius AST Analyzer**: Maps file modifications to callers, consumers, and test coverage before anything touches your branch.
 - **Closed-Loop Auto-Healing**: When Gamma QA detects a failing test, it passes the failure stack trace back to Alpha to auto-heal the code before presenting the solution to you.
-- **Ephemeral Git Worktree Isolation**: Background branch worktrees (`.devsquad/worktrees/<task-id>`) sandbox every run, keeping your active branch pristine.
+- **Isolated runs**: Every run's tests happen in a throwaway copy of your project, keeping your working tree and branch untouched.
 - **100% Local & Private**: Runs on local Ollama models (`qwen2.5-coder`, `deepseek-coder`) with zero data leaving your machine.
 
 ---
@@ -59,66 +61,65 @@ DevSquad combines real terminal execution with a **3D office** you can walk into
 Click **Build → Blast Radius** in the topbar to inspect AST dependencies:
 - **Direct Modifications (Amber)**: Code units being added or edited.
 - **Caller / Consumer Risks (Red)**: Existing files and functions in the repo that import or call the modified components.
-- **Active Test Coverage (Green)**: Verified test suites guarding the callers.
-- **Overall Risk Rating**: Automatically calculates `LOW`, `MEDIUM`, or `HIGH` blast-radius risk.
+- **Test files (Green)**: Test files that import the changed files.
+- **Overall Risk Rating**: `LOW`, `MEDIUM` or `HIGH`, or `UNKNOWN` when nothing could be analyzed. Only Python imports are traced; other files are listed as not analyzed.
 
 ### 2. 🌿 Ephemeral Git Worktree Isolation
-- Agents branch off `HEAD` into `.devsquad/worktrees/<task-id>` without touching unstaged working edits.
-- Allows running multiple autonomous relays simultaneously without branch interference.
+- DevSquad can create, list and remove task worktrees under `.devsquad/worktrees/<task-id>`, branched off `HEAD` without touching unstaged edits.
+- Relays don't use them yet (their tests run in a throwaway copy); **Ship** commits from its own worktree.
 
 ### 3. 🐛 Issue-to-Repro Bug Swarm
 Paste a GitHub Issue, Sentry error log, or raw stack trace:
-1. **Apex Lead**: Triages the error and builds a root-cause spec.
-2. **Gamma QA**: Auto-generates a minimal reproduction test (`tests/test_repro.py`) proving the failure (RED).
-3. **Alpha Coder**: Crafts the targeted patch.
-4. **Closed-Loop Verification**: Re-runs the test until GREEN with zero regressions.
+1. **Apex Lead**: Plans the fix from the report.
+2. **Gamma QA**: Writes a reproduction test that has to fail on today's code (RED).
+3. **Alpha Coder**: Changes the code until the whole suite passes (GREEN), in a throwaway copy of your project.
+4. **Proof**: It's the same proven-TDD run as a relay. If the reproduction never fails, or no tests run, the change is marked not proven.
 
 ### 4. 🧠 Multi-Tool Memory Lake
 - Unifies sessions, rules, and conventions across **Claude Code** (`CLAUDE.md`), **Cursor** (`.cursorrules`), and **Aider** into `.devsquad/memory.json`.
-- Injects past pitfalls and rules into agent prompts so past mistakes are never repeated.
+- The agents read `CLAUDE.md`, `.cursorrules` and `AGENTS.md` directly, plus the rules you teach on the Review Desk. `memory.json` itself isn't sent to them yet.
 
 ### 5. ⚔️ The Merge Conflict Arena ("The Negotiation Table")
 Click the **Glass Conference Room** in the office or **Build → Merge Arena** in the topbar:
-- **Semantic 3-Way AST Merge**: Detects when parallel agent worktrees diverge on imports, function signatures, or method bodies.
-- **Autonomous Agent Negotiation**: Apex, Alpha, and Beta hold an automated negotiation meeting to harmonize interfaces without breaking callers.
-- **AST Syntax Verification**: Verifies the synthesized merge with Python's AST parser ensuring `0 SyntaxErrors` before committing.
+- **Conflict detection with Python's AST**: Finds where two agents' versions diverge on imports, function signatures or bodies.
+- **Plain report**: Imports from both sides are combined. Where both changed the same function or lines, one version is kept whole and the dropped side is named, marked `NEEDS_REVIEW`. The transcript states facts about the code, not invented reasons.
+- **Syntax check only**: A Python result that parses is `VERIFIED_SYNTAX_OK`; behaviour isn't checked, so run your tests. A real line-level three-way merge isn't built yet.
 
-### 6. 📺 Retro CRT Terminal Sidecar (xterm.js & WebSockets)
+### 6. 📺 Terminal Sidecar (xterm.js)
 Click any **Agent Desk** (Apex, Alpha BE, Beta FE, Gamma QA, Delta, Zeta):
-- Authentic amber/green phosphor CRT terminal powered by **xterm.js**.
-- Real-time bidirectional streaming over WebSockets (`ws://localhost:8080/ws/terminal/{agent_id}`).
-- Interactive execution: run `pytest`, `git status`, `devsquad blast`, `devsquad heal`, or type arbitrary commands directly into the agent's sandboxed environment.
+- A green-phosphor terminal powered by **xterm.js**.
+- Runs a short list of real commands on your project and shows their real output: `test` (your test command, through the command guard), `git status`, `blast` and `audit`. Type `help` to see them.
+- It isn't a shell: anything else is refused. Over HTTP with `devsquad up`, or WebSockets (`ws://localhost:8080/ws/terminal/{agent_id}`) with `devsquad up --fastapi`.
 
-### 7. 🚨 Chaos Lab & Self-Healing CI (Server Rack Outage Simulator)
-Click the **Industrial Server Rack** on the work floor:
+### 7. 🚨 Chaos Lab (Server Rack Outage Simulator)
+Click the **Industrial Server Rack** on the work floor. **This is a simulation for practice: nothing runs on your project.**
 - Injects simulated production/staging outages: `FLAKY_ENDPOINT`, `LATENCY_SPIKE`, `CIRCUIT_BREAKER_TRIP`, `SCHEMA_DRIFT`, `DB_LOCK_CONTENTION`.
-- **Closed-Loop Healing Swarm**: Gamma QA and Alpha BE diagnose the failure, auto-synthesize resilience patterns (exponential backoff with jitter, circuit breakers, schema adapters), and generate regression tests.
+- **Proposed fixes**: For each simulated fault you get a resilience pattern (exponential backoff with jitter, circuit breakers, schema adapters) with a template patch and regression test, marked unverified because nothing was run.
 
-### 8. 🛡️ Cyber Bunker & Security Vault (Zeta's Pentest Hub)
+### 8. 🛡️ Cyber Bunker & Security Vault (pattern scan)
 Click **Quality → Vault** in the topbar:
 - Audits repo files and staged PRs for **Secret Leaks** (Anthropic, OpenAI, GitHub, AWS keys), **unsafe DOM sinks** (`innerHTML`, `eval`), **Command Injections**, and **OWASP Top 10** risks.
-- Provides a real-time **Security Score (0-100)** and instant automated remediation diffs.
+- Gives a **Security Score (0-100)** with a suggested fix per finding, or `NOT_SCANNED` when there were no files to read. It's a pattern scan, not a penetration test.
 
-### 9. 🔀 Hybrid Model Router (Offline Ollama/vLLM + Cloud)
+### 9. 🔀 Local Model Router (Ollama / vLLM)
 Click **Tools → Local AI** in the topbar:
-- Route routine coding, linting, and tests to **100% free, private offline models** (Qwen 2.5 Coder, DeepSeek-Coder, Llama 3) via local Ollama/vLLM daemons.
-- Live **Dollar Savings Tracker** estimating costs saved compared to cloud frontier APIs.
+- Lists the models Ollama or vLLM serve on your computer (Qwen 2.5 Coder, DeepSeek-Coder, Llama 3…). DevSquad never calls a cloud model; with none found, agents use templates and it suggests one to pull.
+- An **estimated savings** figure: local tokens priced at frontier API rates.
 
 ### 10. 🖨️ Engineering Artifacts Engine & Living ADR Publisher
 Click **Build → ADRs** in the topbar:
-- **Autonomous Architecture Decision Records**: Zeta and Apex generate standardized ADRs (`docs/adr/`) documenting architectural decisions, context, and consequences.
-- **OpenAPI 3.0 AST Extractor**: Auto-extracts OpenAPI/Swagger schemas directly from endpoint decorators and docstrings.
-- **Automated Changelog Engine**: Formats conventional commits into styled markdown release notes.
+- **Architecture Decision Records**: Writes standard ADRs (`docs/adr/`) from the title, context, decision and consequences you give.
+- An OpenAPI extractor and a changelog generator exist in `devsquad/core/artifacts.py`, but nothing in the Studio or CLI calls them yet.
 
 ### 11. 🔌 Multi-Agent MCP Desk Hub (Model Context Protocol)
 Click **Tools → MCP Hub** in the topbar:
 - Model Context Protocol (MCP) JSON-RPC 2.0 tool router for individual agent desks.
-- Assign specialized tools (`run_test_suite`, `ast_blast_radius`, `flaky_stress_runner`, `security_audit`) to specific personas or connect external CLI tools.
+- Assign tools (`run_test_suite`, `ast_blast_radius`, `flaky_stress_runner`, `security_audit`) to specific personas. Each one does the real work on your project and reports what it found.
 
 ### 12. 🎯 Spec-to-Code Roadmap Projector (PRD to DAG)
 Click **Build → Roadmap** in the topbar:
 - Ingests raw Product Requirement Documents (PRDs) or feature stories.
-- Decomposes specifications into an interactive **Directed Acyclic Graph (DAG)** with token budgets and topological task dispatch across Alpha, Beta, Delta, and Gamma.
+- Turns its headings and bullets into tasks for Alpha, Beta, Delta and Gamma, with an order to do them in, a Mermaid **dependency graph (DAG)** and estimated token budgets. It doesn't dispatch the tasks.
 
 ### 13. 👻 Flaky Test & Race Condition Isolation Chamber
 Click **Quality → Flaky Tests** in the topbar:
@@ -126,14 +127,15 @@ Click **Quality → Flaky Tests** in the topbar:
 - Tells a flaky test (sometimes fails) apart from a broken one (always fails), shows the failing output, and gives the command to replay the first failure.
 - Suggests a likely cause only when the output has a clear clue, such as a timeout or a refused connection.
 
-### 14. 📸 Visual QA & Accessibility Auditor (WCAG 2.1 AA)
+### 14. 📸 Visual QA & Accessibility Checks
 Click **Quality → Visual QA** in the topbar:
-- Scans frontend viewports for WCAG 2.1 AA tap target sizing (<44x44px), horizontal mobile layout overflow risks (375px), missing accessibility labels, and Cumulative Layout Shift (CLS).
+- Reads your project's `index.html` for four common problems: small tap targets (<44x44px), icon buttons without labels, images without dimensions (layout shift) and mobile overflow risks.
+- It doesn't render the page and isn't a full WCAG 2.1 AA audit. With no `index.html` it says nothing was checked.
 
 ### 15. 📋 The Review Desk
 - Quarantined staging deck managing all proposed changes.
-- View test pass/fail banners, execution time, and syntax-colored unified diffs.
-- 1-click **Apply to Workspace** (with `.devsquad.bak` backups) and **Rollback**.
+- See whether each change is **PROVEN** (its test failed before and the suite passes after), **FAILING**, **UNPROVEN** or **NOT TESTED**, with the test output and syntax-colored unified diffs.
+- 1-click **Apply to Workspace** (with `.devsquad.bak` backups) and **Rollback**. Unproven or still-failing changes ask you to confirm first.
 
 ---
 
@@ -199,15 +201,15 @@ DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible l
 | --- | --- |
 | Review Desk (diffs, apply, rollback), command guard, contract drift, flaky tests, git bisect, licences & SBOM, UAE data guard, standups, test data, alerts, task board, flight recorder, replay | Run a relay (`devsquad task`), fix failing tests (`devsquad fix`), fresh-eyes review, plan then build, new app, research desk, code review |
 
-**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`.
+**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`. It doesn't have every route yet (no relays or Review Desk there); `devsquad up` is the full Studio. See [docs/STATUS.md](docs/STATUS.md).
 
 Open `http://localhost:8080` to access the **DevSquad Studio**:
 - **Virtual Office Floor**: Watch Apex, Alpha, Beta, Gamma, Delta, and Zeta collaborate in real-time.
-- **Retro CRT Terminal Sidecar**: Click any desk to open an authentic xterm.js terminal with live command streams.
-- **The Negotiation Table**: Click the conference room for 3-way AST merge conflict resolution.
-- **The Review Desk**: Inspect side-by-side diffs, view test execution logs, and click **"Apply to Codebase"** or **"Rollback"**.
-- **Server Rack & Chaos Lab**: Simulate staging outages and test auto-healing swarms.
-- **Interactive Whiteboard**: Click the back wall whiteboard to inspect real-time AST blast radius.
+- **Terminal Sidecar**: Click any desk to open a terminal that runs a few real commands on your project (`help` lists them).
+- **The Negotiation Table**: Click the conference room to merge two agents' versions of a file, with what was kept and dropped spelled out.
+- **The Review Desk**: Inspect side-by-side diffs and the proof behind each change, then click **"Apply to Workspace"** or **"Rollback"**.
+- **Server Rack & Chaos Lab**: Practise on simulated outages (nothing runs on your project).
+- **Interactive Whiteboard**: Click the back wall whiteboard to see which files import what you changed.
 
 ---
 
@@ -365,7 +367,7 @@ Reads backend endpoints from OpenAPI files and from FastAPI, Flask, Django, Expr
 
 ## 🧪 Testing & Verification
 
-DevSquad includes full unit test coverage across repo scanning, diff computation, task staging, AST blast-radius analysis, git worktree isolation, bug swarm, multi-agent relay orchestration, flight recording, and autonomous git bisect:
+Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the bug swarm, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.12: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
 
 ```bash
 python3 -m unittest discover tests -v

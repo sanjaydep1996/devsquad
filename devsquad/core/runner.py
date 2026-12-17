@@ -5,6 +5,7 @@
 
 import os
 import pathlib
+import re
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -19,6 +20,26 @@ SECRET_MARKERS = ("KEY", "SECRET", "TOKEN", "PASSWORD")
 def scrubbed_environ() -> dict:
     """os.environ without variables whose names look like credentials, so generated test code can't read them."""
     return {k: v for k, v in os.environ.items() if not any(m in k.upper() for m in SECRET_MARKERS)}
+
+
+NOT_RUN = (124, 126, 5)   # timed out, blocked by the command guard, no tests collected
+# Not "collected 0 items": pytest prints that before a collection error, which is a real red
+# (the new test imports code that doesn't exist yet).
+NOTHING_RAN = ("NO TESTS RAN", "no tests ran")
+
+
+def ran_nothing(result: "TestRunResult") -> bool:
+    """True when the run didn't execute a single test. Python 3.10 and 3.11 report 'Ran 0 tests ... OK'
+    with exit code 0, so an empty run would otherwise count as a pass."""
+    out = result.output or ""
+    return (result.exit_code in NOT_RUN or any(m in out for m in NOTHING_RAN)
+            or re.search(r"^Ran 0 tests\b", out, re.MULTILINE) is not None)
+
+
+def green(result: "TestRunResult") -> bool:
+    """A pass needs evidence: exit code 0 and at least one test that actually ran."""
+    return result.passed and not ran_nothing(result)
+
 
 
 @dataclass

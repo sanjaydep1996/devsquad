@@ -32,10 +32,27 @@ class TestDevSquadV2Features(unittest.TestCase):
         code_b = "import sys\n\ndef get_data(x, default=''):\n    return f'B:{x}'\n"
 
         res = arena.negotiate_resolution("test_service.py", base, code_a, code_b)
-        self.assertIn(res.status, ("VERIFIED_SYNTAX_OK", "RESOLVED_CLEAN"))
+        # Both changed get_data, so one version is kept whole and the other dropped: that needs a person
+        self.assertEqual(res.status, "NEEDS_REVIEW")
         self.assertTrue(res.ast_valid)
         self.assertGreater(len(res.dialogue), 0)
-        self.assertTrue("import os" in res.resolved_code or "import sys" in res.resolved_code)
+        self.assertIn("import os", res.resolved_code)
+        self.assertIn("import sys", res.resolved_code)
+        self.assertIn("def get_data(x, default='')", res.resolved_code)      # the version it says it kept
+        self.assertNotIn("def get_data(x, log=True)", res.resolved_code)
+        said = " ".join(d["message"] for d in res.dialogue)
+        self.assertIn("Alpha BE's version was dropped", said)
+        self.assertIn("Only syntax was checked", said)
+        self.assertNotIn("Ready to commit", said)
+        self.assertNotIn("database query decorators", said)                  # no invented reasons
+
+    def test_merge_arena_reports_syntax_only_when_nothing_was_dropped(self):
+        arena = MergeConflictArena(self.root)
+        base = "import json\n\ndef f():\n    return 1\n"
+        res = arena.negotiate_resolution("m.py", base, "import os\nimport json\n\ndef f():\n    return 1\n",
+                                         "import sys\nimport json\n\ndef f():\n    return 1\n")
+        self.assertEqual(res.status, "VERIFIED_SYNTAX_OK")
+        self.assertTrue(all(i in res.resolved_code for i in ("import os", "import sys", "import json")))
 
     def test_chaos_lab_outage_and_healing(self):
         chaos = ChaosLab()
@@ -45,9 +62,12 @@ class TestDevSquadV2Features(unittest.TestCase):
 
         plan = chaos.trigger_self_healing(incident.incident_id)
         self.assertEqual(plan.incident_id, incident.incident_id)
-        self.assertTrue(plan.verified_by_qa)
+        # A drill: templates only, nothing ran, so nothing is verified or healed
+        self.assertFalse(plan.verified_by_qa)
+        self.assertTrue(plan.summary.startswith("Simulation:"))
         self.assertIn("retry_with_exponential_backoff", plan.patch_code)
-        self.assertEqual(incident.status, "HEALED")
+        self.assertEqual(incident.status, "PATCH_PROPOSED")
+        self.assertLess(plan.recovery_time_ms, 1000)       # the real time taken, with nothing added
 
     def test_security_vault_scanner(self):
         vault = SecurityVault(self.root)
@@ -72,13 +92,16 @@ class TestDevSquadV2Features(unittest.TestCase):
         self.assertEqual(len(clean_vulns), 0)
 
     def test_hybrid_model_router_savings(self):
-        router = HybridModelRouter()
+        # Nothing listens on port 9, so no local model is found
+        router = HybridModelRouter(ollama_url="http://127.0.0.1:9", vllm_url="http://127.0.0.1:9/v1")
         savings = router.record_usage(input_tokens=1_000_000, output_tokens=500_000)
         # 1M input @ $3.00 + 0.5M output @ $15.00 = $3.00 + $7.50 = $10.50
         self.assertAlmostEqual(savings, 10.50, places=2)
         status = router.get_router_status()
-        self.assertEqual(status["mode"], "hybrid")
-        self.assertGreaterEqual(len(status["models_available"]), 2)
+        self.assertEqual(status["mode"], "local")
+        self.assertEqual(status["active_runtime"], "template")            # never a cloud fallback
+        self.assertEqual(status["models_available"], [])                  # no invented models
+        self.assertIn("qwen2.5-coder:7b", status["suggested_models"])
 
 
 if __name__ == "__main__":

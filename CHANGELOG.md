@@ -3,6 +3,28 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+Honest results: a check that ran nothing never reports a pass, and a failure never rolls up into one. What works today, what's partial and what's a simulation is in [docs/STATUS.md](docs/STATUS.md).
+
+### Fixed
+- **The Studio terminal printed made-up results.** The FastAPI WebSocket answered any input containing "test" with "100% PASS - 14 tests", and the page's preset buttons always showed a passing suite, a clean `git status`, "0 breaking changes" and "100/100 SECURE". The terminal now runs a short list of real commands on the project (`test` through the command guard, `git status`, `blast`, `audit`) through one module, `devsquad/core/terminal.py`, used by both servers over HTTP (`POST /api/terminal`) and the WebSocket. Anything else is refused.
+- **The Bug Swarm staged a stub that replaced the target file** (`def handle_issue(): return True`) with an `assertTrue(True)` "reproduction", then marked it `verified` after running the old tests. It now runs the relay's proven-TDD flow with the bug report as reference.
+- **The MCP desk hub's four tools returned fixed answers** (17 tests passed, risk LOW, no flakiness, score 100). They now run the tests, the blast-radius analysis, the flaky test chamber and the security scan for real.
+- **A run where no tests ran could count as green** (Python 3.10 and 3.11 exit 0 on "Ran 0 tests"). Such a run is now `unproven`, in the relay and in `devsquad fix`.
+- **Applying a still-failing change needed no confirmation.** `apply` now refuses `tested_red` as well as `unproven` changes unless forced, and records what an applied change was proven by.
+- `/api/spawn` reported `tests_passed: true` when no tests ran and always said "and test verification". It now reports `proven` and the run's verdict. The Review Desk badge says PROVEN, FAILING, UNPROVEN or NOT TESTED instead of PASS for any passing suite.
+- The security scan reported SECURE 100/100 after scanning 0 files and called itself a pentest. With nothing to read it says `NOT_SCANNED`; otherwise it says it is a pattern scan.
+- The accessibility check scored a blank page 100 when there was no `index.html` and claimed WCAG 2.1 AA compliance. It now says nothing was checked, and names its four checks.
+- Blast radius defaulted to DevSquad's own `devsquad/server/server.py` and answered LOW for files that don't exist. It now uses the files changed in git and answers `UNKNOWN` when nothing could be analyzed.
+- Chaos Lab marked every drill `verified_by_qa` and `HEALED`, with a random recovery time. It is labelled a simulation: unverified, real elapsed time, status `PATCH_PROPOSED`.
+- The merge arena invented reasons for each agent's change, said "Ready to commit!" after a syntax check, and silently dropped one side. Its import step also undid the function version it said it kept. It now reports facts, names the dropped side (`NEEDS_REVIEW`), and the merged code matches what it reports.
+- The model router listed two models that weren't installed and reported a `cloud_fallback` DevSquad never uses. It lists only models it finds and suggests one to pull.
+- Studio panels no longer show a perfect result when the server can't be reached (security, accessibility, merge, chaos, local models); they say nothing was run.
+
+### Changed
+- CI also runs the tests with FastAPI installed, and fails if a FastAPI test is skipped. Before, those tests were always skipped in CI.
+- README claims corrected to match the code; see docs/STATUS.md.
+
 ## [0.7.0] - 2026-12-03
 ### Added
 - **Standups** (`devsquad/core/speech_standup.py`, `devsquad standup`, Workshop → Standup): each agent's 30-second script from recent commits, the task board and test runs, read aloud with the browser's voices.
