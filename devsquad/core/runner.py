@@ -22,7 +22,7 @@ def scrubbed_environ() -> dict:
     return {k: v for k, v in os.environ.items() if not any(m in k.upper() for m in SECRET_MARKERS)}
 
 
-NOT_RUN = (124, 126, 5)   # timed out, blocked by the command guard, no tests collected
+NOT_RUN = (124, 126, 127, 5)   # timed out, blocked by the command guard, command not found, no tests collected
 # Not "collected 0 items": pytest prints that before a collection error, which is a real red
 # (the new test imports code that doesn't exist yet).
 NOTHING_RAN = ("NO TESTS RAN", "no tests ran")
@@ -98,6 +98,13 @@ class SandboxRunner:
                 failure_summary=failure_summary,
             )
 
+        except FileNotFoundError as e:
+            # The test runner isn't installed: that's "not run", never a failing test. Counting it as a
+            # failure made a missing pytest look like the red half of a proven change.
+            msg = (f"Not run: '{cmd[0]}' isn't installed or isn't on PATH ({e}). "
+                   "Install it, or tell DevSquad which test command to use.")
+            return TestRunResult(passed=False, exit_code=127, duration_s=round(time.time() - start, 3),
+                                 command=cmd_str, output=msg, failure_summary=msg)
         except subprocess.TimeoutExpired as e:
             duration = time.time() - start
             return TestRunResult(

@@ -27,12 +27,13 @@ except ImportError:
 from devsquad.core.blast_radius import BlastRadiusAnalyzer
 from devsquad.core.diff import DiffEngine
 from devsquad.core.mcp_hub import MCPHub
-from devsquad.core.runner import TestRunResult, green, ran_nothing
+from devsquad.core.runner import SandboxRunner, TestRunResult, green, ran_nothing
 from devsquad.core.security_vault import SecurityVault
 from devsquad.core.staging import StagingDeck, is_proven
 from devsquad.core.terminal import run_command
 from devsquad.core.visual_qa import audit_project_page
-from devsquad.runtime.relay import red_outcome
+from devsquad.llm.providers import TemplateProvider
+from devsquad.runtime.relay import AutonomousRelay, red_outcome
 from devsquad.server.server import start_studio_server
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -81,6 +82,21 @@ class EmptyRunsAreNotPasses(unittest.TestCase):
 
     def test_a_real_pass_is_green(self):
         self.assertTrue(green(self.result(True, 0, "Ran 3 tests in 0.010s\n\nOK\n")))
+
+    def test_a_missing_test_runner_is_not_run_not_a_failure(self):
+        # On a machine without pytest, "pytest -v" can't start. That's no evidence, not a red test.
+        res = SandboxRunner(project()).run_tests(["devsquad-no-such-runner-xyz", "-q"])
+        self.assertEqual(res.exit_code, 127)
+        self.assertTrue(res.output.startswith("Not run"))
+        self.assertTrue(ran_nothing(res))
+        self.assertEqual(red_outcome(res), "not_run")
+
+    def test_a_relay_with_a_missing_runner_is_unproven_not_red(self):
+        task = AutonomousRelay(provider=TemplateProvider(), root=project(),
+                               test_command=["devsquad-no-such-runner-xyz"]).run_task("Add a health check")
+        self.assertEqual(task.status, "unproven")
+        self.assertFalse(task.tdd["proven"])
+        self.assertIn("couldn't run", task.tdd["verdict"])
 
 
 class TheTerminalOnlyReportsRealRuns(unittest.TestCase):

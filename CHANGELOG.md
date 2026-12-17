@@ -3,7 +3,7 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.1] - 2026-12-17
 Honest results: a check that ran nothing never reports a pass, and a failure never rolls up into one. What works today, what's partial and what's a simulation is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
@@ -11,6 +11,7 @@ Honest results: a check that ran nothing never reports a pass, and a failure nev
 - **The Bug Swarm staged a stub that replaced the target file** (`def handle_issue(): return True`) with an `assertTrue(True)` "reproduction", then marked it `verified` after running the old tests. It now runs the relay's proven-TDD flow with the bug report as reference.
 - **The MCP desk hub's four tools returned fixed answers** (17 tests passed, risk LOW, no flakiness, score 100). They now run the tests, the blast-radius analysis, the flaky test chamber and the security scan for real.
 - **A run where no tests ran could count as green** (Python 3.10 and 3.11 exit 0 on "Ran 0 tests"). Such a run is now `unproven`, in the relay and in `devsquad fix`.
+- **A missing test runner counted as a failing test.** A project with a `tests/` folder gets `pytest -v`, and where pytest isn't installed, "No such file or directory: 'pytest'" was read as the red half of a proven change. It's now "not run" (exit 127): the change is `unproven`, the relay doesn't try to heal it, and the status board lists it as a blocker with the reason.
 - **Applying a still-failing change needed no confirmation.** `apply` now refuses `tested_red` as well as `unproven` changes unless forced, and records what an applied change was proven by.
 - `/api/spawn` reported `tests_passed: true` when no tests ran and always said "and test verification". It now reports `proven` and the run's verdict. The Review Desk badge says PROVEN, FAILING, UNPROVEN or NOT TESTED instead of PASS for any passing suite.
 - The security scan reported SECURE 100/100 after scanning 0 files and called itself a pentest. With nothing to read it says `NOT_SCANNED`; otherwise it says it is a pattern scan.

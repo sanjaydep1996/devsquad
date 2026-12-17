@@ -365,6 +365,16 @@ Reads backend endpoints from OpenAPI files and from FastAPI, Flask, Django, Expr
 ### 5. 🔔 Alerts
 **Tools → Alerts**. Slack, Discord, Telegram or desktop notifications when a run is ready for review, a run's tests fail, or a change is applied. Webhooks stay in `.devsquad/` on your computer and are shown masked.
 
+## ✅ DevSquad v0.7.1: honest results
+
+A check that ran nothing never reports a pass, and a failure never rolls up into one.
+
+- **The terminal runs real commands**: `test`, `git status`, `blast` and `audit` on your project, with their real output. Anything else is refused.
+- **The Bug Swarm proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
+- **No made-up scores**: the security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
+- **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green.
+- **What works today, what's partial and what's a simulation**: [docs/STATUS.md](docs/STATUS.md).
+
 ## 🧪 Testing & Verification
 
 Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the bug swarm, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.12: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.

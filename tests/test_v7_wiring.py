@@ -242,8 +242,10 @@ class StudioPage(unittest.TestCase):
 
 class Version(unittest.TestCase):
     def test_this_is_070(self):
-        self.assertEqual(__version__, "0.7.0")
-        self.assertIn("## [0.7.0]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertTrue(__version__.startswith("0.7."), __version__)
+        self.assertIn(f"## [{__version__}]", changelog)      # every version has its changelog entry
+        self.assertIn("## [0.7.0]", changelog)
 
 
 if __name__ == "__main__":

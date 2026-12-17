@@ -1,6 +1,6 @@
 # DevSquad: what works today
 
-Checked against the code on 17 Dec 2026 (version 0.7.0 plus the `fix/honest-checks` changes). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
+Checked against the code on 17 Dec 2026 (version 0.7.1). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
 
 ## How to read the status
 

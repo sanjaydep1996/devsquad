@@ -287,7 +287,8 @@ class AutonomousRelay:
             self._log(task, "Gamma", "VERIFYING", f"Running the whole test suite in a sandbox copy ({tdd['green_command']})...")
             test_res = box.run(test_cmd)
             heal_attempt = 0
-            while not test_res.passed and test_res.exit_code != 126 and heal_attempt < self.max_heal_retries:
+            # Changing the code can't fix a blocked or missing test command, so don't try
+            while not test_res.passed and test_res.exit_code not in (126, 127) and heal_attempt < self.max_heal_retries:
                 heal_attempt += 1
                 self._log(task, "Gamma", "TEST_FAILED",
                           f"Tests failed (attempt {heal_attempt}/{self.max_heal_retries}). Sending the failure to Alpha...",
