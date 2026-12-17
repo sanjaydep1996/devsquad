@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     # apply
     p_apply = sub.add_parser("apply", help="Apply staged task diffs directly to the repository")
     p_apply.add_argument("task_id", help="Task ID to apply")
-    p_apply.add_argument("--force", action="store_true", help="Apply even though its test never failed (not proven)")
+    p_apply.add_argument("--force", action="store_true", help="Apply even though it isn't proven (its test never failed, or no tests ran) or its tests still fail")
 
     # rollback
     p_rollback = sub.add_parser("rollback", help="Rollback previously applied task from backup")
@@ -158,7 +158,8 @@ def run_up(args: argparse.Namespace) -> int:
             app = create_app(root)
             print(f"\n\033[1;36m🛡️ DevSquad Studio (FastAPI & WebSockets) online at:\033[0m \033[4;32m{url}\033[0m")
             print(f"• Repository: \033[1m{root.name}\033[0m")
-            print(f"• Real-time WebSockets, CRT Terminal, and API active.\n")
+            print(f"• WebSocket terminal and API active.")
+            print(f"• Relays and the Review Desk aren't on the FastAPI server yet: use `devsquad up` for those (docs/STATUS.md).\n")
             if not args.no_browser:
                 try: webbrowser.open(url)
                 except Exception: pass

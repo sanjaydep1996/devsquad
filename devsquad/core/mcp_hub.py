@@ -38,43 +38,90 @@ class MCPHub:
         self._register_default_tools()
 
     def _register_default_tools(self):
-        """Registers built-in tools compatible with the Model Context Protocol."""
+        """Registers built-in tools compatible with the Model Context Protocol. Every tool does the real work
+        on this project and reports what it found; none of them returns a stored or made-up result."""
         self.register_tool(
             MCPToolDefinition(
                 name="run_test_suite",
-                description="Executes the repository's native unit test harness in a background runner.",
-                parameters={"type": "object", "properties": {"test_pattern": {"type": "string"}}},
+                description="Runs the project's own test command (checked by the command guard) and reports whether any tests ran and passed.",
+                parameters={"type": "object", "properties": {"test_pattern": {"type": "string", "description": "pytest only: a file or test id to narrow the run"}}},
                 desk_assignment="gamma_qa",
             ),
-            handler=lambda args: {"status": "ok", "tests_executed": 17, "passed": True, "duration_s": 0.45},
+            handler=self._run_test_suite,
         )
         self.register_tool(
             MCPToolDefinition(
                 name="ast_blast_radius",
-                description="Performs AST dependency analysis to quantify regression blast radius.",
+                description="Traces Python imports to find the files that depend on the given files (default: the files changed in git).",
                 parameters={"type": "object", "properties": {"files": {"type": "array", "items": {"type": "string"}}}},
                 desk_assignment="apex",
             ),
-            handler=lambda args: {"risk": "LOW", "callers_count": 0, "verified_coverage": True},
+            handler=self._blast_radius,
         )
         self.register_tool(
             MCPToolDefinition(
                 name="flaky_stress_runner",
-                description="Runs suspect tests under simulated concurrency stress to trap race conditions.",
-                parameters={"type": "object", "properties": {"iterations": {"type": "integer"}}},
+                description="Runs a test command several times for real and reports whether its result changes between runs.",
+                parameters={"type": "object", "properties": {
+                    "command": {"type": "string", "description": "default: the project's test command"},
+                    "iterations": {"type": "integer", "description": "2 to 20 runs, default 5"}}},
                 desk_assignment="gamma_qa",
             ),
-            handler=lambda args: {"runs": args.get("iterations", 10), "deterministic": True, "leaks_found": 0},
+            handler=self._flaky_runs,
         )
         self.register_tool(
             MCPToolDefinition(
                 name="security_audit",
-                description="Audits staged code against hardcoded secrets, unsafe DOM sinks, and injection risks.",
+                description="Pattern scan of the project's files for hardcoded secrets, unsafe DOM sinks and injection risks (not a penetration test).",
                 parameters={"type": "object", "properties": {}},
                 desk_assignment="zeta_docs",
             ),
-            handler=lambda args: {"security_score": 100, "status": "SECURE", "vulnerabilities": []},
+            handler=self._security_audit,
         )
+
+    def _test_command(self) -> List[str]:
+        from .context import RepoContextEngine
+        runners = RepoContextEngine(self.repo_root).analyze().test_runners
+        return list(runners[0].command) if runners else []
+
+    def _run_test_suite(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from .runner import SandboxRunner, green, ran_nothing
+        cmd = self._test_command()
+        if not cmd:
+            return {"ran": False, "passed": False, "reason": "No test runner was found in this project, so nothing ran."}
+        pattern = str((args or {}).get("test_pattern") or "").strip()
+        note = ""
+        if pattern:
+            if "pytest" in " ".join(cmd):
+                cmd = cmd + [pattern]
+            else:
+                note = "test_pattern is only used with pytest; the whole suite ran."
+        res = SandboxRunner(self.repo_root).run_tests(cmd)
+        return {"ran": not ran_nothing(res), "passed": green(res), "exit_code": res.exit_code, "command": res.command,
+                "duration_s": res.duration_s, "output_tail": (res.output or "")[-2000:], "note": note}
+
+    def _blast_radius(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from .blast_radius import BlastRadiusAnalyzer
+        analyzer = BlastRadiusAnalyzer(self.repo_root)
+        files = [str(f) for f in ((args or {}).get("files") or []) if f]
+        return analyzer.analyze(files or analyzer.changed_files())
+
+    def _flaky_runs(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from .flaky_detector import FlakyTestDetector
+        args = args or {}
+        command = str(args.get("command") or " ".join(self._test_command())).strip()
+        if not command:
+            return {"status": "error", "error": "No test command given and none was found in this project, so nothing ran."}
+        try:
+            runs = max(2, min(int(args.get("iterations", 5)), 20))
+        except (TypeError, ValueError):
+            runs = 5
+        return FlakyTestDetector(self.repo_root).run_real(command, runs=runs)
+
+    def _security_audit(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from dataclasses import asdict
+        from .security_vault import SecurityVault
+        return asdict(SecurityVault(self.repo_root).scan_repo())
 
     def register_tool(self, tool_def: MCPToolDefinition, handler: Optional[Callable] = None):
         """Registers a tool definition and handler."""

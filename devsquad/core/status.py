@@ -170,21 +170,25 @@ class StatusReporter:
         if "template" in self.provider_name.lower():
             blockers.append("No local AI is connected. Tasks run in template mode, so the output is example files, not real work.")
         # Several tasks often fail for one reason, so each reason is reported once
-        by_reason: Dict[str, List[str]] = {}
+        by_reason: Dict[tuple, List[str]] = {}
         for t in tasks:
             if t.status == "tested_red":
                 reason = (t.test_result.failure_summary if t.test_result else "") or "the test run failed"
-                by_reason.setdefault(reason.strip().splitlines()[0][:160], []).append(t.goal)
-        for reason, goals in by_reason.items():
+                by_reason.setdefault(("Tests failed on", reason.strip().splitlines()[0][:160]), []).append(t.goal)
+            elif t.status == "unproven" and t.test_result and t.test_result.exit_code in (126, 127):
+                # Blocked or not installed: nothing ran, so it's a blocker, but not a failing test
+                reason = t.test_result.failure_summary or t.test_result.output or "the tests couldn't run"
+                by_reason.setdefault(("Tests couldn't run on", reason.strip().splitlines()[0][:160]), []).append(t.goal)
+        for (what, reason), goals in by_reason.items():
             where = f"\"{goals[0]}\"" if len(goals) == 1 else f"{len(goals)} tasks, most recently \"{goals[0]}\""
-            blockers.append(f"Tests failed on {where}: {reason}")
+            blockers.append(f"{what} {where}: {reason}")
         return blockers
 
     @staticmethod
     def _decisions(tasks: List[StagedTask]) -> List[str]:
         waiting = [t for t in tasks if t.status in WAITING_REVIEW]
         decisions = [
-            f"\"{t.goal}\" is waiting in the Review Desk ({'tests passed' if t.status == 'tested_green' else 'tests failed' if t.status == 'tested_red' else 'its test never failed, so it is not proven' if t.status == 'unproven' else 'not tested'}). Apply it or reject it."
+            f"\"{t.goal}\" is waiting in the Review Desk ({'tests passed' if t.status == 'tested_green' else 'tests failed' if t.status == 'tested_red' else 'not proven: its test never failed, or no tests ran' if t.status == 'unproven' else 'not tested'}). Apply it or reject it."
             for t in waiting[:3]
         ]
         if len(waiting) > 3:
@@ -195,7 +199,7 @@ class StatusReporter:
         tips = []
         if "template" in self.provider_name.lower():
             tips.append("Install Ollama (ollama.com) and run `ollama pull qwen2.5-coder` to get real AI output for free.")
-        if any(t.status == "tested_red" and t.test_result and "No such file or directory: 'pytest'" in (t.test_result.failure_summary or "") for t in tasks):
+        if any(t.status in ("tested_red", "unproven") and t.test_result and "No such file or directory: 'pytest'" in (t.test_result.failure_summary or "") for t in tasks):
             tips.append("The test runner isn't installed. Run `pip install pytest` so tests can actually run.")
         if any(t.status == "tested_red" for t in tasks):
             tips.append("Open the failing task in the Review Desk and read the test output before applying anything.")

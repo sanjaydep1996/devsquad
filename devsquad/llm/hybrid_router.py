@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.
 # Licensed under the MIT License. See LICENSE in the project root.
 
-"""Hybrid Model Router: routes tasks between local offline runtimes (Ollama/vLLM) and cloud models."""
+"""Local model router: finds models served by Ollama or vLLM on this computer. DevSquad never calls cloud models."""
 
 import json
 import os
@@ -24,8 +24,13 @@ class LocalModelInfo:
     is_ready: bool
 
 
+# Models to suggest when none are installed. Suggestions only: they are never listed as available.
+SUGGESTED_MODELS = ("qwen2.5-coder:7b", "deepseek-coder-v2:lite")
+
+
 class HybridModelRouter:
-    """Manages local vs cloud AI model dispatch and tracks cost savings."""
+    """Finds local models (Ollama, vLLM) and estimates what running them locally saved. It never routes to
+    a cloud model: with no local model, agents fall back to templates."""
 
     # Benchmark pricing for savings estimation ($ per 1M tokens)
     FRONTIER_INPUT_PRICE_PER_M = 3.00
@@ -84,29 +89,6 @@ class HybridModelRouter:
         except Exception:
             pass
 
-        # Default fallbacks if local daemon is temporarily offline
-        if not models:
-            models.append(
-                LocalModelInfo(
-                    name="qwen2.5-coder:7b",
-                    runtime="ollama",
-                    size_bytes=4700000000,
-                    parameter_size="7.6B",
-                    quantization="Q4_K_M",
-                    is_ready=False,
-                )
-            )
-            models.append(
-                LocalModelInfo(
-                    name="deepseek-coder-v2:lite",
-                    runtime="ollama",
-                    size_bytes=8900000000,
-                    parameter_size="16B",
-                    quantization="Q4_K_M",
-                    is_ready=False,
-                )
-            )
-
         return models
 
     def record_usage(self, input_tokens: int, output_tokens: int) -> float:
@@ -122,15 +104,21 @@ class HybridModelRouter:
         return round(saved_input + saved_output, 4)
 
     def get_router_status(self) -> Dict[str, Any]:
-        """Returns the current status of the Hybrid Router."""
+        """Which local models are running, and the estimated savings. estimated_savings_usd is an estimate:
+        local tokens priced at the frontier rates above, not money that was actually spent elsewhere."""
         models = self.discover_local_models()
         any_ready = any(m.is_ready for m in models)
         savings = self.calculate_savings_usd()
 
+        runtimes = sorted({m.runtime for m in models if m.is_ready})
         return {
-            "mode": "hybrid",
-            "active_runtime": "ollama" if any_ready else "cloud_fallback",
+            # Local only: DevSquad never calls a cloud model. With no local model, agents use templates.
+            "mode": "local",
+            "active_runtime": runtimes[0] if runtimes else "template",
             "local_daemon_online": any_ready,
+            "note": "" if models else ("No local model found (Ollama or vLLM), so agents use templates. "
+                                       "To get real AI for free: ollama pull " + SUGGESTED_MODELS[0]),
+            "suggested_models": [] if models else list(SUGGESTED_MODELS),
             "models_available": [
                 {
                     "name": m.name,

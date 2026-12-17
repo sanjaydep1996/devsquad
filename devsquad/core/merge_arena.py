@@ -37,7 +37,7 @@ class NegotiationResult:
     """Outcome of the Merge Conflict Arena negotiation session."""
     session_id: str
     file_path: str
-    status: str  # 'RESOLVED_CLEAN', 'MANUAL_REVIEW_NEEDED', 'VERIFIED_SYNTAX_OK'
+    status: str  # 'RESOLVED_CLEAN', 'VERIFIED_SYNTAX_OK' (parses; behaviour unchecked), 'NEEDS_REVIEW' (a side was dropped), 'MERGED_UNCHECKED', 'MANUAL_REVIEW_NEEDED'
     conflicts_detected: int
     conflicts_resolved: int
     dialogue: List[Dict[str, str]]
@@ -210,7 +210,12 @@ class MergeConflictArena:
         agent_a_name: str = "Alpha BE",
         agent_b_name: str = "Beta FE",
     ) -> NegotiationResult:
-        """Conducts an autonomous negotiation between two agents to reach a clean merge commit."""
+        """Merges two agents' versions of a file and says plainly what it did.
+
+        The dialogue reports facts about the two versions (which imports, which version of a function was
+        kept), never reasons the code doesn't show. When one side's change has to be dropped, the result is
+        NEEDS_REVIEW and the dropped side is named. A Python result that parses is VERIFIED_SYNTAX_OK: that
+        checks syntax only, not behaviour, so run the tests before committing."""
         conflicts = self.detect_conflicts(
             file_path, base_code, agent_a_code, agent_b_code, agent_a_name, agent_b_name
         )
@@ -218,16 +223,18 @@ class MergeConflictArena:
         dialogue: List[Dict[str, str]] = []
         resolved_code = agent_a_code
         ast_valid = True
-        status = "RESOLVED_CLEAN"
         compromises: List[str] = []
+        dropped: List[str] = []   # whose changes were left out, so a person can check them
+
+        def say(agent: str, avatar: str, message: str, action: str) -> None:
+            dialogue.append({"agent": agent, "avatar": avatar, "message": message, "action": action})
+
+        def lines(code: str) -> int:
+            return len(code.splitlines())
 
         if not conflicts:
-            dialogue.append({
-                "agent": "Apex (Lead)",
-                "avatar": "lead",
-                "message": f"Verified branches for {file_path}. Zero semantic or AST conflicts detected.",
-                "action": "verify",
-            })
+            changed = agent_b_name if agent_b_code != base_code else agent_a_name
+            say("Apex (Lead)", "lead", f"No overlapping changes in {file_path}: only {changed} changed it, so their version is used.", "verify")
             return NegotiationResult(
                 session_id=f"neg-{hash(file_path) & 0xfffffff}",
                 file_path=file_path,
@@ -240,129 +247,81 @@ class MergeConflictArena:
                 compromise_summary="Clean merge: no overlapping modifications.",
             )
 
-        dialogue.append({
-            "agent": "Apex (Lead)",
-            "avatar": "lead",
-            "message": f"Attention {agent_a_name} and {agent_b_name}: Detected {len(conflicts)} conflict hunks in {file_path}. Let's negotiate in the War Room.",
-            "action": "propose",
-        })
+        say("Apex (Lead)", "lead", f"{agent_a_name} and {agent_b_name} both changed {file_path}: {len(conflicts)} conflicting part(s).", "propose")
 
+        merged_cleanly = 0
         for hunk in conflicts:
             if hunk.conflict_type == "import_collision":
                 # Combine imports union without duplicates
                 imports_a = set(self._extract_import_lines(agent_a_code))
                 imports_b = set(self._extract_import_lines(agent_b_code))
                 unified_imports = sorted(list(imports_a | imports_b))
+                only_a, only_b = sorted(imports_a - imports_b), sorted(imports_b - imports_a)
 
-                dialogue.append({
-                    "agent": agent_a_name,
-                    "avatar": "backend",
-                    "message": f"I added `{len(imports_a)}` imports for database query decorators.",
-                    "action": "propose",
-                })
-                dialogue.append({
-                    "agent": agent_b_name,
-                    "avatar": "frontend",
-                    "message": f"And I added `{len(imports_b)}` imports for client-facing response serialization.",
-                    "action": "compromise",
-                })
-                dialogue.append({
-                    "agent": "Apex (Lead)",
-                    "avatar": "lead",
-                    "message": f"Resolved: Unionized all {len(unified_imports)} unique imports in canonical alphabetical order.",
-                    "action": "accept",
-                })
+                say(agent_a_name, "backend", "My version imports " + (", ".join(f"`{i}`" for i in only_a[:3]) or "nothing the other lacks") + ".", "propose")
+                say(agent_b_name, "frontend", "Mine imports " + (", ".join(f"`{i}`" for i in only_b[:3]) or "nothing the other lacks") + ".", "compromise")
+                say("Apex (Lead)", "lead", f"Kept all {len(unified_imports)} distinct import lines from both versions, sorted. "
+                    f"The rest of the file starts from {agent_a_name}'s version.", "accept")
 
-                # Reconstruct code with unified imports
+                # Reconstruct code with unified imports. Start from the merge so far, not agent A's file,
+                # or a function version kept above would silently be undone.
                 body_lines = [
-                    l for l in agent_a_code.splitlines()
+                    l for l in resolved_code.splitlines()
                     if not (l.strip().startswith("import ") or l.strip().startswith("from "))
                 ]
                 resolved_code = "\n".join(unified_imports) + "\n\n" + "\n".join(body_lines).lstrip()
-                compromises.append(f"Unified imports from {agent_a_name} and {agent_b_name}")
+                compromises.append(f"Kept every import from {agent_a_name} and {agent_b_name}")
+                merged_cleanly += 1
 
             elif hunk.conflict_type in ("signature_mismatch", "function_divergence"):
-                dialogue.append({
-                    "agent": agent_a_name,
-                    "avatar": "backend",
-                    "message": f"In function `{hunk.symbol_name}`, I needed updated logic for persistence.",
-                    "action": "propose",
-                })
-                dialogue.append({
-                    "agent": agent_b_name,
-                    "avatar": "frontend",
-                    "message": f"I extended `{hunk.symbol_name}` with client-state fallback params.",
-                    "action": "compromise",
-                })
+                say(agent_a_name, "backend", f"My `{hunk.symbol_name}` is {lines(hunk.agent_a_content)} lines.", "propose")
+                say(agent_b_name, "frontend", f"Mine is {lines(hunk.agent_b_content)} lines"
+                    + (" and takes different arguments." if hunk.conflict_type == "signature_mismatch" else "."), "compromise")
 
-                # Prefer the more comprehensive implementation or synthesize
+                # The longer version is kept whole; the two are not combined
                 if len(hunk.agent_b_content) > len(hunk.agent_a_content):
-                    resolved_part = hunk.agent_b_content
-                    dialogue.append({
-                        "agent": "Apex (Lead)",
-                        "avatar": "lead",
-                        "message": f"Accepted {agent_b_name}'s superset implementation for `{hunk.symbol_name}` with fallback options.",
-                        "action": "accept",
-                    })
+                    resolved_part, kept, lost = hunk.agent_b_content, agent_b_name, agent_a_name
                 else:
-                    resolved_part = hunk.agent_a_content
-                    dialogue.append({
-                        "agent": "Apex (Lead)",
-                        "avatar": "lead",
-                        "message": f"Accepted {agent_a_name}'s implementation for `{hunk.symbol_name}` with interface preservation.",
-                        "action": "accept",
-                    })
+                    resolved_part, kept, lost = hunk.agent_a_content, agent_a_name, agent_b_name
+                say("Apex (Lead)", "lead", f"Kept {kept}'s `{hunk.symbol_name}` (the longer one). {lost}'s version was dropped: check it by hand.", "accept")
 
                 if hunk.symbol_name and hunk.agent_a_content in resolved_code:
                     resolved_code = resolved_code.replace(hunk.agent_a_content, resolved_part)
-                compromises.append(f"Harmonized `{hunk.symbol_name}` interface to prevent breaking callers.")
+                compromises.append(f"Kept {kept}'s `{hunk.symbol_name}`; {lost}'s version dropped")
+                dropped.append(f"{lost}'s `{hunk.symbol_name}`")
 
             elif hunk.conflict_type == "textual_overlap":
-                dialogue.append({
-                    "agent": agent_a_name,
-                    "avatar": "backend",
-                    "message": "We have overlapping line edits across the file.",
-                    "action": "propose",
-                })
-                dialogue.append({
-                    "agent": "Apex (Lead)",
-                    "avatar": "lead",
-                    "message": "Synthesized 3-way merge by prioritizing newest assertions and preserving base safety guards.",
-                    "action": "accept",
-                })
+                say(agent_a_name, "backend", "We both changed this file, and the lines couldn't be merged automatically.", "propose")
+                kept, lost = (agent_a_name, agent_b_name) if len(agent_a_code) >= len(agent_b_code) else (agent_b_name, agent_a_name)
+                say("Apex (Lead)", "lead", f"Kept {kept}'s whole file (the longer one). {lost}'s changes were dropped: check them by hand.", "accept")
                 resolved_code = agent_a_code if len(agent_a_code) >= len(agent_b_code) else agent_b_code
-                compromises.append("Resolved line overlap via 3-way union.")
+                compromises.append(f"Kept {kept}'s whole file; {lost}'s changes dropped")
+                dropped.append(f"{lost}'s changes")
 
-        # AST Validation
+        status = "NEEDS_REVIEW" if dropped else "MERGED_UNCHECKED"
         if file_path.endswith(".py"):
             try:
                 ast.parse(resolved_code)
                 ast_valid = True
-                status = "VERIFIED_SYNTAX_OK"
-                dialogue.append({
-                    "agent": "Gamma QA",
-                    "avatar": "qa",
-                    "message": f"AST Syntax verification passed cleanly for {file_path}. Ready to commit!",
-                    "action": "verify",
-                })
+                if not dropped:
+                    status = "VERIFIED_SYNTAX_OK"
+                say("Gamma QA", "qa", f"The merged {file_path} parses as Python. Only syntax was checked, not behaviour: "
+                    "run the tests before committing.", "verify")
             except SyntaxError as e:
                 ast_valid = False
                 status = "MANUAL_REVIEW_NEEDED"
-                dialogue.append({
-                    "agent": "Gamma QA",
-                    "avatar": "qa",
-                    "message": f"Syntax error encountered during resolution: {str(e)}. Flagged for manual review.",
-                    "action": "verify",
-                })
+                say("Gamma QA", "qa", f"The merged file has a syntax error ({e}), so it needs fixing by hand.", "verify")
+        if dropped:
+            say("Apex (Lead)", "lead", "Needs review: " + "; ".join(dropped) + " didn't make it into the merge.", "verify")
 
         return NegotiationResult(
             session_id=f"neg-{abs(hash(file_path)) & 0xffffff}",
             file_path=file_path,
             status=status,
             conflicts_detected=len(conflicts),
-            conflicts_resolved=len(conflicts) if ast_valid else 0,
+            conflicts_resolved=merged_cleanly if ast_valid else 0,
             dialogue=dialogue,
             resolved_code=resolved_code,
             ast_valid=ast_valid,
-            compromise_summary="; ".join(compromises) if compromises else "Automated resolution complete.",
+            compromise_summary="; ".join(compromises) if compromises else "No changes were merged.",
         )

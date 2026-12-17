@@ -27,8 +27,8 @@ class SecurityVulnerability:
 @dataclass
 class VaultAuditReport:
     """Comprehensive repository security assessment report."""
-    status: str  # 'SECURE', 'WARNING', 'LOCKDOWN'
-    security_score: int  # 0 to 100
+    status: str  # 'SECURE', 'WARNING', 'CRITICAL_LOCKDOWN', or 'NOT_SCANNED' when no file was read
+    security_score: Optional[int]  # 0 to 100; None when nothing was scanned
     files_scanned: int
     total_vulnerabilities: int
     critical_count: int
@@ -138,16 +138,22 @@ class SecurityVault:
         med = sum(1 for v in all_vulns if v.severity == "MEDIUM")
         low = sum(1 for v in all_vulns if v.severity == "LOW")
 
-        score = max(0, 100 - (crit * 30 + high * 15 + med * 5 + low * 2))
-        status = "CRITICAL_LOCKDOWN" if crit > 0 else ("WARNING" if high > 0 else "SECURE")
-
         recommendations = []
+        if scanned_count == 0:
+            # Nothing was read, so there's nothing to score: an empty scan is not a clean one
+            score: Optional[int] = None
+            status = "NOT_SCANNED"
+            recommendations.append("No files were scanned (no .py, .html, .js, .ts, .json or .env files found), so nothing was checked.")
+        else:
+            score = max(0, 100 - (crit * 30 + high * 15 + med * 5 + low * 2))
+            status = "CRITICAL_LOCKDOWN" if crit > 0 else ("WARNING" if high > 0 else "SECURE")
         if crit > 0:
             recommendations.append(f"URGENT: Found {crit} critical issues (secret leaks or shell injections). Vault lockdown active.")
         if high > 0:
             recommendations.append(f"Sanitize {high} high-severity DOM sinks or unparameterized queries.")
-        if not all_vulns:
-            recommendations.append("All repository files passed Zeta's Pentest & Secret Guard with zero vulnerabilities.")
+        if scanned_count and not all_vulns:
+            recommendations.append(f"No known risky patterns in {scanned_count} files. This is a pattern scan, not a penetration test: "
+                                   "it can't find logic flaws or anything it has no rule for.")
 
         return VaultAuditReport(
             status=status,

@@ -29,6 +29,22 @@ class StagedTask:
     review: Dict[str, Any] = field(default_factory=dict)   # fresh-eyes review, pattern review and contract checks
 
 
+def is_proven(task: StagedTask) -> bool:
+    """Proven means the test failed before the change and the whole suite passed after it (status
+    tested_green, or applied from tested_green). A passing suite on its own proves nothing: the test may
+    never have failed, or no tests ran. A task that was never tested isn't proven either."""
+    if task.status == "tested_green":
+        return True
+    return task.status == "applied" and (task.tdd or {}).get("applied_from") == "tested_green"
+
+
+# Statuses that need force=True to apply: there's no evidence the change works, or evidence that it doesn't
+NEEDS_FORCE = {
+    "unproven": "this change's test never failed, or no tests ran after it, so nothing proves the change works",
+    "tested_red": "the test suite still fails with this change",
+}
+
+
 class StagingDeck:
     """Manages proposed workspace mutations before they touch the real repository."""
 
@@ -120,13 +136,15 @@ class StagingDeck:
     def apply_task(self, task_id: str, force: bool = False) -> List[str]:
         """Applies all staged file changes to the real repository.
 
-        A change whose test never failed isn't proven to test anything, so it's refused unless you force it."""
+        A change that isn't proven (its test never failed, or no tests ran) or whose suite still fails is
+        refused unless you force it."""
         task = self.load_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found in Staging Deck.")
-        if task.status == "unproven" and not force:
-            raise ValueError("Not applied: this change's test never failed, so it doesn't prove the change works. "
+        if task.status in NEEDS_FORCE and not force:
+            raise ValueError(f"Not applied: {NEEDS_FORCE[task.status]}. "
                              "Look at it and apply it on purpose if you still want it.")
+        applied_from = task.status
 
         results = []
         for d in task.diffs:
@@ -142,6 +160,7 @@ class StagingDeck:
                 raise RuntimeError(f"Failed applying staged changes: {msg}")
 
         task.status = "applied"
+        task.tdd = {**(task.tdd or {}), "applied_from": applied_from}   # so "proven" survives the apply
         self.save_task(task)
         notify_event(self.root, "review_approved", f"Applied {task.task_id}", task.goal[:200])
         return results

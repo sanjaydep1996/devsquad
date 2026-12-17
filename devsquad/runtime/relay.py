@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional
 from ..agents.personas import AlphaCoder, ApexLead, DeltaDevOps, GammaQA
 from ..core.context import RepoContextEngine
 from ..core.diff import DiffEngine, FileDiff
-from ..core.runner import SandboxRunner, TestRunResult
+from ..core.runner import NOT_RUN, SandboxRunner, TestRunResult, green, ran_nothing  # noqa: F401  (NOT_RUN: re-exported for older imports)
 from ..core.flight_recorder import FlightRecorder
 from ..core.knowledge import KnowledgeBase
 from ..core.sandbox import Sandbox
@@ -22,9 +22,6 @@ from ..core.notifications import notify_event
 from ..core.staging import StagedTask, StagingDeck
 from ..core.uae_data_guard import scan_diffs
 from ..llm.base import BaseProvider
-
-
-NOT_RUN = (124, 126, 5)   # timed out, blocked by the command guard, no tests collected
 
 
 def focused_command(command: List[str], test_file: str) -> List[str]:
@@ -40,11 +37,9 @@ def focused_command(command: List[str], test_file: str) -> List[str]:
 
 def red_outcome(result: TestRunResult) -> str:
     """'failed' (good: the test is red), 'passed', or 'not_run' (blocked, timed out, nothing collected)."""
-    if result.passed:
-        return "passed"
-    if result.exit_code in NOT_RUN or "NO TESTS RAN" in (result.output or "") or "no tests ran" in (result.output or ""):
+    if ran_nothing(result):
         return "not_run"
-    return "failed"
+    return "passed" if result.passed else "failed"
 
 
 def evidence(result: TestRunResult) -> Dict[str, Any]:
@@ -174,20 +169,27 @@ class AutonomousRelay:
             self._log(task, "Gamma", "RED_PROVEN", f"The tests fail today ({' '.join(cmd)}): {first[:160]}")
             self._log(task, "Apex", "DIAGNOSIS", f"The failure points at {target}" + (f" (also {', '.join(files[1:3])})" if len(files) > 1 else "") + ". Tests are left as they are.")
             code, result, heals = original, red, 0
+            # Stop once the suite exits 0: if no tests ran, healing can't help, and the verdict below says so
             while not result.passed and heals < self.max_heal_retries:
                 heals += 1
                 self._log(task, "Alpha", "HEALING", f"Fixing {target} (attempt {heals}/{self.max_heal_retries})...")
                 code = self.alpha.auto_heal(target, code, (result.failure_summary or "") + "\n" + result.output[-2500:])
                 box.write(target, code)
                 result = box.run(cmd)
-                self._log(task, "Gamma", "REVERIFYING", "All tests pass." if result.passed else f"Still failing after fix #{heals}.")
+                self._log(task, "Gamma", "REVERIFYING", "All tests pass." if green(result) else
+                          (f"No tests ran after fix #{heals}." if result.passed else f"Still failing after fix #{heals}."))
         task.artifacts[target] = code
         task.diffs = [DiffEngine.create_diff(target, original, code)]
         task.test_result = result
+        if green(result):
+            verdict, task.status = "Proven: the suite failed before the fix and passes after it.", "tested_green"
+        elif result.passed:   # exit code 0, but not a single test ran: that's no evidence
+            verdict, task.status = "After the fixes no tests ran at all, so nothing shows the fix works.", "unproven"
+        else:
+            verdict, task.status = "The suite still fails after the fixes.", "tested_red"
+        # "proven" is about the red run: the failure was real before any fix
         task.tdd = {"red": evidence(red), "green": evidence(result), "proven": True, "rewrites": 0, "heals": heals,
-                    "red_command": " ".join(cmd), "green_command": " ".join(cmd),
-                    "verdict": "Proven: the suite failed before the fix and passes after it." if result.passed else "The suite still fails after the fixes."}
-        task.status = "tested_green" if result.passed else "tested_red"
+                    "red_command": " ".join(cmd), "green_command": " ".join(cmd), "verdict": verdict}
         self.after_tests(task)
         git_meta = self.delta.prepare_git_metadata(goal, [target])
         task.git_branch = git_meta.get("branch", f"fix/{tid}")
@@ -285,7 +287,8 @@ class AutonomousRelay:
             self._log(task, "Gamma", "VERIFYING", f"Running the whole test suite in a sandbox copy ({tdd['green_command']})...")
             test_res = box.run(test_cmd)
             heal_attempt = 0
-            while not test_res.passed and test_res.exit_code != 126 and heal_attempt < self.max_heal_retries:
+            # Changing the code can't fix a blocked or missing test command, so don't try
+            while not test_res.passed and test_res.exit_code not in (126, 127) and heal_attempt < self.max_heal_retries:
                 heal_attempt += 1
                 self._log(task, "Gamma", "TEST_FAILED",
                           f"Tests failed (attempt {heal_attempt}/{self.max_heal_retries}). Sending the failure to Alpha...",
@@ -302,9 +305,16 @@ class AutonomousRelay:
         task.test_result = test_res
         task.diffs = [DiffEngine.create_diff(t_file, existing_code, impl_code), DiffEngine.create_diff(t_test, existing_test, test_code)]
         task.tdd = tdd
+        nothing_ran = ran_nothing(test_res) and test_res.exit_code != 124   # a timeout after the change is a failure
         if not proven:
             task.status = "unproven"
             self._log(task, "Gamma", "UNPROVEN", "Kept in the Review Desk but not proven: " + tdd["verdict"])
+        elif nothing_ran:
+            # Exit code 0 with no tests, a blocked command or an empty suite: no evidence the change works
+            task.status = "unproven"
+            tdd["verdict"] = ("The test failed before the change, but no tests ran after it, so nothing shows the change works: "
+                              + (test_res.failure_summary or test_res.output or "no tests ran").strip()[:200])
+            self._log(task, "Gamma", "GREEN_NOT_RUN", tdd["verdict"])
         elif test_res.passed:
             task.status = "tested_green"
             tdd["verdict"] = "Proven: the test failed before the change and the whole suite passes after it."
