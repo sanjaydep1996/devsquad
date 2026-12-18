@@ -9,6 +9,7 @@ send them (and nothing else from those folders), and the page must keep its buil
 
 import http.client
 import json
+import math
 import pathlib
 import struct
 import tempfile
@@ -43,6 +44,23 @@ def bounds(doc, mesh_name, material=None):
         lo = [min(a, b) for a, b in zip(lo, acc["min"])]
         hi = [max(a, b) for a, b in zip(hi, acc["max"])]
     return lo, hi
+
+
+def positions(path, mesh_name):
+    """Every vertex of a mesh in a .glb, as (x, y, z) in metres (y up)."""
+    data = path.read_bytes()
+    length = struct.unpack("<I", data[12:16])[0]
+    doc = json.loads(data[20:20 + length])
+    binary = data[20 + length + 8:]
+    mesh = next(m for m in doc["meshes"] if m["name"].split(".")[0] == mesh_name)
+    out = []
+    for p in mesh["primitives"]:
+        acc = doc["accessors"][p["attributes"]["POSITION"]]
+        view = doc["bufferViews"][acc["bufferView"]]
+        start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        floats = struct.unpack_from(f"<{acc['count'] * 3}f", binary, start)
+        out += [floats[i:i + 3] for i in range(0, len(floats), 3)]
+    return out
 
 
 def webp_size(path):
@@ -108,8 +126,41 @@ class CityAndFloors(unittest.TestCase):
         lo, hi = bounds(doc, "roof_kit")
         self.assertAlmostEqual(hi[0] - lo[0], 1.0, delta=0.02)        # the page stretches it to each roof
 
+    def test_the_tall_tower_has_the_real_towers_y_plan(self):
+        # At street level: three wings about 60 m from the centre, 120 degrees apart, with deep corners between them
+        base = [(x, -z) for x, y, z in positions(CITY / "city.glb", "tall_tower") if y < 1.0]
+        far = sorted(base, key=lambda p: -math.hypot(*p))
+        tips = []
+        for p in far:
+            angle = math.degrees(math.atan2(p[1], p[0])) % 360
+            if all(min(abs(angle - a), 360 - abs(angle - a)) > 40 for a in tips):
+                tips.append(angle)
+            if len(tips) == 3:
+                break
+        tips.sort()
+        self.assertAlmostEqual(math.hypot(*far[0]), 60.0, delta=1.5)
+        for a, b in zip(tips, tips[1:] + [tips[0] + 360]):
+            self.assertAlmostEqual(b - a, 120.0, delta=6.0)
+        corners = [math.hypot(*p) for p in base
+                   if all(min(abs(math.degrees(math.atan2(p[1], p[0])) % 360 - t), 360 - abs(math.degrees(math.atan2(p[1], p[0])) % 360 - t)) > 50 for t in tips)]
+        self.assertLess(min(corners), 30.0)                              # between the wings, close to the core
+        # The spiral: at each setback exactly one wing steps back, and the wings take turns
+        verts = positions(CITY / "city.glb", "tall_tower")
+        heights = sorted({round(y, 2) for _, y, _ in verts if 1.0 < y < 586.0})
+        near = lambda p, t: min(abs(math.degrees(math.atan2(p[1], p[0])) % 360 - t), 360 - abs(math.degrees(math.atan2(p[1], p[0])) % 360 - t)) < 12
+        reach = {h: [max((math.hypot(x, -z) for x, y, z in verts if abs(y - h) < 0.005 and near((x, -z), t)), default=0.0) for t in tips]
+                 for h in heights}
+        steps = []
+        for a, b in zip(heights, heights[1:]):
+            shrunk = [w for w in range(3) if reach[a][w] - reach[b][w] > 1.0]
+            if shrunk:
+                steps.append(shrunk)
+        self.assertGreaterEqual(len(steps), 20, steps)
+        self.assertTrue(all(len(w) == 1 for w in steps), steps)
+        self.assertTrue(all(a != b for a, b in zip(steps, steps[1:])), steps)
+
     def test_textures_are_webp_at_their_sizes(self):
-        for n in range(3):
+        for n in (0, 1, 2, "burj"):
             for kind in ("color", "emit", "normal"):
                 self.assertEqual(webp_size(CITY / f"facade_{n}_{kind}.webp"), (1024, 2048))
         for name in ("oak", "carpet"):
@@ -138,6 +189,22 @@ class PageUsesThemAndKeepsItsOwnLook(unittest.TestCase):
         for part in ("furniture", "floors", "city"):
             self.assertIn(f'.catch(keepLook("{part}"))', PAGE)
         self.assertIn("the built-in look stays", PAGE)
+
+    def test_the_camera_never_goes_inside_solid_things(self):
+        # The camera used to fly into the reef tank (and could pass through the rack, furniture and walls)
+        self.assertIn("function keepCameraOut()", PAGE)
+        self.assertIn("controls.update();\n      keepCameraOut();\n      renderer.render(scene, camera);", PAGE)
+        self.assertIn("buildSolids();\n    requestAnimationFrame(loop);", PAGE)
+        self.assertIn("m.material === M.glass", PAGE)                 # glass walls and the roof stay see-through
+        self.assertIn("never out through the floor", PAGE)
+
+    def test_fish_keep_clear_of_the_glass_stones_and_each_other(self):
+        self.assertIn("const settle = () =>", PAGE)
+        for rule in ("const keepIn = f =>", "const pushOut = (f, b) =>", "const separate = (a, b) =>"):
+            self.assertIn(rule, PAGE)
+        # Stones are turned before they are flattened, so none stands taller than asked
+        self.assertIn("geo.rotateX(rnd() * 3); geo.rotateY(rnd() * 3)", PAGE)
+        self.assertNotIn("m.scale.y = hgt / r; m.rotation.set(", PAGE)
 
     def test_clickable_boxes_stay_clickable(self):
         # Hidden pieces you can click (the meeting table) keep their hit area: only their material goes invisible

@@ -10,7 +10,13 @@ The 3D office and the city outside it, built in Blender.
 - `tools/blender/build_office_city.py` builds the office's look in Blender: `models/office/furniture.glb` (desk with monitor, keyboard and drawer unit; task chair; snake plant; fiddle-leaf fig; three-seat and two-seat sofas; coffee table; meeting table; floor lamp), seamless oak and carpet textures, three modelled-and-baked tower facades, and `models/city/city.glb` (the tall tower and a rooftop kit). Ambient occlusion is baked into the furniture's vertex colours. The output is deterministic.
 - The page swaps each box piece for its model in place, lays the facades out in metres on every tower, puts the rooftop kit on each roof, and gives the glass reflections of its own sky by day and lit rooms at night.
 - Both servers serve `/models/office/` and `/models/city/`, only `.glb` and `.webp` files with lowercase names, as `model/gltf-binary` and `image/webp`.
-- `tests/test_office_look.py`: the models fit where the boxes stood (desk height, seat height, sofa and table sizes, the live screen in front of the monitor glass), the files exist at their sizes, the page falls back, and the servers send only these files.
+- The tallest tower is modelled after the Burj Khalifa's public plans and photos: a Y of three wings round a hexagonal core, 27 setbacks climbing in a spiral to 585 m, its own baked skin (silver glass between vertical steel fins, evenly lit at night), pinnacles and a spire to 828 m.
+- `tests/test_office_look.py`: the models fit where the boxes stood (desk height, seat height, sofa and table sizes, the live screen in front of the monitor glass), the tower's Y plan and spiral setbacks, the files exist at their sizes, the page falls back, and the servers send only these files.
+
+### Fixed
+- **The camera could go inside the reef tank** (and through the rack, furniture, walls and people) by scrolling or walking into it. It now stays out of every solid thing and leaves one the way it came in; glass walls and the glass roof stay see-through.
+- **Fish could swim through stones, corals, the glass and each other.** Each fish keeps a box round its whole body (nose to tail tip, fin to fin, at any heading and tilt) inside the water and clear of everything; tangs swim above what stands below them. Checked over 5 simulated minutes: no overlap.
+- Stones in the tank were flattened before they were turned, so some stood taller than intended and corals floated beside them. They now stand at their set height, and the corals and anemone sit on them.
 
 ### Changed
 - Phones, devices with 2 GB of memory or less, `?blender=off` and any page where a file doesn't load keep the built-in look. Clickable pieces that are replaced (the meeting table) keep their hit area.

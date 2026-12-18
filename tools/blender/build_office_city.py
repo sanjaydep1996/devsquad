@@ -709,10 +709,11 @@ def facade_material(name, base=(0.1, 0.1, 0.1), rough=0.5, metal=0.0, emit=None,
     if use_attr:                      # per-face colour from the mesh's colour attribute
         attr = mat.node_tree.nodes.new("ShaderNodeAttribute")
         attr.attribute_name = "Col"
-        targets = {"emit": ["Emission Color"], "both": ["Base Color", "Emission Color"]}[use_attr]
+        targets = {"base": ["Base Color"], "emit": ["Emission Color"], "both": ["Base Color", "Emission Color"]}[use_attr]
         for target in targets:
             mat.node_tree.links.new(attr.outputs["Color"], bsdf.inputs[target])
-        bsdf.inputs["Emission Strength"].default_value = emit_strength
+        if use_attr != "base":
+            bsdf.inputs["Emission Strength"].default_value = emit_strength
     return mat
 
 
@@ -811,6 +812,44 @@ def build_tall_tile(style, lit):
     return tb
 
 
+def burj_materials():
+    """Same slots as facade_materials(): fins, silver glass, lit glass, (unused), spandrel."""
+    return [
+        facade_material("fin", (0.70, 0.72, 0.76), rough=0.22, metal=0.9),
+        facade_material("glass_silver", rough=0.08, metal=0.7, use_attr="base"),
+        facade_material("glass_lit", (0.32, 0.36, 0.41), rough=0.08, metal=0.7, use_attr="emit", emit_strength=1.0),
+        facade_material("led", (0.9, 0.95, 1.0), emit=(0.86, 0.93, 1.0), emit_strength=1.0),
+        facade_material("spandrel_steel", (0.42, 0.45, 0.50), rough=0.35, metal=0.8),
+    ]
+
+
+def build_burj_tile():
+    """The tallest tower's skin: reflective silver glass, a thin steel spandrel at each floor, and a vertical stainless fin
+    every 1.5 m (every fourth one wider), which is what gives the real tower its pinstripes from a distance."""
+    rnd = random.Random(828)
+    tb = TileBuilder("facade_burj_hi")
+    tb.box(0, TILE_W, 0, TILE_H, -0.6, -0.4, FRAME)
+    bays, recess = 16, -0.14
+    bay = TILE_W / bays
+    for r in range(ROWS):
+        y0 = r * FLOOR
+        floor_lit = rnd.random() < 0.3
+        for c in range(bays):
+            x0 = c * bay
+            gx0, gx1, gy0, gy1 = x0 + 0.06, x0 + bay - 0.06, y0 + 0.22, y0 + FLOOR - 0.04
+            if rnd.random() < (0.85 if floor_lit else 0.45):     # an evenly lit tower at night, softer than an office block
+                tb.quad(gx0, gx1, gy0, gy1, recess, GLASS_LIT, tuple(v * 0.7 for v in lit_shade(rnd)))
+            else:
+                t = rnd.random()
+                tb.quad(gx0, gx1, gy0, gy1, recess, GLASS_DARK, (0.30 + t * 0.04, 0.34 + t * 0.04, 0.39 + t * 0.04))
+        tb.box(0, TILE_W, y0, y0 + 0.22, recess, -0.06, SPANDREL)
+    for c in range(bays + 1):                    # on the tile edges too, so tiles repeat seamlessly
+        x = c * bay
+        half = 0.16 if c % 4 == 0 else 0.07
+        tb.box(x - half, x + half, 0, TILE_H, recess, 0.6 if c % 4 == 0 else 0.35, FRAME)
+    return tb
+
+
 def make_bake_plane(name):
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
@@ -895,8 +934,8 @@ class Shell:
         for loop, uv in zip(f.loops, uvs or [(p[0] / TILE_W, p[1] / TILE_W) for p in pts]):
             loop[self.uv].uv = uv
 
-    def walls(self, ring, z0, z1, mat=0):
-        n, along = len(ring), 0.0
+    def walls(self, ring, z0, z1, mat=0, along=0.0):
+        n = len(ring)
         for i in range(n):
             (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % n]
             length = math.hypot(x1 - x0, y1 - y0)
@@ -918,6 +957,19 @@ class Shell:
         n = len(ring)
         for i in range(n):
             self.face([(*ring[i], z0), (*ring[(i + 1) % n], z0), (0.0, 0.0, z1)], mat)
+
+    def taper(self, lo, z0, hi, z1, mat=1):
+        """Walls from one ring up to a smaller ring with the same number of points, with facade UVs in metres."""
+        n, along = len(lo), 0.0
+        for i in range(n):
+            j = (i + 1) % n
+            a = math.hypot(lo[j][0] - lo[i][0], lo[j][1] - lo[i][1])
+            b = math.hypot(hi[j][0] - hi[i][0], hi[j][1] - hi[i][1])
+            mid = along + (a - b) / 2                          # keep the window columns upright as the wall narrows
+            self.face([(*lo[i], z0), (*lo[j], z0), (*hi[j], z1), (*hi[i], z1)], mat,
+                      [(along / TILE_W, z0 / TILE_H), ((along + a) / TILE_W, z0 / TILE_H),
+                       ((mid + b) / TILE_W, z1 / TILE_H), (mid / TILE_W, z1 / TILE_H)])
+            along += a
 
     def finish(self, name, mats):
         me = bpy.data.meshes.new(name)
@@ -943,35 +995,80 @@ def grown(ring, metres):
     return out
 
 
+def wing_reach(theta, axis, length, half):
+    """How far a ray from the centre at angle `theta` stays inside one wing: a strip `2 * half` wide along `axis`,
+    from the centre out to `length`, with a round tip."""
+    du, dv = math.cos(theta - axis), math.sin(theta - axis)
+    if du <= 0 or length <= half:
+        return 0.0
+    cu = length - half                                           # centre of the round tip
+    strip = min(half / abs(dv) if abs(dv) > 1e-9 else float("inf"), cu / du)
+    b = du * cu
+    disc = b * b - (cu * cu - half * half)
+    tip = b + math.sqrt(disc) if disc >= 0 else 0.0
+    return max(strip, tip)
+
+
+def hex_reach(theta, radius, turn=0.0):
+    a = (theta - turn) % (math.pi / 3) - math.pi / 6
+    return radius * math.cos(math.pi / 6) / math.cos(a)
+
+
+def y_plan(core, wings, n=120):
+    """The tower's Y-shaped floor plan: a hexagonal core with three wings at 120 degrees. `wings` is [(length, half)] x 3."""
+    axes = [math.radians(a) for a in (90, 210, 330)]
+    ring = []
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        r = max([hex_reach(t, core, math.radians(90))] + [wing_reach(t, a, L, h) for a, (L, h) in zip(axes, wings)])
+        ring.append((r * math.cos(t), r * math.sin(t)))
+    return ring
+
+
 def tall_tower(mats):
-    """Three wings around a core, 828 m. At each setback one wing steps back, in turn, so the steps climb in a spiral."""
+    """The tallest tower, 828 m, after the real one's public plans and photos: a Y of three wings round a small
+    hexagonal core, with deep corners between the wings; 27 setbacks that climb in a spiral, each wing stepping back in
+    turn, to the top floor at 585 m; then the core with three pinnacle fins rising in the same spiral, and a slim spire.
+    A simplified model: no names, logos or exact floor plans."""
     s = Shell()
-    n, tiers, top = 60, 27, 585.0
-    wings = [math.radians(a) for a in (90, 210, 330)]
+    tiers, top, base_len, core0, core1 = 27, 585.0, 60.0, 14.0, 9.0
+    z = [top * (1 - (1 - i / tiers) ** 1.2) for i in range(tiers + 1)]
 
     def plan(i):
-        core = 13.0 * (1 - 0.4 * i / tiers)
-        lengths = [32.0 * (1 - ((i - k + 2) // 3 if i >= k else 0) / 10) for k in range(3)]
-        ring = []
-        for step in range(n):
-            t = 2 * math.pi * step / n
-            r = core + sum(L * max(0.0, math.cos(t - w)) ** 6 for L, w in zip(lengths, wings))
-            ring.append((r * math.cos(t), r * math.sin(t)))
-        return ring
+        k = i / tiers
+        core = core0 + (core1 - core0) * k
+        half = 14.0 - 5.5 * k                                    # the wings narrow a little as they rise
+        wings = []
+        for w in range(3):
+            steps = (i - w + 2) // 3 if i >= w else 0           # wing w steps back at tiers w, w + 3, w + 6, ...
+            wings.append((base_len - (base_len - core) * min(1.0, steps / 9), half))
+        return y_plan(core, wings)
 
-    z = [top * (1 - (1 - i / tiers) ** 1.25) for i in range(tiers + 1)]
     for i in range(tiers):
         lo = plan(i)
-        s.walls(lo, z[i], z[i + 1])
+        s.walls(lo, z[i], z[i + 1], along=i * 7.3)              # each tier starts its windows somewhere else
         if i % 3 == 2:
-            s.walls(grown(lo, 0.25), z[i + 1] - 0.9, z[i + 1], Shell.LIGHT)   # lines of light on every third setback
+            s.walls(grown(lo, 0.25), z[i + 1] - 0.9, z[i + 1], Shell.LIGHT)   # lines of light on the setbacks at night
         s.ledge(lo, plan(i + 1), z[i + 1])
-    s.cap(plan(tiers), z[tiers])
-    shaft = circle(7.5, 24)
-    s.walls(shaft, z[tiers], 640.0, Shell.METAL)
-    for h in (600.0, 620.0, 638.0):
-        s.walls(grown(shaft, 0.3), h, h + 0.8, Shell.LIGHT)
-    s.cone(circle(4.0, 16), 640.0, 828.0)
+    # Above the top floor the core rises on, and the three wings end in pinnacle fins at stepped heights
+    core_lo, core_hi = y_plan(core1, [(0, 1)] * 3), y_plan(7.0, [(0, 1)] * 3)
+    s.taper(core_lo, top, core_hi, 640.0, Shell.FACADE)
+    s.cap(core_hi, 640.0)
+    for w, a in enumerate((90, 210, 330)):
+        t, fin_top = math.radians(a), 612.0 + 16.0 * w
+        out, side = (math.cos(t), math.sin(t)), (-math.sin(t), math.cos(t))
+        fin = [(out[0] * r + side[0] * h, out[1] * r + side[1] * h) for r, h in ((core1 - 2.0, -2.2), (core1 + 6.0, -1.2), (core1 + 6.0, 1.2), (core1 - 2.0, 2.2))]
+        s.walls(fin, top - 25.0, fin_top, Shell.FACADE, along=w * 5.0)
+        apex = (out[0] * (core1 + 1.0), out[1] * (core1 + 1.0))
+        for i in range(4):
+            (ax, ay), (bx, by) = fin[i], fin[(i + 1) % 4]
+            s.face([(ax, ay, fin_top), (bx, by, fin_top), (*apex, fin_top + 26.0)], Shell.METAL)
+    # The spire: three tapering sections, with service rings that light up at night
+    sections = [(640.0, 6.0), (700.0, 4.2), (760.0, 2.5)]
+    for (z0, r0), (z1, r1) in zip(sections, sections[1:]):
+        s.taper(circle(r0, 20), z0, circle(r1, 20), z1, Shell.METAL)
+        s.walls(grown(circle(r1, 20), 0.3), z1 - 1.0, z1 + 0.2, Shell.LIGHT)
+    s.cone(circle(2.5, 20), 760.0, 828.0)
     return s.finish("tall_tower", mats)
 
 
@@ -1005,17 +1102,20 @@ def roof_kit():
     return ob
 
 
-def build_facades():
+def build_facades(only=None):
     CITY.mkdir(parents=True, exist_ok=True)
     scene = reset_scene(samples=96)
-    for style, lit in enumerate((0.3, 0.35, 0.4)):
-        bake_tile(scene, build_tall_tile(style, lit), f"facade_{style}", facade_materials())
+    if only in (None, "towers"):
+        for style, lit in enumerate((0.3, 0.35, 0.4)):
+            bake_tile(scene, build_tall_tile(style, lit), f"facade_{style}", facade_materials())
+    if only in (None, "burj"):
+        bake_tile(scene, build_burj_tile(), "facade_burj", burj_materials())
 
 
 def build_city():
     CITY.mkdir(parents=True, exist_ok=True)
     reset_scene()
-    tower_mats = [material("tower_facade", "#141C29", 0.25, 0.6), material("tower_metal", "#9EADBD", 0.22, 0.9),
+    tower_mats = [material("tower_facade", "#141C29", 0.25, 0.6), material("tower_metal", "#8F9BA8", 0.35, 0.85),
                   material("tower_light", "#E6F0FF", 0.5, emit="#D9EBFF", strength=6.0)]
     tower = tall_tower(tower_mats)
     print(f"  {tower.name}: {len(tower.data.polygons)} faces, {max(v.co.z for v in tower.data.vertices):.0f} m")

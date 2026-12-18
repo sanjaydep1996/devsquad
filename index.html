@@ -6105,15 +6105,26 @@ def fetch_user_profile(user_id: str, db_pool=None):
     const sandTex = canvasTex(256, 256, (g, w, h) => { g.fillStyle = "#C9B994"; g.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { g.fillStyle = ["#B8A782", "#DCCFAF", "#A8976F", "#E6DCC2"][i % 4]; g.fillRect(rnd() * w, rnd() * h, 1.5, 1.5); } }, [2, 4]);
     box(TANK.depth - 0.02, 0.05, TANK.len - 0.02, new THREE.MeshStandardMaterial({ map: sandTex, roughness: 1 }), 0, W0 + 0.025, 0, { parent: tankG, cast: false });
     const rockMat = new THREE.MeshStandardMaterial({ color: "#8E7A86", roughness: 0.95, flatShading: true });
+    const SAND = W0 + 0.05, rocks = [];
     [[0.05, -0.38, 0.13, 0.09], [-0.02, -0.22, 0.1, 0.07], [0.07, 0.3, 0.12, 0.08], [0.0, 0.46, 0.08, 0.06], [-0.08, 0.05, 0.07, 0.05]].forEach(([x, z, r, hgt]) => {
-      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat); m.position.set(x, W0 + 0.05 + hgt * 0.5, z); m.scale.y = hgt / r; m.rotation.set(rnd() * 3, rnd() * 3, 0); tankG.add(m);
+      // Turn the stone first and flatten it after, so it stands exactly hgt above the sand whatever the turn
+      const geo = new THREE.DodecahedronGeometry(r, 0); geo.rotateX(rnd() * 3); geo.rotateY(rnd() * 3); geo.computeBoundingBox();
+      geo.scale(1, hgt / (geo.boundingBox.max.y - geo.boundingBox.min.y) * 1.4, 1); geo.computeBoundingBox();
+      const m = new THREE.Mesh(geo, rockMat); m.position.set(x, SAND + hgt - geo.boundingBox.max.y, z); tankG.add(m); rocks.push(m);
     });
+    // The highest point of the stones (or the sand) under a spot in the tank
+    const groundAt = (x, z) => rocks.reduce((y, m) => { const b = m.geometry.boundingBox, p = m.position; return x >= p.x + b.min.x && x <= p.x + b.max.x && z >= p.z + b.min.z && z <= p.z + b.max.z ? Math.max(y, p.y + b.max.y) : y; }, SAND);
+    const corals = [];
     const coral = (x, z, color, n, len) => {
-      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7, emissive: color, emissiveIntensity: 0.12 });
-      for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, b = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.011, len * (0.7 + rnd() * 0.5), 6), mat); b.position.set(x + Math.sin(a) * 0.02, W0 + 0.1 + len * 0.3, z + Math.cos(a) * 0.02); b.rotation.set(Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5); tankG.add(b); }
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7, emissive: color, emissiveIntensity: 0.12 }), g = new THREE.Group();
+      g.position.set(x, groundAt(x, z) - 0.01, z); tankG.add(g); corals.push(g);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, l = len * (0.7 + rnd() * 0.5), geo = new THREE.CylinderGeometry(0.006, 0.011, l, 6); geo.translate(0, l / 2, 0);   // grows from its foot
+        const b = new THREE.Mesh(geo, mat); b.position.set(Math.sin(a) * 0.02, 0, Math.cos(a) * 0.02); b.rotation.set(Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5); g.add(b);
+      }
     };
     coral(0.06, -0.38, "#FF6F91", 7, 0.12); coral(0.07, 0.3, "#FFB347", 6, 0.1); coral(-0.04, 0.5, "#B388FF", 5, 0.09);
-    const anemone = new THREE.Group(); anemone.position.set(0.02, W0 + 0.1, -0.14); tankG.add(anemone);
+    const anemone = new THREE.Group(); anemone.position.set(0.02, groundAt(0.02, -0.14) - 0.005, -0.14); tankG.add(anemone);
     const tentMat = new THREE.MeshStandardMaterial({ color: "#E8D9A0", roughness: 0.6, emissive: "#B8A060", emissiveIntensity: 0.15 });
     const tentacles = [];
     for (let i = 0; i < 46; i++) {
@@ -6156,28 +6167,82 @@ def fetch_user_profile(user_id: str, db_pool=None):
       tankG.add(g);
       return { g, body, tail, pecs, L, kind, phase: rnd() * 10, pos: new THREE.Vector3(), vel: new THREE.Vector3(1, 0, 0) };
     }
-    // Clownfish stay close to their anemone; the tangs cruise the length of the tank
+    // Clownfish stay close to their anemone; the tangs cruise the length of the tank, above the stones and corals.
+    // Each fish keeps a box round its whole body (nose to tail tip, fin to fin, at any heading and tilt) inside the water
+    // and clear of the stones, corals, anemone and the other fish, so nothing ever passes through anything.
     const fishes = [makeFish("clown"), makeFish("clown"), makeFish("tang"), makeFish("tang")];
+    tankG.updateMatrixWorld(true);
+    const localBox = o => new THREE.Box3().setFromObject(o).translate(tankG.position.clone().negate());
+    fishes.forEach(f => {
+      f.g.position.set(0, 0, 0); f.g.rotation.set(0, 0, 0); f.g.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(f.g).translate(tankG.position.clone().negate());
+      f.R = Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z) * 1.08 + 0.003;  // any heading, tail mid-beat: a square of this half-size
+      f.up = b.max.y + f.R * 0.32 + 0.003; f.down = -b.min.y + f.R * 0.32 + 0.003;  // tilted up to 0.31 rad
+    });
+    const WATER = { x0: -inner.x, x1: inner.x, z0: -inner.z, z1: inner.z, y0: SAND, y1: W0 + 0.005 + TANK.h - 0.08 };
+    const hard = [...rocks, ...corals].map(localBox), soft = localBox(anemone);    // clownfish may nestle above the anemone
+    // The lowest a fish may swim at a spot: above whatever stands under its body there
+    const floorAt = (f, x, z) => [...hard, soft].reduce((y, b) => (x > b.min.x - f.R && x < b.max.x + f.R && z > b.min.z - f.R && z < b.max.z + f.R ? Math.max(y, b.max.y + f.down + 0.01) : y), WATER.y0 + f.down + 0.03);
     const fishAt = (f, t) => {
-      const lo = { y: W0 + 0.1, x: -inner.x + 0.06, z: -inner.z + 0.1 }, hi = { y: W1 - 0.12, x: inner.x - 0.06, z: inner.z - 0.1 };
+      const lo = { x: WATER.x0 + f.R, z: WATER.z0 + f.R }, hi = { x: WATER.x1 - f.R, z: WATER.z1 - f.R };
       if (f.kind === "clown") {
         const c = anemone.position, k = t * 0.55 + f.phase;
-        return new THREE.Vector3(c.x + Math.sin(k * 1.3) * 0.07, c.y + 0.1 + Math.sin(k * 0.9) * 0.04 + (f.phase > 5 ? 0.04 : 0), c.z + Math.cos(k) * 0.13);
+        return new THREE.Vector3(c.x + Math.sin(k * 1.3) * 0.06, soft.max.y + f.down + 0.012 + (0.5 + 0.5 * Math.sin(k * 0.9)) * 0.05, c.z + Math.cos(k) * 0.12);
       }
-      const k = t * 0.16 + f.phase;
-      return new THREE.Vector3(THREE.MathUtils.lerp(lo.x, hi.x, 0.5 + 0.45 * Math.sin(k * 1.7)), THREE.MathUtils.lerp(lo.y, hi.y, 0.5 + 0.42 * Math.sin(k * 1.1 + 1)), THREE.MathUtils.lerp(lo.z, hi.z, 0.5 + 0.48 * Math.sin(k)));
+      const k = t * 0.16 + f.phase, x = THREE.MathUtils.lerp(lo.x, hi.x, 0.5 + 0.45 * Math.sin(k * 1.7)), z = THREE.MathUtils.lerp(lo.z, hi.z, 0.5 + 0.48 * Math.sin(k));
+      const y0 = floorAt(f, x, z), y1 = WATER.y1 - f.up;
+      return new THREE.Vector3(x, THREE.MathUtils.lerp(y0, Math.max(y0, y1), 0.5 + 0.45 * Math.sin(k * 1.1 + 1)), z);
     };
+    // Push a fish's body box out of an obstacle box along the shortest way, never down into the sand
+    const pushOut = (f, b) => {
+      const p = f.pos, x0 = b.min.x - f.R, x1 = b.max.x + f.R, z0 = b.min.z - f.R, z1 = b.max.z + f.R, y0 = b.min.y - f.up, y1 = b.max.y + f.down;
+      if (p.x <= x0 || p.x >= x1 || p.z <= z0 || p.z >= z1 || p.y <= y0 || p.y >= y1) return false;
+      const ways = [[x1 - p.x, "x", x1], [p.x - x0, "x", x0], [z1 - p.z, "z", z1], [p.z - z0, "z", z0], [y1 - p.y, "y", y1]];
+      if (y0 > WATER.y0 + f.down) ways.push([p.y - y0, "y", y0]);
+      const [, ax, to] = ways.reduce((a, w) => (w[0] < a[0] ? w : a));
+      p[ax] = to + (to === x1 || to === z1 || to === y1 ? 1e-4 : -1e-4); return true;
+    };
+    const keepIn = f => {
+      const p = f.pos;
+      p.x = THREE.MathUtils.clamp(p.x, WATER.x0 + f.R, WATER.x1 - f.R); p.z = THREE.MathUtils.clamp(p.z, WATER.z0 + f.R, WATER.z1 - f.R);
+      p.y = THREE.MathUtils.clamp(p.y, WATER.y0 + f.down, WATER.y1 - f.up);
+    };
+    // Two fish: move both apart along the shortest way until their boxes no longer touch
+    const separate = (a, b) => {
+      const d = new THREE.Vector3().subVectors(a.pos, b.pos), R = a.R + b.R, V = d.y >= 0 ? a.down + b.up : a.up + b.down;
+      const px = R - Math.abs(d.x), pz = R - Math.abs(d.z), py = V - Math.abs(d.y);
+      if (px <= 0 || pz <= 0 || py <= 0) return false;
+      const m = Math.min(px, pz, py), ax = m === px ? "x" : m === pz ? "z" : "y", s = (d[ax] >= 0 ? 1 : -1) * (m / 2 + 1e-4);
+      a.pos[ax] += s; b.pos[ax] -= s; return true;
+    };
+    const settle = () => {
+      for (let pass = 0; pass < 8; pass++) {
+        let moved = false;
+        fishes.forEach(f => { keepIn(f); hard.forEach(b => { moved = pushOut(f, b) || moved; }); if (f.kind !== "clown") moved = pushOut(f, soft) || moved; keepIn(f); });
+        for (let i = 0; i < fishes.length; i++) for (let j = i + 1; j < fishes.length; j++) moved = separate(fishes[i], fishes[j]) || moved;
+        if (!moved) break;
+      }
+      fishes.forEach(f => { keepIn(f); hard.forEach(b => pushOut(f, b)); keepIn(f); });
+    };
+    fishes.forEach(f => { f.pos.copy(fishAt(f, 0)); f.vel.set(0, 0, 0); });
+    settle();
     let tankClock = 0;
-    const ahead = new THREE.Vector3();
+    const want = new THREE.Vector3();
     function updateTank(dt) {
       tankClock += dt;
       fishes.forEach(f => {
-        const now = fishAt(f, tankClock), next = fishAt(f, tankClock + 0.25);
-        f.g.position.copy(now);
-        ahead.subVectors(next, now); const speed = ahead.length() / 0.25;
-        if (speed > 1e-4) { ahead.normalize(); const yaw = Math.atan2(-ahead.z, ahead.x), pitch = Math.asin(THREE.MathUtils.clamp(ahead.y, -0.5, 0.5)); f.yaw = f.yaw === undefined ? yaw : f.yaw + Math.atan2(Math.sin(yaw - f.yaw), Math.cos(yaw - f.yaw)) * Math.min(1, dt * 4); f.g.rotation.set(0, f.yaw, pitch * 0.6, "YZX"); }
+        const fastest = f.kind === "clown" ? 0.07 : 0.11;          // metres a second
+        want.subVectors(fishAt(f, tankClock + 0.6), f.pos); const dist = want.length();
+        want.setLength(Math.min(fastest, dist * 1.6));
+        f.vel.lerp(want, Math.min(1, dt * 2.5)); f.pos.addScaledVector(f.vel, dt);
+      });
+      settle();
+      fishes.forEach(f => {
+        f.g.position.copy(f.pos);
+        const speed = f.vel.length();
+        if (speed > 1e-3) { const d = f.vel.clone().normalize(), yaw = Math.atan2(-d.z, d.x), pitch = Math.asin(THREE.MathUtils.clamp(d.y, -0.5, 0.5)); f.yaw = f.yaw === undefined ? yaw : f.yaw + Math.atan2(Math.sin(yaw - f.yaw), Math.cos(yaw - f.yaw)) * Math.min(1, dt * 4); f.g.rotation.set(0, f.yaw, pitch * 0.6, "YZX"); }
         const beat = tankClock * (f.kind === "clown" ? 14 : 9) + f.phase;
-        f.tail.rotation.y = Math.sin(beat) * (0.35 + speed * 2);
+        f.tail.rotation.y = Math.sin(beat) * Math.min(0.6, 0.35 + speed * 2);
         f.body.rotation.y = Math.sin(beat - 1) * 0.06;
         f.pecs.forEach((pc, i) => { pc.rotation.x = Math.sin(beat * 1.3 + i) * 0.5; });
       });
@@ -6303,6 +6368,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         put("sofa", world, 8.6, 6.9); put("sofa_2", world, 11.25, 5.2, Math.PI / 2); put("coffee_table", world, 8.6, 4.9);
         put("floor_lamp", world, 5.9, 6.9).traverse(m => { if (m.isMesh && m.material.name === "lamp_shade") m.material = Object.assign(m.material.clone(), { emissive: new THREE.Color("#FFD9A0"), emissiveIntensity: 1.1 }); });
         stock.table.forEach(hide); put("meeting_table", world, TABLE.x, TABLE.z);
+        buildSolids();
       }).catch(keepLook("furniture"));
 
       // Floors: oak planks and carpet tiles, at the same scale as the drawn ones
@@ -6335,7 +6401,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           }
           #endif`);
       };
-      const facadeTex = [0, 1, 2].flatMap(n => ["color", "emit", "normal"].map(k => loadTex(`models/city/facade_${n}_${k}.webp`, k !== "normal")));
+      const facadeTex = [0, 1, 2, "burj"].flatMap(n => ["color", "emit", "normal"].map(k => loadTex(`models/city/facade_${n}_${k}.webp`, k !== "normal")));
       Promise.all([within(assetLoader.loadAsync("models/city/city.glb"), 20000), ...facadeTex]).then(([gltf, ...tex]) => {
         // Coated glass reflects the sky it faces, so the towers get reflections of this page's own sky, by day and by night
         const skyEnv = {};
@@ -6368,7 +6434,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         towers.visible = false;
         // The tall tower: a modelled one in place of the stacked cylinders, the same height on screen
         const tall = gltf.scene.getObjectByName("tall_tower"), tallLights = [];
-        const tallFacade = facade(1, { metalness: 0.9, roughness: 0.14 });
+        const tallFacade = facade(3, { metalness: 0.9, roughness: 0.14 });     // its own skin: silver glass between steel fins
         tall.traverse(m => {
           if (!m.isMesh) return;
           if (m.material.name === "tower_facade") m.material = tallFacade;
@@ -6380,7 +6446,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           // By day the baked glass colour is lifted to the brightness of reflective glazing; at night the rooms light it
           facades.forEach(m => { m.envMap = envFor(night); m.emissiveIntensity = night ? 0.9 : 0; m.metalness = night ? 0.55 : 0.85; if (night) m.color.set("#3A4560"); else m.color.setRGB(2.3, 2.45, 2.7); });
           tallFacade.envMap = envFor(night); tallFacade.emissiveIntensity = night ? 1.1 : 0;
-          if (night) tallFacade.color.set("#5B7090"); else tallFacade.color.setRGB(3.1, 3.3, 3.6);
+          if (night) tallFacade.color.set("#5B7090"); else tallFacade.color.setRGB(2.0, 2.06, 2.16);
           tallLights.forEach(m => { m.visible = night; });
         });
         applyTheme();
@@ -7053,6 +7119,50 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (camera.position.y < 0.45) camera.position.y = 0.45;
     };
 
+    // ---------- the camera stays out of solid things ----------
+    // Walls, furniture, the tank, the rack and people are solid. Glass walls and the glass roof are not, so you can still
+    // look in through them. The camera leaves a solid the way it came in.
+    const SOLIDS = [], CAM_PAD = 0.22, prevCam = camera.position.clone();
+    function buildSolids() {
+      SOLIDS.length = 0; world.updateMatrixWorld(true);
+      const people = new Set(team.map(t => t.p3 && t.p3.root).filter(Boolean));
+      const seeThrough = m => m.material === M.glass || m.material.visible === false || (m.material.transparent && m.material.opacity < 0.5);
+      for (const o of world.children) {
+        if (people.has(o) || !o.visible || o.isLight || (o.isMesh && seeThrough(o))) continue;
+        const b = new THREE.Box3().setFromObject(o);
+        if (b.isEmpty() || b.max.y < 0.25 || b.min.y > WH - 0.3) continue;     // floor, rugs and the roof
+        SOLIDS.push(b.expandByScalar(CAM_PAD));
+      }
+    }
+    function keepCameraOut() {
+      const p = camera.position;
+      for (let pass = 0; pass < 4; pass++) {
+        let hit = false;
+        for (const b of SOLIDS) {
+          if (!b.containsPoint(p)) continue;
+          hit = true;
+          let best = null;
+          for (const ax of ["x", "y", "z"]) for (const side of [-1, 1]) {
+            if (ax === "y" && side < 0) continue;                              // never out through the floor
+            const face = side < 0 ? b.min[ax] : b.max[ax], cameIn = side < 0 ? prevCam[ax] <= face : prevCam[ax] >= face;
+            const score = Math.abs(p[ax] - face) + (cameIn ? 0 : 50);
+            if (!best || score < best.score) best = { score, ax, at: face + side * 1e-3 };
+          }
+          p[best.ax] = best.at;
+        }
+        for (const t of team) {
+          if (!t.pos) continue;
+          const x = t.pos.x + (t.offX || 0), z = t.pos.z + (t.offZ || 0), dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz), R = 0.3 + CAM_PAD;
+          if (p.y > 2.1 || d >= R) continue;
+          hit = true;
+          if (d > 1e-4) { p.x = x + dx / d * R; p.z = z + dz / d * R; } else p.x = x + R;
+        }
+        if (!hit) break;
+      }
+      prevCam.copy(p);
+    }
+    window.__office3dSolids = () => ({ boxes: SOLIDS.length, inside: SOLIDS.some(b => b.containsPoint(camera.position)) });
+
     // ---------- loop ----------
     function resize() {
       const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
@@ -7075,9 +7185,11 @@ def fetch_user_profile(user_id: str, db_pool=None):
       moveByKeys(dt);
       clampTarget();
       controls.update();
+      keepCameraOut();
       renderer.render(scene, camera);
       updateLabels();
     }
+    buildSolids();
     requestAnimationFrame(loop);
   </script>
 </body>

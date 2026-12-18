@@ -381,7 +381,9 @@ The 3D office's furniture, floors and the city outside are now modelled in [Blen
 
 - **Furniture**: desks with a steel frame, drawer unit, fabric privacy screen, monitor, keyboard and mouse; task chairs with a five-star base, gas lift, curved back and arms; snake plants and fiddle-leaf figs; sofas with cushions and pillows; the meeting table and the lounge. Each model is the size of the box it replaces, so people still sit and walk where they did. Cycles bakes the soft shadows where parts meet (under keys, in drawer gaps, between cushions) into the models.
 - **Floors**: oak planks with grain and joints, and carpet tiles laid in alternate directions, both seamless.
-- **City**: tower facades modelled floor by floor (mullions, slabs, recessed glass, lit rooms) and baked into textures, with day reflections of the sky and lit offices at night; a plant room, chillers and a mast on every roof; and a modelled tall tower (three wings, spiral setbacks, spire) in place of stacked cylinders.
+- **City**: tower facades modelled floor by floor (mullions, slabs, recessed glass, lit rooms) and baked into textures, with day reflections of the sky and lit offices at night; a plant room, chillers and a mast on every roof.
+- **The Burj Khalifa**, after its public plans and photos: a Y-shaped plan (three wings round a hexagonal core, with deep corners between them), 27 setbacks that climb in a spiral as each wing steps back in turn, silver glass between vertical steel fins, three pinnacles and the spire, 828 m. A simplified model, at the size the old one had on screen.
+- **Nothing passes through anything**: the camera can't end up inside the reef tank, the rack, furniture, walls or people (glass walls and the glass roof stay see-through), and the fish keep their whole bodies inside the water and clear of the stones, corals and each other.
 - **Only the look**: what each agent does, every number and every click works as before.
 - **Light**: about 2.3 MB in `devsquad/web/models/office/` and `models/city/`. Phones, low-memory devices, `?blender=off` and any page where a file doesn't load keep the built-in look.
 
