@@ -330,6 +330,16 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
             return JSONResponse({"error": "Not found"}, status_code=404)
         return Response(content=path.read_bytes(), media_type="model/gltf-binary", headers={"Cache-Control": "max-age=86400"})
 
+    look_types = {".glb": "model/gltf-binary", ".webp": "image/webp"}
+
+    @app.get("/models/{folder}/{name}")
+    def look_asset(folder: str, name: str):
+        """The office's Blender look: only the .glb and .webp files that ship in web/models/office and web/models/city."""
+        path = models_dir.parent / folder / name
+        if folder not in ("office", "city") or not re.fullmatch(r"[a-z0-9_]{1,40}\.(glb|webp)", name) or not path.is_file():
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        return Response(content=path.read_bytes(), media_type=look_types[path.suffix], headers={"Cache-Control": "max-age=86400"})
+
     @app.get("/api/replay")
     def get_replay(session_id: str = ""):
         provider = get_provider()

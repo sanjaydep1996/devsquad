@@ -3,6 +3,19 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-18
+The 3D office and the city outside it, built in Blender.
+
+### Added
+- `tools/blender/build_office_city.py` builds the office's look in Blender: `models/office/furniture.glb` (desk with monitor, keyboard and drawer unit; task chair; snake plant; fiddle-leaf fig; three-seat and two-seat sofas; coffee table; meeting table; floor lamp), seamless oak and carpet textures, three modelled-and-baked tower facades, and `models/city/city.glb` (the tall tower and a rooftop kit). Ambient occlusion is baked into the furniture's vertex colours. The output is deterministic.
+- The page swaps each box piece for its model in place, lays the facades out in metres on every tower, puts the rooftop kit on each roof, and gives the glass reflections of its own sky by day and lit rooms at night.
+- Both servers serve `/models/office/` and `/models/city/`, only `.glb` and `.webp` files with lowercase names, as `model/gltf-binary` and `image/webp`.
+- `tests/test_office_look.py`: the models fit where the boxes stood (desk height, seat height, sofa and table sizes, the live screen in front of the monitor glass), the files exist at their sizes, the page falls back, and the servers send only these files.
+
+### Changed
+- Phones, devices with 2 GB of memory or less, `?blender=off` and any page where a file doesn't load keep the built-in look. Clickable pieces that are replaced (the meeting table) keep their hit area.
+- README screenshots of the office, by night and by day.
+
 ## [0.7.1] - 2026-12-17
 Honest results: a check that ran nothing never reports a pass, and a failure never rolls up into one. What works today, what's partial and what's a simulation is in [docs/STATUS.md](docs/STATUS.md).
 

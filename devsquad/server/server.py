@@ -46,6 +46,9 @@ from ..core.export import Download
 
 
 MODELS_DIR = pathlib.Path(__file__).resolve().parent.parent / "web" / "models" / "people"
+# The office's furniture, floors and city, built in Blender (tools/blender/build_office_city.py)
+LOOK_DIRS = {name: MODELS_DIR.parent / name for name in ("office", "city")}
+LOOK_TYPES = {".glb": "model/gltf-binary", ".webp": "image/webp"}
 MAX_JSON_BYTES = 2 * 1024 * 1024
 
 # The studio page uses inline scripts, xterm/three.js from jsDelivr and Google Fonts, and talks to local servers.
@@ -130,6 +133,9 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self._download_file(urllib.parse.unquote(path[len("/api/files/"):]))
         elif path.startswith("/models/people/"):
             self._serve_model(path[len("/models/people/"):])
+        elif path.startswith(("/models/office/", "/models/city/")):
+            folder, _, name = path[len("/models/"):].partition("/")
+            self._serve_look(folder, name)
         elif path in ("/", "/index.html", "/studio", "/office"):
             self._serve_studio_html()
         elif path == "/data/usage.json":
@@ -640,6 +646,20 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         # Always a download, never a page: an uploaded .html file must not run on the studio's own address
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(safe)}")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _serve_look(self, folder: str, name: str):
+        """The office's Blender look: only the .glb and .webp files that ship in web/models/office and web/models/city."""
+        path = LOOK_DIRS[folder] / name
+        if not re.fullmatch(r"[a-z0-9_]{1,40}\.(glb|webp)", name) or not path.is_file():
+            self.send_error(404, "Not Found")
+            return
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", LOOK_TYPES[path.suffix])
+        self.send_header("Cache-Control", "max-age=86400")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

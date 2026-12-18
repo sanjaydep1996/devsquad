@@ -1,6 +1,6 @@
 # DevSquad: what works today
 
-Checked against the code on 17 Dec 2026 (version 0.7.1). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
+Checked against the code on 18 Dec 2026 (version 0.8.0). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
 
 ## How to read the status
 
@@ -65,6 +65,7 @@ Two rules hold everywhere (see `tests/test_honest_results.py`):
 | --- | --- | --- |
 | `devsquad up` (standard library server) | Works | The full Studio. |
 | `devsquad up --fastapi` | Partial | 15 routes of the standard server are missing (`/api/dispatch`, `/api/spawn`, `/api/pipeline`, `/api/apply`, `/api/rollback`, `/api/tasks`, `/api/task`, `/api/stream`, `/api/events`, `/api/blast-radius`, `/api/bug-swarm`, `/api/memory`, `/api/memory/ingest`, `/api/sessions`, `/api/worktrees`), so Run a relay, the Review Desk and live events don't work there. Use `devsquad up` for the full Studio. Its tests now run in CI (they used to be skipped). |
+| 3D office look (Blender) | Works | Furniture, floors, facades, rooftops and the tall tower come from `tools/blender/build_office_city.py`. Checked in Chromium by day and night, with `?blender=off`, at phone size and with a file missing (the built-in look stays). The public demo doesn't have the files, so it shows the built-in look. Not checked on a real phone or GPU. |
 | Public demo (GitHub Pages) | Demo only | The office and panels load, but with no server nothing runs. Panels say "not connected" instead of showing results. |
 
 ## How this is checked
