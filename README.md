@@ -385,7 +385,7 @@ The 3D office's furniture, floors and the city outside are now modelled in [Blen
 - **The Burj Khalifa**, after its public plans and photos: a Y-shaped plan (three wings round a hexagonal core, with deep corners between them), 27 setbacks that climb in a spiral as each wing steps back in turn, silver glass between vertical steel fins, three pinnacles and the spire, 828 m. A simplified model, at the size the old one had on screen.
 - **Nothing passes through anything**: the camera can't end up inside the reef tank, the rack, furniture, walls or people (glass walls and the glass roof stay see-through), and the fish keep their whole bodies inside the water and clear of the stones, corals and each other.
 - **Only the look**: what each agent does, every number and every click works as before.
-- **Light**: about 2.3 MB in `devsquad/web/models/office/` and `models/city/`. Phones, low-memory devices, `?blender=off` and any page where a file doesn't load keep the built-in look.
+- **Light**: about 2.8 MB in `devsquad/web/models/office/` and `models/city/`. Phones, low-memory devices, `?blender=off` and any page where a file doesn't load keep the built-in look.
 
 Rebuild the files after changing the script (about 6 minutes; `-- furniture`, `-- floors` or `-- city` builds one part):
 
