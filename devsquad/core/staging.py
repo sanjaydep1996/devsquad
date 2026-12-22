@@ -147,23 +147,37 @@ class StagingDeck:
         applied_from = task.status
 
         results = []
+        applied = []  # (file_path, existed_before) for each file written so far
         for d in task.diffs:
-            ok, msg = DiffEngine.apply_file_change(
-                self.root,
-                d.file_path,
-                d.modified_content,
-                backup=True,
-            )
+            existed = (self.root / d.file_path).exists()
+            try:
+                ok, msg = DiffEngine.apply_file_change(
+                    self.root,
+                    d.file_path,
+                    d.modified_content,
+                    backup=True,
+                )
+            except OSError as e:   # its folder or backup can't be written
+                ok, msg = False, f"Failed applying changes to {d.file_path}: {e}"
             results.append(msg)
             if not ok:
-                # Rollback previously applied in this task
-                raise RuntimeError(f"Failed applying staged changes: {msg}")
+                self._undo_partial_apply(applied)
+                raise RuntimeError(f"Failed applying staged changes, nothing was kept: {msg}")
+            applied.append((d.file_path, existed))
 
         task.status = "applied"
         task.tdd = {**(task.tdd or {}), "applied_from": applied_from}   # so "proven" survives the apply
         self.save_task(task)
         notify_event(self.root, "review_approved", f"Applied {task.task_id}", task.goal[:200])
         return results
+
+    def _undo_partial_apply(self, applied: List[tuple]) -> None:
+        """Puts back the files an apply wrote before one of its files failed."""
+        for file_path, existed in reversed(applied):
+            if existed:
+                DiffEngine.rollback_file_change(self.root, file_path)
+            else:
+                (self.root / file_path).unlink(missing_ok=True)
 
     def rollback_task(self, task_id: str) -> List[str]:
         """Rolls back all files modified in a task using backups."""
