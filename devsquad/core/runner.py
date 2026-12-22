@@ -14,12 +14,19 @@ from typing import List, Optional
 from .command_guard import CommandGuard
 
 
-SECRET_MARKERS = ("KEY", "SECRET", "TOKEN", "PASSWORD")
+SECRET_MARKERS = ("KEY", "SECRET", "TOKEN", "PASSWORD", "CREDENTIAL")
+# Logins that work without a secret in the variable itself: an SSH agent, a cloud profile, a cluster
+LOGIN_PREFIXES = ("AWS_", "AZURE_", "GOOGLE_", "CLOUDSDK_", "SSH_")
+LOGIN_NAMES = {"KUBECONFIG", "DOCKER_CONFIG", "GNUPGHOME"}
+HARMLESS = {"AWS_REGION", "AWS_DEFAULT_REGION"}
 
 
 def scrubbed_environ() -> dict:
-    """os.environ without variables whose names look like credentials, so generated test code can't read them."""
-    return {k: v for k, v in os.environ.items() if not any(m in k.upper() for m in SECRET_MARKERS)}
+    """os.environ without credentials, SSH agents or cloud logins, so generated test code can't use them."""
+    def hidden(name: str) -> bool:
+        n = name.upper()
+        return n not in HARMLESS and (any(m in n for m in SECRET_MARKERS) or n.startswith(LOGIN_PREFIXES) or n in LOGIN_NAMES)
+    return {k: v for k, v in os.environ.items() if not hidden(k)}
 
 
 NOT_RUN = (124, 126, 127, 5)   # timed out, blocked by the command guard, command not found, no tests collected

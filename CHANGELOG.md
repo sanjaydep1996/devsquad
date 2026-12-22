@@ -3,8 +3,32 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.0] - 2026-12-18
-The 3D office and the city outside it, built in Blender.
+## [0.8.0] - 2026-12-22
+The 3D office and the city outside it, built in Blender, and a round of trust fixes: undo that really undoes, no made-up numbers, and failures that say so.
+
+### Fixed: your work and your files
+- **Rollback left files behind and could overwrite your edits.** It now deletes the files the change created, restores the original even when several changes touched one file, and refuses, changing nothing, if you've edited one of its files since. Rolling back a task that isn't applied is an error, not a "✓".
+- **Apply overwrote edits made after the run started.** It now refuses and names the files, with or without `--force`.
+- **One damaged task file broke the Review Desk and `devsquad review`.** It's skipped and named. Task files are written whole or not at all, carry a schema version, and ignore fields from newer versions.
+- **A run whose model failed stayed "staged" with nothing in it.** It's marked `failed`, with the reason, and can't be applied.
+
+### Fixed: honesty
+- **One "Run a relay" click ran the whole relay six times.** It's one run now. The dialog follows the four agents that do the work, starts empty, and no longer offers a stack choice that was ignored.
+- The Studio shows cost, token and cache numbers only from your own `data/usage.json`, and "No usage data" without one. The invented fallback numbers, the "AI health" score and a replay made up from usage totals are gone. Example numbers show only if you allow them in Settings, labelled.
+- The Safety Fence switch, which wasn't connected to anything, is gone. The working one is Tools → Command guard.
+- The fallback hint told people to `pip install 'devsquad[server]'`, which is someone else's package on PyPI.
+- README claims corrected: `.gitignore`, isolation, rollback, "100% local", blast radius, and the dead demo link.
+
+### Fixed: safety
+- **The command guard let pushes, publishing and deploys through.** It now blocks every `git push`, `git remote add` and `set-url`, `mvn deploy`, `gradle publish`, `cargo`/`poetry`/`uv publish`, `docker push`, `gh release create`, `kubectl`, `helm` and `terraform` changes, `xargs rm`, and `curl ... | python`, also inside `uv run`, `poetry run`, `npx` and `xargs`. Ship still pushes after you confirm. If your test command needs one of these, allow that exact command.
+- Tests no longer see your SSH agent, or AWS, Azure, Google Cloud, Kubernetes and Docker logins.
+
+### Fixed: command line and server
+- `devsquad --version`, `python -m devsquad`, errors on stderr, a clear message when the port is busy, and an empty goal is refused.
+- **`devsquad task` exits 0 only when the change is proven**, and 1 otherwise. It used to exit 0 always.
+- A request body that isn't a JSON object, or a text field of the wrong type, is a 400 instead of a dropped connection.
+- Runs in one project take turns instead of all copying it at once.
+- Ollama gets a context window big enough for the prompt and the answer, and local models get 300 seconds per answer instead of 60 (`DEVSQUAD_MODEL_TIMEOUT` changes it).
 
 ### Added
 - `tools/blender/build_office_city.py` builds the office's look in Blender: `models/office/furniture.glb` (desk with monitor, keyboard and drawer unit; task chair; snake plant; fiddle-leaf fig; three-seat and two-seat sofas; coffee table; meeting table; floor lamp), seamless oak and carpet textures, three modelled-and-baked tower facades, and `models/city/city.glb` (the tall tower and a rooftop kit). Ambient occlusion is baked into the furniture's vertex colours. The output is deterministic.

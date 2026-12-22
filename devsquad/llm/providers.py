@@ -33,6 +33,13 @@ class OllamaProvider(BaseProvider):
         except Exception:
             return False
 
+    @staticmethod
+    def _context_window(prompt: str, system: Optional[str], max_tokens: int) -> int:
+        """Room for the whole prompt and the answer. Ollama's default is small, and it drops what doesn't fit
+        without saying so. About 3 characters a token, in steps of 2048 so the model isn't reloaded each call."""
+        need = (len(prompt) + len(system or "")) // 3 + max_tokens + 256
+        return min(32768, max(4096, (need + 2047) // 2048 * 2048))
+
     def complete(
         self,
         prompt: str,
@@ -50,6 +57,7 @@ class OllamaProvider(BaseProvider):
             "options": {
                 "temperature": temperature,
                 "num_predict": max_tokens,
+                "num_ctx": self._context_window(prompt, system, max_tokens),
             }
         }
         if system:
@@ -63,7 +71,7 @@ class OllamaProvider(BaseProvider):
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=60.0) as resp:
+            with urllib.request.urlopen(req, timeout=endpoints.model_timeout()) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             raise RuntimeError(f"Ollama connection failed ({self.base_url}): {e}") from e
@@ -143,7 +151,7 @@ class OpenAICompatibleProvider(BaseProvider):
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=45.0) as resp:
+            with urllib.request.urlopen(req, timeout=endpoints.model_timeout()) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             raise RuntimeError(f"OpenAI-compatible endpoint failed ({url}): {e}") from e

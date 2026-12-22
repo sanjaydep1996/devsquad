@@ -149,7 +149,7 @@ class StatusReporter:
                 working_on = f"\"{goal}\" has just started. {name} {TEAM[agent_id][1]} when it reaches their stage."
         last = tasks[0] if tasks else None
         outcome = {"tested_green": "tests passed", "tested_red": "tests failed", "applied": "applied to the repo",
-                   "rejected": "rejected", "staged": "staged", "unproven": "test never failed, not proven"}
+                   "rejected": "rejected", "staged": "staged", "unproven": "test never failed, not proven", "failed": "the run failed"}
         last_done = f"Last finished task: \"{last.goal}\" ({outcome.get(last.status, last.status)})." if last and agent_id in STAGE_ORDER else ""
         return {"id": agent_id, "name": name, "state": state, "working_on": working_on, "last_done": last_done}
 
@@ -179,6 +179,9 @@ class StatusReporter:
                 # Blocked or not installed: nothing ran, so it's a blocker, but not a failing test
                 reason = t.test_result.failure_summary or t.test_result.output or "the tests couldn't run"
                 by_reason.setdefault(("Tests couldn't run on", reason.strip().splitlines()[0][:160]), []).append(t.goal)
+            elif t.status == "failed":
+                reason = str((t.tdd or {}).get("verdict") or "the run failed")
+                by_reason.setdefault(("Run stopped on", reason.splitlines()[0][:160]), []).append(t.goal)
         for (what, reason), goals in by_reason.items():
             where = f"\"{goals[0]}\"" if len(goals) == 1 else f"{len(goals)} tasks, most recently \"{goals[0]}\""
             blockers.append(f"{what} {where}: {reason}")
