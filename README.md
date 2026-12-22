@@ -12,7 +12,7 @@
 **What works today, what's partial, what's a simulation, and how each part is checked: [docs/STATUS.md](docs/STATUS.md).**
 
 <p align="center">
-  <img src="docs/screenshot-office.jpg" alt="DevSquad Studio: the 3D office at night, with realistic, rigged people working at their desks and the city behind the glass" width="100%" />
+  <img src="docs/screenshot-office.jpg" alt="DevSquad Studio: the 3D office at night, with rigged people at desks modelled in Blender, and lit glass towers behind the windows" width="100%" />
 </p>
 
 ---
@@ -38,7 +38,7 @@ Current AI coding tools fall into two frustrating extremes:
 ## 🏢 Interactive Virtual Office & Features
 
 <p align="center">
-  <img src="docs/screenshot-office-day.jpg" alt="The whole office in day mode, with the task board on the left wall and the Build, Quality and Tools menus in the topbar" width="100%" />
+  <img src="docs/screenshot-office-day.jpg" alt="The whole office by day: oak floor, carpet tiles, Blender-modelled desks, chairs and plants, and reflective glass towers outside" width="100%" />
 </p>
 
 DevSquad combines real terminal execution with a **3D office** you can walk into (the **2D Pixel Office** is the fallback where WebGL isn't available). Jump to **Overview**, **Desks**, **Meeting room**, **Lounge**, **Window**, **Walk in** at eye level, or the **Board**; drag to look, right-drag to move, scroll to zoom toward the pointer, and double-click a spot to go there or a person to see their face. With the office focused, **W A S D** or the arrow keys walk, **Q E** turn, **+ -** zoom and **1-7** pick a view. The team moves like people do: they keep right in the aisles, take coffee and whiteboard breaks, and **You** walk the floor checking in on whoever is working.
@@ -374,6 +374,24 @@ A check that ran nothing never reports a pass, and a failure never rolls up into
 - **No made-up scores**: the security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
 - **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green.
 - **What works today, what's partial and what's a simulation**: [docs/STATUS.md](docs/STATUS.md).
+
+## 🏙️ DevSquad v0.8.0: an office and city built in Blender
+
+The 3D office's furniture, floors and the city outside are now modelled in [Blender](https://www.blender.org/) (free) by one script, `tools/blender/build_office_city.py`, instead of boxes and drawn textures.
+
+- **Furniture**: desks with a steel frame, drawer unit, fabric privacy screen, monitor, keyboard and mouse; task chairs with a five-star base, gas lift, curved back and arms; snake plants and fiddle-leaf figs; sofas with cushions and pillows; the meeting table and the lounge. Each model is the size of the box it replaces, so people still sit and walk where they did. Cycles bakes the soft shadows where parts meet (under keys, in drawer gaps, between cushions) into the models.
+- **Floors**: oak planks with grain and joints, and carpet tiles laid in alternate directions, both seamless.
+- **City**: tower facades modelled floor by floor (mullions, slabs, recessed glass, lit rooms) and baked into textures, with day reflections of the sky and lit offices at night; a plant room, chillers and a mast on every roof.
+- **The Burj Khalifa**, after its public plans and photos: a Y-shaped plan (three wings round a hexagonal core, with deep corners between them), 27 setbacks that climb in a spiral as each wing steps back in turn, silver glass between vertical steel fins, three pinnacles and the spire, 828 m. A simplified model, at the size the old one had on screen.
+- **Nothing passes through anything**: the camera can't end up inside the reef tank, the rack, furniture, walls or people (glass walls and the glass roof stay see-through), and the fish keep their whole bodies inside the water and clear of the stones, corals and each other.
+- **Only the look**: what each agent does, every number and every click works as before.
+- **Light**: about 2.8 MB in `devsquad/web/models/office/` and `models/city/`. Phones, low-memory devices, `?blender=off` and any page where a file doesn't load keep the built-in look.
+
+Rebuild the files after changing the script (about 6 minutes; `-- furniture`, `-- floors` or `-- city` builds one part):
+
+```bash
+blender -b --factory-startup -P tools/blender/build_office_city.py
+```
 
 ## 🧪 Testing & Verification
 
