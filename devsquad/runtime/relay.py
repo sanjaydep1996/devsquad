@@ -3,7 +3,9 @@
 
 """Autonomous Relay Engine: orchestrates the multi-agent pipeline with closed-loop auto-healing."""
 
+import functools
 import pathlib
+import threading
 import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
@@ -48,6 +50,37 @@ def evidence(result: TestRunResult) -> Dict[str, Any]:
     summary = "\n".join(keep[:8]) or "\n".join(out.strip().splitlines()[-8:])
     return {"command": result.command, "passed": result.passed, "exit_code": result.exit_code, "seconds": result.duration_s,
             "summary": summary[:1500], "output_tail": out[-2500:]}
+
+
+_TURNS: Dict[pathlib.Path, threading.Lock] = {}
+_TURNS_GUARD = threading.Lock()
+
+
+def _one_at_a_time(run):
+    """One run at a time in a project: each copies the project and shares one local model, so runs side by side
+    only slow each other down. A run that dies is marked failed instead of staying "staged" with nothing in it."""
+    @functools.wraps(run)
+    def wrapper(self, *args, **kwargs):
+        with _TURNS_GUARD:
+            turn = _TURNS.setdefault(self.root, threading.Lock())
+        if not turn.acquire(blocking=False):
+            self.event_cb("System", "QUEUED", {"message": "Another run is using this project. This one starts when it finishes."})
+            turn.acquire()
+        self._open_task = None
+        try:
+            return run(self, *args, **kwargs)
+        except BaseException as e:
+            task = self._open_task
+            if task is not None:
+                why = "it was stopped" if isinstance(e, KeyboardInterrupt) else str(e) or type(e).__name__
+                task.status, task.tdd = "failed", {**(task.tdd or {}), "verdict": f"The run failed before it finished: {why}"}
+                self._log(task, "System", "RUN_FAILED", task.tdd["verdict"])
+                self.staging.save_task(task)
+            raise
+        finally:
+            self._open_task = None
+            turn.release()
+    return wrapper
 
 
 class AutonomousRelay:
@@ -144,6 +177,7 @@ class AutonomousRelay:
                          f"{task.task_id} ({task.status.replace('_', ' ')}) is on the Review Desk.")
         return task
 
+    @_one_at_a_time
     def fix_failing(self, command: Optional[List[str]] = None, task_id: Optional[str] = None) -> StagedTask:
         """Fix my failing test: runs the tests, finds the code the failure points at, and fixes that code
         (never the tests) until the suite passes. The original failure is the red evidence."""
@@ -163,7 +197,7 @@ class AutonomousRelay:
             first = next((l.strip() for l in red.output.splitlines() if "Error" in l or "assert" in l.lower()), "the failing tests")
             goal = f"Fix failing tests: {first[:120]}"
             tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-            task = self.staging.create_task(tid, goal)
+            task = self._open_task = self.staging.create_task(tid, goal)
             target = files[0]
             original = self._read(target)
             self._log(task, "Gamma", "RED_PROVEN", f"The tests fail today ({' '.join(cmd)}): {first[:160]}")
@@ -197,6 +231,7 @@ class AutonomousRelay:
         self._log(task, "Delta", "STAGED", "Ready for review at the Review Desk.")
         return self.stage(task)
 
+    @_one_at_a_time
     def run_task(
         self,
         goal: str,
@@ -210,7 +245,7 @@ class AutonomousRelay:
         `reference` is the text of any files the person attached; the architect plans from it.
         """
         tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-        task = self.staging.create_task(tid, goal)
+        task = self._open_task = self.staging.create_task(tid, goal)
 
         # 1. Repo Context Analysis
         self._log(task, "System", "ANALYSIS", f"Analyzing repository context at {self.root.name}...")

@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 TEAM_NAMES = {"apex": "Apex", "alpha_be": "Alpha BE", "beta_fe": "Beta FE", "gamma_qa": "Gamma QA",
               "delta_devops": "Delta", "zeta_docs": "Zeta", "": "Unassigned"}
 OUTCOMES = {"tested_green": "tests passed", "tested_red": "tests failed", "staged": "not tested yet",
-            "applied": "applied to the repo", "rejected": "rejected", "unproven": "test never failed, not proven"}
+            "applied": "applied to the repo", "rejected": "rejected", "unproven": "test never failed, not proven", "failed": "run failed"}
 
 
 @dataclass

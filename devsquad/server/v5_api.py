@@ -32,7 +32,7 @@ from ..core.taskboard import BoardError, TaskBoard
 PREFIX = "/api/v5/"
 Result = Tuple[int, Any]
 OUTCOMES = {"tested_green": "tests passed", "tested_red": "tests failed", "staged": "not tested yet",
-            "applied": "applied to the repo", "rejected": "rejected", "unproven": "test never failed, not proven"}
+            "applied": "applied to the repo", "rejected": "rejected", "unproven": "test never failed, not proven", "failed": "run failed"}
 
 
 class V5Api:

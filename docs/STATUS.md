@@ -1,6 +1,6 @@
 # DevSquad: what works today
 
-Checked against the code on 18 Dec 2026 (version 0.8.0). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
+Checked against the code on 22 Dec 2026 (version 0.8.0). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
 
 ## How to read the status
 
@@ -22,10 +22,10 @@ Two rules hold everywhere (see `tests/test_honest_results.py`):
 | Part | Status | What it really does | Checked by |
 | --- | --- | --- | --- |
 | Relay (`devsquad task`, **Run a relay**) | Works, needs a model | Gamma writes the test first, and it must fail on today's code. Alpha then writes code until the whole suite passes, in a throwaway copy of your project. A run where no tests ran is *unproven*, not green. | `test_proven_tdd.py`, `test_relay.py`, `test_honest_results.py` |
-| Review Desk (apply, rollback) | Works | Changes wait as diffs. Applying keeps `.devsquad.bak` backups. Unproven and still-failing changes are refused unless you force them (`--force`, or confirm in the Studio). The badge says PROVEN, FAILING, UNPROVEN or NOT TESTED. | `test_staging.py`, `test_proven_tdd.py`, `test_honest_results.py` |
+| Review Desk (apply, rollback) | Works | Changes wait as diffs. Apply and rollback check every file first and refuse if you've edited one since. Rollback restores changed files and deletes the ones the change created. A damaged task file is skipped and named, not fatal. Unproven and still-failing changes are refused unless you force them (`--force`, or confirm in the Studio). The badge says PROVEN, FAILING, UNPROVEN or NOT TESTED. | `test_staging.py`, `test_proven_tdd.py`, `test_honest_results.py` |
 | Fix failing tests (`devsquad fix`) | Works, needs a model | The real failure is the red evidence. Only the code it points at is changed, never the tests. | `test_fix_failing.py` |
 | Bug Swarm | Works, needs a model | Runs the relay's proven flow with the bug report as reference: a reproduction test that must fail, then a fix. Until this branch it staged a stub that replaced the target file and an `assertTrue(True)` "repro". | `test_features.py` |
-| Command guard | Works | Blocks `rm -rf`, `git reset --hard`, force pushes, `curl \| sh` and similar before anything runs; logs them. | `test_command_guard.py` |
+| Command guard | Works | Blocks `rm -rf`, `git reset --hard`, every `git push`, publishing (`npm`, `twine`, `mvn deploy`, `docker push`, ...), deploys (`kubectl`, `terraform apply`, ...), `curl \| sh` and similar in the commands DevSquad runs; logs them. It reads commands, not code: a test that deletes files itself isn't stopped. | `test_command_guard.py` |
 | Studio terminal | Works (short list) | Runs `test`, `git status`, `blast` and `audit` on your project and shows the real output. Anything else is refused: it isn't a shell. Same commands over HTTP and over the FastAPI WebSocket. Until this branch it printed canned "100% PASS" results. | `test_honest_results.py` |
 | Fresh-eyes reviewer | Works, needs a model | Sees only the goal and the diff. With templates it says it was skipped. | `test_fresh_review.py` |
 
@@ -76,4 +76,4 @@ pip install -e ".[server]" "starlette[full]"     # then again with FastAPI: noth
 python3 -m unittest discover tests -v
 ```
 
-CI runs both on Python 3.10, 3.11 and 3.12. On 3.10 three packaging tests skip because they need `tomllib` (Python 3.11+); a skipped FastAPI test fails the build.
+CI runs both on Python 3.10 to 3.13. On 3.10 three packaging tests skip because they need `tomllib` (Python 3.11+); a skipped FastAPI test fails the build.

@@ -4,6 +4,7 @@
 """DevSquad Command-Line Interface."""
 
 import argparse
+import errno
 import json
 import os
 import pathlib
@@ -11,6 +12,7 @@ import sys
 import webbrowser
 from typing import List, Optional
 
+from . import __version__
 from .core.context import RepoContextEngine
 from .core.diff import DiffEngine
 from .core.staging import StagingDeck
@@ -19,11 +21,18 @@ from .runtime.relay import AutonomousRelay
 from .server.server import start_studio_server
 
 
+def fail(message: str, code: int = 1) -> int:
+    """Says what went wrong on stderr, so scripts can tell it from results."""
+    print(f"\n{message}\n", file=sys.stderr)
+    return code
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="devsquad",
         description="DevSquad: Local-first autonomous AI engineering studio for real-world codebases.",
     )
+    p.add_argument("--version", action="version", version=f"devsquad {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
     # init
@@ -53,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--force", action="store_true", help="Apply even though it isn't proven (its test never failed, or no tests ran) or its tests still fail")
 
     # rollback
-    p_rollback = sub.add_parser("rollback", help="Rollback previously applied task from backup")
+    p_rollback = sub.add_parser("rollback", help="Undo an applied task (refused if its files changed since)")
     p_rollback.add_argument("task_id", help="Task ID to rollback")
 
     # v0.6
@@ -113,6 +122,8 @@ def run_init() -> int:
 
 
 def run_task(args: argparse.Namespace) -> int:
+    if not args.goal.strip():
+        return fail("Say what you want built: the goal is empty.", code=2)
     root = pathlib.Path.cwd()
     provider = get_provider(provider_type=args.provider, model=args.model)
 
@@ -125,11 +136,16 @@ def run_task(args: argparse.Namespace) -> int:
         print(f"  {color}[{agent}]\033[0m {data.get('message', event)}")
 
     relay = AutonomousRelay(provider=provider, root=root, event_callback=on_event)
-    staged = relay.run_task(
-        goal=args.goal,
-        target_file=args.target_file,
-        test_file=args.test_file,
-    )
+    try:
+        staged = relay.run_task(
+            goal=args.goal,
+            target_file=args.target_file,
+            test_file=args.test_file,
+        )
+    except KeyboardInterrupt:
+        return fail("Stopped. Nothing in your project changed.", code=130)
+    except Exception as e:
+        return fail(f"The run failed: {e}\nNothing in your project changed.")
 
     print("-" * 65)
     status_icon = "✅" if staged.status == "tested_green" else "⚠️"
@@ -143,7 +159,7 @@ def run_task(args: argparse.Namespace) -> int:
 
     print(f"\n\033[2mTo review and apply changes to your workspace:\033[0m")
     print(f"  \033[1mdevsquad review {staged.task_id}\033[0m  OR  \033[1mdevsquad apply {staged.task_id}\033[0m\n")
-    return 0
+    return 0 if staged.status == "tested_green" else 1   # scripts can rely on it: 0 only when it's proven
 
 
 def run_up(args: argparse.Namespace) -> int:
@@ -167,9 +183,15 @@ def run_up(args: argparse.Namespace) -> int:
             return 0
         except ImportError:
             print("\033[1;33m⚠️ FastAPI/Uvicorn not installed. Falling back to built-in HTTP server.\033[0m")
-            print("  Run \033[1mpip install 'devsquad[server]'\033[0m to enable WebSockets & FastAPI.")
+            print("  To use it, run \033[1mpip install fastapi uvicorn websockets\033[0m in DevSquad's environment.")
 
-    server = start_studio_server(root=root, port=port)
+    try:
+        server = start_studio_server(root=root, port=port)
+    except OSError as e:
+        if e.errno not in (errno.EADDRINUSE, errno.EACCES):
+            raise
+        why = "is already in use, maybe by another DevSquad" if e.errno == errno.EADDRINUSE else "needs administrator rights"
+        return fail(f"Port {port} {why}. Try another one: devsquad up --port {port + 1 if port >= 1024 else 8080}")
 
     print(f"\n\033[1;36m🛡️ DevSquad Studio online at:\033[0m \033[4;32m{url}\033[0m")
     print(f"• Repository: \033[1m{root.name}\033[0m")
@@ -194,11 +216,15 @@ def run_review(args: argparse.Namespace) -> int:
     if args.task_id:
         task = staging.load_task(args.task_id)
         if not task:
-            print(f"\033[1;31mTask {args.task_id} not found.\033[0m")
-            return 1
+            if args.task_id in staging.unreadable():
+                return fail(f"Task {args.task_id} can't be read: {staging.staging_dir / args.task_id / 'manifest.json'} is damaged.")
+            return fail(f"Task {args.task_id} not found.")
         tasks = [task]
     else:
         tasks = staging.list_tasks()
+        damaged = staging.unreadable()
+        if damaged:
+            print(f"\n\033[1;33m⚠ Skipped, because their files are damaged:\033[0m {', '.join(damaged)}  (in {staging.staging_dir})", file=sys.stderr)
 
     if not tasks:
         print("\nNo staged tasks found. Run `devsquad task '<goal>'` first.\n")
@@ -236,8 +262,7 @@ def run_apply(args: argparse.Namespace) -> int:
         print(f"\n\033[2mTo rollback if needed: devsquad rollback {args.task_id}\033[0m\n")
         return 0
     except Exception as e:
-        print(f"\n\033[1;31mFailed applying task {args.task_id}:\033[0m {e}\n")
-        return 1
+        return fail(f"\033[1;31mFailed applying task {args.task_id}:\033[0m {e}")
 
 
 def run_rollback(args: argparse.Namespace) -> int:
@@ -250,8 +275,7 @@ def run_rollback(args: argparse.Namespace) -> int:
         print()
         return 0
     except Exception as e:
-        print(f"\n\033[1;31mRollback failed for {args.task_id}:\033[0m {e}\n")
-        return 1
+        return fail(f"\033[1;31mRollback failed for {args.task_id}:\033[0m {e}")
 
 
 def run_fix(args) -> int:

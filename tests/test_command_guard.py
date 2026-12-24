@@ -28,9 +28,10 @@ RISKY = {
     "fork-bomb": [":(){ :|:& };:"],
     "power": ["shutdown -h now", "reboot"],
     "publish": ["npm publish", "twine upload dist/*"],
+    "git-push": ["git push origin feature"],   # DevSquad only pushes through Ship, after you confirm
 }
 SAFE = ["pytest -v", "python3 -m unittest discover", "git status", "rm notes.txt", "npm test", "go test ./...", "mvn -q test",
-        "git push origin feature", "git checkout main", "echo rm -rf is dangerous"]
+        "git fetch origin", "git checkout main", "echo rm -rf is dangerous"]
 
 
 class GuardTests(unittest.TestCase):

@@ -49,6 +49,9 @@ MODELS_DIR = pathlib.Path(__file__).resolve().parent.parent / "web" / "models" /
 # The office's furniture, floors and city, built in Blender (tools/blender/build_office_city.py)
 LOOK_DIRS = {name: MODELS_DIR.parent / name for name in ("office", "city")}
 LOOK_TYPES = {".glb": "model/gltf-binary", ".webp": "image/webp"}
+# Fields read as text, checked before anything runs
+TEXT_FIELDS = {"/api/spawn": ("task",), "/api/pipeline": ("feature",), "/api/dispatch": ("goal", "target_file", "test_file"),
+               "/api/bug-swarm": ("title", "trace"), "/api/apply": ("task_id",), "/api/rollback": ("task_id",)}
 MAX_JSON_BYTES = 2 * 1024 * 1024
 
 # The studio page uses inline scripts, xterm/three.js from jsDelivr and Google Fonts, and talks to local servers.
@@ -308,9 +311,18 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             return
         body = self.rfile.read(content_length).decode("utf-8", errors="replace") if content_length > 0 else "{}"
         try:
-            payload = json.loads(body)
-        except Exception:
-            payload = {}
+            payload = json.loads(body) if body.strip() else {}
+        except ValueError:
+            self._serve_json({"success": False, "error": "The request body isn't valid JSON."}, status=400)
+            return
+        if not isinstance(payload, dict):
+            self._serve_json({"success": False, "error": "The request body must be a JSON object."}, status=400)
+            return
+        payload = {k: v for k, v in payload.items() if v is not None}   # null is the same as leaving a field out
+        wrong = [f for f in TEXT_FIELDS.get(path, ()) if not isinstance(payload.get(f, ""), str)]
+        if wrong:
+            self._serve_json({"success": False, "error": f"\"{wrong[0]}\" must be text."}, status=400)
+            return
 
         if path.startswith(V5_PREFIX):
             self._v5("POST", path, payload)
@@ -416,6 +428,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             try:
                 results = self.staging.apply_task(tid, force=bool(payload.get("force")))
                 self._serve_json({"success": True, "results": results})
+            except ValueError as e:   # refused, with the reason: nothing was written
+                self._serve_json({"success": False, "error": str(e)}, status=409)
             except Exception as e:
                 self._serve_json({"success": False, "error": str(e)}, status=500)
 
@@ -427,6 +441,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             try:
                 results = self.staging.rollback_task(tid)
                 self._serve_json({"success": True, "results": results})
+            except ValueError as e:
+                self._serve_json({"success": False, "error": str(e)}, status=409)
             except Exception as e:
                 self._serve_json({"success": False, "error": str(e)}, status=500)
 

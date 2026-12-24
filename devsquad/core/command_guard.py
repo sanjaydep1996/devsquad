@@ -4,8 +4,8 @@
 """Command guard: stops risky shell commands before DevSquad runs them.
 
 Every project command DevSquad runs (test commands, the flaky test chamber, git bisect) is checked
-first. Commands that can destroy work or the machine (rm -rf, git reset --hard, force pushes,
-curl | sh, sudo, ...) are refused and logged in .devsquad/guard/blocked.jsonl. You can allow an
+first. Commands that can destroy work or the machine, or send code out of it (rm -rf, git reset --hard,
+git push, publishing, deploying, curl | sh, sudo, ...) are refused and logged in .devsquad/guard/blocked.jsonl. You can allow an
 exact command once you've looked at it; allowed commands are kept in .devsquad/guard/allowed.json.
 
 Commands are read the way a shell reads them: split on ; && || | and checked one by one, and
@@ -22,9 +22,22 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Union
 
+from .safe_io import write_text
+
 Command = Union[str, Sequence[str]]
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 WRAPPERS = {"env", "command", "nohup", "time", "nice", "exec"}
+INTERPRETERS = ("python", "node", "ruby", "perl", "php")
+# Tools that run another command: the word that starts it, and their options that take a value
+RUNNERS = {"uv": "run", "poetry": "run", "pipenv": "run", "conda": "run", "npx": "", "xargs": ""}
+RUNNER_VALUES = {"--with", "-p", "--python", "--group", "--extra", "-n", "--name", "--directory", "--project", "--package",
+                 "-I", "-L", "-P", "-d", "-s", "-E"}
+PUBLISHERS = {"npm", "yarn", "pnpm", "bun", "cargo", "poetry", "uv", "flit", "hatch", "pdm"}
+DEPLOYS = {"kubectl": {"apply", "create", "delete", "replace", "patch", "scale", "drain", "rollout"},
+           "helm": {"install", "upgrade", "uninstall", "delete", "rollback"},
+           "terraform": {"apply", "destroy"}, "tofu": {"apply", "destroy"}, "pulumi": {"up", "destroy"},
+           "serverless": {"deploy", "remove"}, "sls": {"deploy", "remove"}}
+GH_WRITES = {("release", "create"), ("release", "upload"), ("release", "delete"), ("pr", "merge"), ("repo", "delete")}
 REASONS = {
     "rm-rf": "Deletes files recursively without asking.",
     "git-reset-hard": "Throws away uncommitted work.",
@@ -39,7 +52,11 @@ REASONS = {
     "find-delete": "Deletes every file a search matches.",
     "fork-bomb": "Starts processes until the machine stops responding.",
     "power": "Shuts down or restarts the computer.",
-    "publish": "Publishes a package to a public registry.",
+    "publish": "Publishes a package, image or release for others to use.",
+    "git-push": "Sends commits or branches to a remote, or deletes them there.",
+    "git-remote": "Changes where this repository sends its code.",
+    "deploy": "Changes a live server, cluster or cloud account.",
+    "xargs-rm": "Deletes every file listed by another command.",
     "unreadable": "The command can't be read safely.",
 }
 
@@ -91,7 +108,7 @@ class CommandGuard:
 
     def _save_allowed(self, commands: List[str]) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
-        (self.folder / "allowed.json").write_text(json.dumps(sorted(set(commands)), indent=2), encoding="utf-8")
+        write_text(self.folder / "allowed.json", json.dumps(sorted(set(commands)), indent=2))
 
     def allow(self, command: Command) -> str:
         text = normalize(command)
@@ -165,6 +182,9 @@ class CommandGuard:
         from_web = bool(piped_from) and os.path.basename(piped_from[0]) in ("curl", "wget")
         if from_web and (prog in SHELLS or (prog in ("sudo", "doas") and args and os.path.basename(args[0]) in SHELLS)):
             return "pipe-to-shell", REASONS["pipe-to-shell"]
+        # `curl ... | python3` runs the page as code; `| python3 -m json.tool` or `| python3 parse.py` only reads it
+        if from_web and prog.startswith(INTERPRETERS) and (not args or args[0] == "-"):
+            return "pipe-to-shell", REASONS["pipe-to-shell"]
         if prog in ("sudo", "doas", "su"):
             return "sudo", REASONS["sudo"]
         if prog in SHELLS:
@@ -172,6 +192,13 @@ class CommandGuard:
                 return self._check_text(args[args.index("-c") + 1], depth + 1)
             return None
         flags = _short_flags(args)
+        if prog in RUNNERS and depth < 3 and (not RUNNERS[prog] or args[:1] == [RUNNERS[prog]]):
+            inner = args[1:] if RUNNERS[prog] else args
+            while inner and inner[0].startswith("-"):
+                inner = inner[2:] if inner[0] in RUNNER_VALUES else inner[1:]
+            if prog == "xargs" and inner and os.path.basename(inner[0]) == "rm":
+                return "xargs-rm", REASONS["xargs-rm"]
+            return self._check_argv(inner, piped_from=None, depth=depth + 1)
         if prog == "rm":
             recursive = "r" in flags.lower() or "--recursive" in args
             force = "f" in flags or "--force" in args
@@ -189,11 +216,29 @@ class CommandGuard:
             return "find-delete", REASONS["find-delete"]
         if prog in ("shutdown", "reboot", "halt", "poweroff"):
             return "power", REASONS["power"]
-        if (prog in ("npm", "yarn", "pnpm") and args[:1] == ["publish"]) or (prog == "twine" and args[:1] == ["upload"]):
+        words = [a for a in args if not a.startswith("-")]
+        if self._publishes(prog, args, words):
             return "publish", REASONS["publish"]
+        if any(w in DEPLOYS.get(prog, ()) for w in words[:3]):
+            return "deploy", REASONS["deploy"]
         if prog in ("npm", "yarn", "pnpm") and args and (args[0] in ("test", "t") or args[:2] == ["run", "test"]) and depth < 3:
             return self._check_scripts(depth)
         return None
+
+    @staticmethod
+    def _publishes(prog: str, args: List[str], words: List[str]) -> bool:
+        if prog in PUBLISHERS and words[:1] == ["publish"]:
+            return True
+        if (prog, *words[:1]) in (("twine", "upload"), ("gem", "push")) or (prog == "gh" and tuple(words[:2]) in GH_WRITES):
+            return True
+        if prog in ("docker", "podman"):
+            return "push" in words[:2] or "--push" in args
+        if prog in ("mvn", "mvnw"):
+            return any(w == "deploy" or w.startswith(("deploy:", "release:")) for w in words)
+        if prog in ("gradle", "gradlew"):
+            tasks = [w.rsplit(":", 1)[-1] for w in words]
+            return any(t.startswith("publish") and t != "publishToMavenLocal" for t in tasks)
+        return False
 
     def _check_git(self, args: List[str]):
         i = 0
@@ -209,6 +254,10 @@ class CommandGuard:
             return "git-clean", REASONS["git-clean"]
         if sub == "push" and ("f" in flags or any(a.startswith("--force") for a in rest) or any(a.startswith("+") for a in rest)):
             return "git-force-push", REASONS["git-force-push"]
+        if sub == "push":
+            return "git-push", REASONS["git-push"]
+        if sub == "remote" and rest[:1] and rest[0] in ("add", "set-url"):
+            return "git-remote", REASONS["git-remote"]
         if sub == "checkout" and ("f" in flags or "--force" in rest or ("--" in rest and "." in rest[rest.index("--"):])):
             return "git-discard", REASONS["git-discard"]
         if sub == "restore" and "." in rest:

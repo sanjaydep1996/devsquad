@@ -21,17 +21,17 @@
 
 Current AI coding tools fall into two frustrating extremes:
 
-1. **The "Toy Project" Trap (ChatDev, MetaGPT)**: Multi-agent frameworks that simulate an entire software company, but only build trivial 200-line Python games in empty folders. They cannot read your existing 50,000-line repo, understand your database schema, or run your existing test suite.
+1. **The "Toy Project" Trap (ChatDev, MetaGPT)**: Multi-agent frameworks that simulate an entire software company, but only build trivial 200-line Python games in empty folders. They aren't built to work in the repo you already have or to run its test suite.
 2. **The "Destructive Overwriter" (Early Devin, OpenHands)**: Monolithic black boxes running in heavy Docker containers that directly modify your working tree without isolation, frequently introducing subtle bugs, breaking builds, and clobbering uncommitted work.
 
 ### 🌟 The DevSquad Difference
-- **Operates on Your Real Repo**: DevSquad reads your existing project files, respects `.gitignore`, `CLAUDE.md`, `.cursorrules`, and detects your local test runners (`pytest`, `npm test`, `cargo test`, `go test`).
+- **Operates on Your Real Repo**: DevSquad reads your existing project files, follows `CLAUDE.md`, `AGENTS.md` and `.cursorrules`, skips the usual dependency and build folders (it doesn't read `.gitignore` yet), and detects your local test runners (`pytest`, `npm test`, `cargo test`, `go test`).
 - **Zero Runtime Dependencies**: Written entirely using Python's standard library. Zero heavy Docker daemons, zero npm build steps. Boots in 1 second.
-- **The "Review Desk" (Human-in-the-Loop)**: Agents **never** directly overwrite your files. All work is quarantined in a Staging Deck as clean unified diffs. You inspect the visual diff, verify real test results, and apply or rollback with a single click.
-- **Interactive Whiteboard & Blast-Radius AST Analyzer**: Maps file modifications to callers, consumers, and test coverage before anything touches your branch.
+- **The "Review Desk" (Human-in-the-Loop)**: Agents **never** directly overwrite your files. All work is quarantined in a Staging Deck as clean unified diffs. You inspect the diff and the test results, then apply or roll back. Both refuse to touch a file you've edited since, so your own work is never overwritten.
+- **Interactive Whiteboard & Blast Radius**: Shows which Python files import the ones a change touches. Other languages aren't analyzed yet.
 - **Closed-Loop Auto-Healing**: When Gamma QA detects a failing test, it passes the failure stack trace back to Alpha to auto-heal the code before presenting the solution to you.
-- **Isolated runs**: Every run's tests happen in a throwaway copy of your project, keeping your working tree and branch untouched.
-- **100% Local & Private**: Runs on local Ollama models (`qwen2.5-coder`, `deepseek-coder`) with zero data leaving your machine.
+- **Runs in a copy**: Every run's tests happen in a throwaway copy of your project, so your working tree and branch stay untouched. The copy is not a security sandbox: tests written by the model run as you, with your network access. Variables that look like credentials, SSH agents and cloud logins are hidden from them.
+- **Local models only**: Runs on local Ollama models (`qwen2.5-coder`, `deepseek-coder`). Your code is never sent to a cloud AI, and there's no telemetry. The Studio page itself still loads its 3D, terminal and font files from jsDelivr and Google Fonts, so it needs internet; the command line doesn't.
 
 ---
 
@@ -135,7 +135,7 @@ Click **Quality → Visual QA** in the topbar:
 ### 15. 📋 The Review Desk
 - Quarantined staging deck managing all proposed changes.
 - See whether each change is **PROVEN** (its test failed before and the suite passes after), **FAILING**, **UNPROVEN** or **NOT TESTED**, with the test output and syntax-colored unified diffs.
-- 1-click **Apply to Workspace** (with `.devsquad.bak` backups) and **Rollback**. Unproven or still-failing changes ask you to confirm first.
+- 1-click **Apply to Workspace** and **Rollback**. Rollback puts changed files back and deletes the ones the change created. Both refuse if you've edited one of those files since. Unproven or still-failing changes ask you to confirm first.
 
 ---
 
@@ -160,7 +160,7 @@ DevSquad breaks engineering work across four specialized personas:
 1. **Apex (Lead Architect)**: Reads the repository structure, conventions, and rules. Decomposes your goal into a clean specification (`spec.md`) and contract definition.
 2. **Alpha (Senior Engineer)**: Implements modular, production-ready code fulfilling Apex's spec while adhering to your codebase style.
 3. **Gamma (QA Specialist)**: Writes comprehensive test suites and **executes your local test runner in a background subprocess**. If tests fail, Gamma guides Alpha through an iterative auto-healing loop.
-4. **Delta (DevOps Engineer)**: Generates a dedicated git branch name (e.g. `feat/jwt-refresh-rotation`) and formats conventional commit messages.
+4. **Delta (DevOps Engineer)**: Suggests a git branch name and a conventional commit message for the change.
 
 ---
 
@@ -177,7 +177,9 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
 
-This puts a `devsquad` command in that virtual environment. In a new terminal, run `source ~/devsquad/.venv/bin/activate` again (use your clone's path), or call `~/devsquad/.venv/bin/devsquad` directly.
+**Install it from this repository, not with `pip install devsquad`.** The `devsquad` package on PyPI is a different project by someone else.
+
+This puts a `devsquad` command in that virtual environment (`python -m devsquad` works too). In a new terminal, run `source ~/devsquad/.venv/bin/activate` again (use your clone's path), or call `~/devsquad/.venv/bin/devsquad` directly.
 
 **2. Run it in your own project**
 
@@ -187,7 +189,7 @@ devsquad init        # what DevSquad sees: languages, test runner, files
 devsquad up          # the Studio at http://localhost:8080
 ```
 
-DevSquad works on the folder you start it in. Its runs, plans and settings go in `.devsquad/` in that folder, so add `.devsquad/` to your `.gitignore`. Nothing else in your project changes until you click **Apply** on the Review Desk (or run `devsquad apply`), and `devsquad rollback` undoes it.
+DevSquad works on the folder you start it in. Its runs, plans and settings go in `.devsquad/` in that folder, so add `.devsquad/` to your `.gitignore`. Nothing else in your project changes until you click **Apply** on the Review Desk (or run `devsquad apply`), and `devsquad rollback` undoes it (unless you've edited those files since, which it tells you).
 
 **3. Add a free local model (optional)**
 
@@ -195,7 +197,7 @@ DevSquad works on the folder you start it in. Its runs, plans and settings go in
 ollama pull qwen2.5-coder:7b     # https://ollama.com
 ```
 
-DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates.
+DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates. On a slow computer, `DEVSQUAD_MODEL_TIMEOUT` sets how many seconds to wait for one answer (default 300).
 
 | Works without a model | Needs a model to be useful |
 | --- | --- |
@@ -230,7 +232,7 @@ devsquad review
 # 4. Apply the verified staged diffs to your live workspace
 devsquad apply <task_id>
 
-# 5. Rollback anytime if needed
+# 5. Undo it if needed (deletes files the change created; refuses if you've edited the files since)
 devsquad rollback <task_id>
 
 # v0.7: licences, UAE data, standups and test data (deps and uae-scan exit 1 on a finding, for CI)
@@ -371,7 +373,7 @@ A check that ran nothing never reports a pass, and a failure never rolls up into
 
 - **The terminal runs real commands**: `test`, `git status`, `blast` and `audit` on your project, with their real output. Anything else is refused.
 - **The Bug Swarm proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
-- **No made-up scores**: the security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
+- **No made-up scores**: the Studio shows cost and token numbers only from your own `data/usage.json`, and "No usage data" without one. The security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
 - **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green.
 - **What works today, what's partial and what's a simulation**: [docs/STATUS.md](docs/STATUS.md).
 
@@ -399,7 +401,7 @@ The Studio is published as a free demo website on Cloudflare at **https://devsqu
 
 - **Free:** it serves static files only, with no Worker script, and Cloudflare serves static files free and without limit on every plan. The site is a few dozen files against the Free plan's 20,000, and the largest 3D model is well under the 25 MiB limit. `tests/test_cloudflare_site.py` checks both.
 - **The full 3D office:** unlike the GitHub Pages demo, it includes the rigged people and the Blender office and city.
-- **Honest data:** the repository's mock `data/usage.json` is left out, so the page shows its built-in example, labelled "Sample data".
+- **Honest data:** the repository's mock `data/usage.json` is left out, so the page shows no cost or token numbers ("No usage data") instead of made-up ones.
 - **What needs your computer:** agents, relays, tests and the terminal run with `devsquad up`; on the website those panels say they're not connected.
 
 To publish it (once, by the repository owner):
@@ -412,7 +414,7 @@ To try the same build locally: `npx wrangler dev` (serves http://localhost:8787)
 
 ## 🧪 Testing & Verification
 
-Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the bug swarm, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.12: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
+Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the bug swarm, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.13: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
 
 ```bash
 python3 -m unittest discover tests -v

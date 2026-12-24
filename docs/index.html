@@ -391,9 +391,6 @@
     <div class="nav-item" role="button" tabindex="0" onclick="triggerMeeting()" onkeydown="if(event.key==='Enter'||event.key===' ')triggerMeeting()">
       <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-mega"/></svg></span> <span class="nav-text">All-Hands</span>
     </div>
-    <div class="nav-item" id="nav-safety" role="button" tabindex="0" onclick="toggleSafetyMode()" onkeydown="if(event.key==='Enter'||event.key===' ')toggleSafetyMode()">
-      <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span> <span class="nav-text">Safety Fence</span>
-    </div>
     <div class="nav-item" role="button" tabindex="0" onclick="openBlastRadiusModal()" onkeydown="if(event.key==='Enter'||event.key===' ')openBlastRadiusModal()">
       <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg></span> <span class="nav-text">Whiteboard (Blast)</span>
     </div>
@@ -421,8 +418,8 @@
         <button class="mobile-menu-btn" onclick="toggleMobileSidebar()" aria-label="Toggle navigation menu"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
         <div class="company-title">
           DevSquad Studio <span style="font-size:11px;font-weight:500;color:var(--dim);margin-left:3px;margin-right:8px;letter-spacing:normal;">by Sanjaydeep G</span>
-          <span class="token-badge" id="topTokenBadge">$0.00 · 0 tokens</span>
-          <span class="data-mode-badge" id="dataModeBadge">Your data</span>
+          <span class="token-badge" id="topTokenBadge" hidden></span>
+          <span class="data-mode-badge" id="dataModeBadge">No usage data</span>
         </div>
       </div>
       <div class="tb-group">
@@ -513,11 +510,11 @@
 
     <div class="viewport-bottombar">
       <div class="energy-bar-wrap">
-        <span class="energy-label">AI health</span>
+        <span class="energy-label" title="Share of prompt tokens served from cache, from data/usage.json">Cache hits</span>
         <div class="energy-track">
-          <div class="energy-fill" id="energyFill" style="width:90%;"></div>
+          <div class="energy-fill" id="energyFill" style="width:0;"></div>
         </div>
-        <span class="energy-text pixel-font" id="energyText">90 / 100</span>
+        <span class="energy-text pixel-font" id="energyText">No data</span>
       </div>
       <div style="display:flex;gap:12px;align-items:center;">
         <button class="term-toggle-btn" onclick="toggleTerminal()"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg>Terminal</button>
@@ -565,35 +562,7 @@
     </div>
   </aside>
 
-  <!-- Safety Permission Modal -->
-  <div class="modal-overlay" id="safetyModal">
-    <div class="retro-modal-box" style="border-color:var(--warn);">
-      <div class="modal-head">
-        <h3><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>An agent needs your approval</h3>
-        <button class="term-toggle-btn" onclick="closeSafetyModal()" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
-      </div>
-      <div style="font-size:12px;line-height:1.6;color:var(--ink);">
-        An autonomous agent is requesting permission to execute a sensitive operation:
-        <div style="margin:10px 0;padding:10px;background:var(--lot2);border:1px solid var(--line);border-radius:6px;font-family:var(--f-mono);" id="safetyCommand">
-          DROP TABLE legacy_users;
-        </div>
-        <div style="color:var(--warn);font-size:11px;" id="safetyReason">
-          Reason: Destructive DROP TABLE DDL requires human sign-off.
-        </div>
-      </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
-        <label style="font-size:11px;color:var(--dim);cursor:pointer;">
-          <input type="checkbox" id="autoApproveCheck"> Remember: auto-approve for session
-        </label>
-        <div style="display:flex;gap:8px;">
-          <button style="background:var(--bad);color:#fff;border:none;padding:8px 14px;border-radius:6px;font-weight:700;cursor:pointer;" onclick="resolveSafety(false)">Block Action</button>
-          <button style="background:var(--ok);color:#06140E;border:none;padding:8px 14px;border-radius:6px;font-weight:700;cursor:pointer;" onclick="resolveSafety(true)">Approve Action</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 6-Stage Feature Relay Modal -->
+  <!-- Feature Relay Modal -->
   <div class="modal-overlay" id="relayModal">
     <div class="retro-modal-box">
       <div class="modal-head">
@@ -601,26 +570,19 @@
         <button class="term-toggle-btn" onclick="closeRelayModal()" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <div style="font-size:12px;color:var(--ink);">
-        Sends one feature through all six agents, one after another.
+        One run, four agents in turn. The change waits on the Review Desk: nothing in your project changes until you apply it.
       </div>
-      <div class="relay-stages-grid" id="relayStagesGrid">
-        <div class="relay-node" id="node-apex"><div class="node-icon"></div><div class="node-name">1. Apex</div><div class="node-role">Spec & Architecture</div></div>
-        <div class="relay-node" id="node-alpha_be"><div class="node-icon"></div><div class="node-name">2. Alpha BE</div><div class="node-role">DB Schema & API</div></div>
-        <div class="relay-node" id="node-beta_fe"><div class="node-icon"></div><div class="node-name">3. Beta FE</div><div class="node-role">React UI & Hooks</div></div>
-        <div class="relay-node" id="node-gamma_qa"><div class="node-icon"></div><div class="node-name">4. Gamma QA</div><div class="node-role">QA & Test Suite</div></div>
-        <div class="relay-node" id="node-delta_devops"><div class="node-icon"></div><div class="node-name">5. Delta DevOps</div><div class="node-role">Docker & CI/CD</div></div>
-        <div class="relay-node" id="node-zeta_docs"><div class="node-icon"></div><div class="node-name">6. Zeta Docs</div><div class="node-role">API Guides & Notes</div></div>
+      <div class="relay-stages-grid" id="relayStagesGrid" style="grid-template-columns:repeat(4,1fr);">
+        <div class="relay-node" id="node-apex"><div class="node-icon"></div><div class="node-name">1. Apex</div><div class="node-role">Plans the change</div></div>
+        <div class="relay-node" id="node-gamma_qa"><div class="node-icon"></div><div class="node-name">2. Gamma</div><div class="node-role">Writes a failing test</div></div>
+        <div class="relay-node" id="node-alpha_be"><div class="node-icon"></div><div class="node-name">3. Alpha</div><div class="node-role">Codes until it passes</div></div>
+        <div class="relay-node" id="node-delta_devops"><div class="node-icon"></div><div class="node-name">4. Delta</div><div class="node-role">Branch and commit text</div></div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <input type="text" id="relayFeatureInput" class="chat-input" placeholder="Feature Name" value="Stripe Billing & Webhooks">
-        <select id="relayPlaybookSelect" style="background:var(--lot);border:1px solid var(--line);color:var(--ink);padding:8px;border-radius:6px;font-size:11px;">
-          <option value="react-springboot-postgres">React 19 + Spring Boot 3</option>
-          <option value="python-fastapi">Python 3.12 FastAPI</option>
-          <option value="nextjs-fullstack">Next.js 15 Fullstack</option>
-        </select>
+        <input type="text" id="relayFeatureInput" class="chat-input" aria-label="What to build" placeholder="What should they build? For example: add a discount code to the cart" onkeydown="if(event.key==='Enter')startFeatureRelay()">
         <button class="action-pill-btn" onclick="startFeatureRelay()" id="btnStartRelay" style="font-size:11px;padding:8px 14px;">Launch</button>
       </div>
-      <div id="relayStatusText" style="font-size:11px;color:var(--accent);font-family:var(--f-mono);"></div>
+      <div id="relayStatusText" role="status" style="font-size:11px;color:var(--accent);font-family:var(--f-mono);"></div>
     </div>
   </div>
 
@@ -1307,11 +1269,11 @@ def fetch_user_profile(user_id: str, db_pool=None):
         <label style="display:flex;justify-content:space-between;align-items:center;background:var(--lot);padding:10px 12px;border-radius:8px;">
           <div>
             <b>Data Source Mode</b>
-            <div style="font-size:11px;color:var(--dim);">Load real local usage data vs mock sample</div>
+            <div style="font-size:11px;color:var(--dim);">Your own data/usage.json, or labelled example numbers</div>
           </div>
           <select id="settingDataMode" style="background:var(--lot2);border:1px solid var(--line);color:var(--accent);padding:6px 10px;border-radius:6px;font-size:11px;" onchange="saveSettings()">
-            <option value="real">Real Local Data</option>
-            <option value="sample">Sample Demo Data</option>
+            <option value="real">My data only</option>
+            <option value="sample">Allow sample data</option>
           </select>
         </label>
         <label style="display:flex;justify-content:space-between;align-items:center;background:var(--lot);padding:10px 12px;border-radius:8px;cursor:pointer;">
@@ -1320,13 +1282,6 @@ def fetch_user_profile(user_id: str, db_pool=None):
             <div style="font-size:11px;color:var(--dim);">Mask repo names to Project A, B for screenshots</div>
           </div>
           <input type="checkbox" id="settingAnonymize" onchange="saveSettings()">
-        </label>
-        <label style="display:flex;justify-content:space-between;align-items:center;background:var(--lot);padding:10px 12px;border-radius:8px;cursor:pointer;">
-          <div>
-            <b>Safety Fence Auto-Approve</b>
-            <div style="font-size:11px;color:var(--dim);">Skip manual approval on sensitive actions</div>
-          </div>
-          <input type="checkbox" id="settingAutoSafety" onchange="saveSettings()">
         </label>
         <label style="display:flex;justify-content:space-between;align-items:center;background:var(--lot);padding:10px 12px;border-radius:8px;cursor:pointer;">
           <div>
@@ -1454,7 +1409,6 @@ def fetch_user_profile(user_id: str, db_pool=None):
         if (typeof closeSettingsModal === "function") closeSettingsModal();
         if (typeof closeRelayModal === "function") closeRelayModal();
         if (typeof closeReplayModal === "function") closeReplayModal();
-        if (typeof closeSafetyModal === "function") closeSafetyModal();
         if (typeof closeMergeArenaModal === "function") closeMergeArenaModal();
         if (typeof closeChaosLabModal === "function") closeChaosLabModal();
         if (typeof closeSecurityVaultModal === "function") closeSecurityVaultModal();
@@ -1488,19 +1442,18 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     let selectedAgentId = "apex";
     let isMeetingMode = false;
-    let isAutoSafety = false;
     let tick = 0;
     let hasLiveDaemon = false;
 
     // Real Data Adapter & Office Metrics State
     let officeMetrics = {
-      isSampleData: true,
+      hasData: false,        // no usage file means no numbers, not zeros and not examples
+      isSampleData: false,
       totalCost: 0,
       totalTokens: 0,
       cacheSaved: 0,
-      cacheHitRate: 0.85,
+      cacheHitRate: null,    // null: not known
       activeHours: 0,
-      healthScore: 90,
       tools: [],
       projects: [],
       raw: null
@@ -1519,6 +1472,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       return "$" + Number(amount).toFixed(2);
     }
 
+    const cacheHitText = () => officeMetrics.cacheHitRate == null ? "Unknown" : `${Math.round(officeMetrics.cacheHitRate * 100)}%`;
+
     function getAnonymizedProjectName(name, index) {
       const isAnon = localStorage.getItem("devcity_anonymize") === "true";
       if (!isAnon) return name;
@@ -1533,91 +1488,56 @@ def fetch_user_profile(user_id: str, db_pool=None):
     async function loadOfficeUsageData() {
       const mode = localStorage.getItem("devcity_data_mode") || "real";
       let data = null;
-
-      // 1. Try real local usage first if requested
-      if (mode === "real") {
-        try {
-          const res = await fetch("data/usage.json");
-          if (res.ok) {
-            data = await res.json();
-            if (data.totals && data.projects && data.projects.length > 0) {
-              officeMetrics.isSampleData = isSampleUsage(data);
-            } else {
-              data = null; // empty local data, fallback
-            }
-          }
-        } catch (e) {
-          data = null;
-        }
-      }
-
-      // 2. Fall back to sample data if real data failed or sample mode requested
-      if (!data) {
-        try {
-          const res = await fetch("data/sample-usage.json");
-          if (res.ok) {
-            data = await res.json();
-            officeMetrics.isSampleData = true;
-          }
-        } catch (e) {
-          data = null;
-        }
-      }
-
-      // 3. Fallback defaults if static offline with no files
-      if (!data) {
-        data = {
-          mock: true,
-          totals: {
-            costUSD: 45.20,
-            tokens: { input: 1200000, output: 400000, cacheRead: 14000000, cacheWrite: 2000000 },
-            costSavedUSD: 38.50,
-            cacheHitRate: 0.88,
-            activeHours: 24.5,
-            toolCalls: 1850
-          },
-          tools: [["Bash", 650], ["Read", 420], ["Edit", 310], ["run_command", 280]],
-          projects: [{ id: "demo-app", name: "demo-app", costUSD: 45.20, tokens: { input: 1200000, output: 400000 } }]
-        };
-        officeMetrics.isSampleData = true;
-      }
+      try {
+        const res = await fetch("data/usage.json");
+        if (res.ok) data = await res.json();
+      } catch (e) {}
+      const usable = !!(data && data.totals && Array.isArray(data.projects) && data.projects.length);
+      const sample = usable && isSampleUsage(data);
+      // Example numbers show only when you pick them in Settings, and always with a "Sample data" label
+      if (!usable || (sample && mode !== "sample")) data = null;
+      officeMetrics.hasData = !!data;
+      officeMetrics.isSampleData = !!data && sample;
 
       officeMetrics.raw = data;
-      const t = data.totals || {};
+      const t = (data && data.totals) || {};
       const tk = t.tokens || {};
       const totalTokens = (tk.input || 0) + (tk.output || 0) + (tk.cacheRead || 0) + (tk.cacheWrite || 0);
       const totalCost = t.costUSD || 0;
       const cacheSaved = t.costSavedUSD || 0;
-      const cacheHit = t.cacheHitRate || (totalTokens ? (tk.cacheRead || 0) / ((tk.input || 0) + (tk.cacheRead || 0) + (tk.cacheWrite || 0)) : 0.85);
-      const leaks = (data.projects || []).filter(p => p.cacheLeak);
-      const healthScore = Math.round(Math.max(10, Math.min(100, (cacheHit * 100) - (leaks.length * 8))));
+      const promptTokens = (tk.input || 0) + (tk.cacheRead || 0) + (tk.cacheWrite || 0);
+      const cacheHit = t.cacheHitRate != null ? t.cacheHitRate : promptTokens ? (tk.cacheRead || 0) / promptTokens : null;
 
       officeMetrics.totalCost = totalCost;
       officeMetrics.totalTokens = totalTokens;
       officeMetrics.cacheSaved = cacheSaved;
       officeMetrics.cacheHitRate = cacheHit;
-      officeMetrics.healthScore = healthScore;
       officeMetrics.activeHours = t.activeHours || 0;
-      officeMetrics.tools = data.tools || [];
-      officeMetrics.projects = data.projects || [];
+      officeMetrics.tools = (data && data.tools) || [];
+      officeMetrics.projects = (data && data.projects) || [];
 
       // Update Topbar Token Badge
       const topBadge = document.getElementById("topTokenBadge");
       if (topBadge) {
+        topBadge.hidden = !data;
         topBadge.textContent = `${formatMoney(totalCost)} · ${formatNumber(totalTokens)} tokens`;
       }
 
       // Update Data Mode Badge
       const modeBadge = document.getElementById("dataModeBadge");
       if (modeBadge) {
-        if (officeMetrics.isSampleData) {
+        if (!data) {
+          modeBadge.className = "data-mode-badge";
+          modeBadge.textContent = "No usage data";
+          modeBadge.title = "There's no data/usage.json in this project, so no cost or token numbers are shown.";
+        } else if (officeMetrics.isSampleData) {
           modeBadge.className = "data-mode-badge sample";
           modeBadge.textContent = "Sample data";
-          modeBadge.title = "Viewing sample demonstration dataset. Switch to Real Local Data in Settings.";
+          modeBadge.title = "Example numbers, not yours. Switch to your own data in Settings.";
         } else {
           modeBadge.className = "data-mode-badge";
           modeBadge.textContent = "Your data";
-          modeBadge.title = "Grounded in active local AI developer usage metrics (data/usage.json)";
+          modeBadge.title = "From this project's data/usage.json";
         }
       }
 
@@ -1625,11 +1545,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const energyFill = document.getElementById("energyFill");
       const energyText = document.getElementById("energyText");
       if (energyFill && energyText) {
-        energyFill.style.width = `${healthScore}%`;
-        if (healthScore >= 80) energyFill.style.background = "var(--ok)";
-        else if (healthScore >= 60) energyFill.style.background = "var(--warn)";
-        else energyFill.style.background = "var(--bad)";
-        energyText.textContent = `${healthScore} / 100`;
+        const pct = cacheHit == null ? null : Math.round(cacheHit * 100);
+        energyFill.style.width = `${pct || 0}%`;
+        energyFill.style.background = "var(--ok)";
+        energyText.textContent = pct == null ? "No data" : `${pct}%`;
       }
 
       // What each agent is responsible for. Tokens and cost only come from real office runs.
@@ -2367,7 +2286,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
         ctx.fillStyle = "#8F99B0"; ctx.font = "500 7.5px 'JetBrains Mono', monospace"; ctx.fillText("EST. API COST", 708, 28);
         ctx.fillStyle = "#FFB44C"; ctx.font = "700 17px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.fillText("$" + Math.round(officeMetrics.totalCost).toLocaleString(), 708, 47);
-        ctx.fillStyle = "#8F99B0"; ctx.font = "500 7px 'JetBrains Mono', monospace"; ctx.fillText(`${Math.round(officeMetrics.cacheHitRate * 100)}% CACHE HIT`, 708, 60);
+        ctx.fillStyle = "#8F99B0"; ctx.font = "500 7px 'JetBrains Mono', monospace"; ctx.fillText(`${cacheHitText()} CACHE HIT`, 708, 60);
         const days = (raw.daily || []).slice(-12), mx = Math.max(...days.map(x => x.costUSD || 0), 1e-9);
         days.forEach((x, i) => { const bh = Math.max(1, (x.costUSD || 0) / mx * 36); ctx.fillStyle = x.costUSD ? "#FFB44C" : "#2A3350"; ctx.fillRect(782 + i * 2.8, 62 - bh, 2, bh); });
       }
@@ -2690,13 +2609,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         Object.values(AGENTS).forEach(a => { if (!a.isUser) a.speech = "Standup Review"; });
         const b = document.createElement("div");
         b.className = "msg-bubble msg-agent";
-        const totalCost = formatMoney(officeMetrics.totalCost);
-        const health = officeMetrics.healthScore;
-        b.innerHTML = `
-          <strong>Everyone's in the War Room.</strong><br>
-          • Estimated API cost: <strong>${totalCost}</strong><br>
-          • AI health: <strong>${health}/100</strong><br>
-        `;
+        b.innerHTML = `<strong>Everyone's in the War Room.</strong>${officeMetrics.hasData ? `<br>• Estimated API cost${officeMetrics.isSampleData ? " (sample)" : ""}: <strong>${formatMoney(officeMetrics.totalCost)}</strong>` : ""}`;
         thread.appendChild(b);
         thread.scrollTop = thread.scrollHeight;
       } else {
@@ -2716,18 +2629,6 @@ def fetch_user_profile(user_id: str, db_pool=None):
       `;
       thread.appendChild(b);
       thread.scrollTop = thread.scrollHeight;
-    }
-
-    function toggleSafetyMode() {
-      isAutoSafety = !isAutoSafety;
-      const nav = document.getElementById("nav-safety");
-      if (isAutoSafety) {
-        nav.innerHTML = '<span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span> <span class="nav-text">Auto-Approve</span>';
-        nav.style.color = 'var(--ok)';
-      } else {
-        nav.innerHTML = '<span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span> <span class="nav-text">Safety Fence</span>';
-        nav.style.color = 'var(--dim)';
-      }
     }
 
     function switchNav(el, mode) {
@@ -2810,7 +2711,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           </div>
           <div class="capabilities-card">
             <b>Cache Efficiency:</b><br>
-            • Cache Hit Rate: <span style="color:var(--ok);font-weight:700;">${Math.round(officeMetrics.cacheHitRate * 100)}%</span><br>
+            • Cache Hit Rate: <span style="color:var(--ok);font-weight:700;">${cacheHitText()}</span><br>
             • Real Money Saved: <span style="color:var(--accent);font-weight:700;">${formatMoney(officeMetrics.cacheSaved)}</span><br>
             • Cache Reads: ~${formatNumber(tk.cacheRead || 0)} tokens<br>
             • Cache Writes: ~${formatNumber(tk.cacheWrite || 0)} tokens<br>
@@ -2845,15 +2746,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
       try { const look = document.getElementById("youLookSelect"); if (look) look.value = localStorage.getItem("devsquad_you_look") === "b" ? "b" : "a"; } catch (e) {}
       const savedMode = localStorage.getItem("devcity_data_mode") || "real";
       const anonymize = localStorage.getItem("devcity_anonymize") === "true";
-      const autoSafety = localStorage.getItem("devcity_auto_safety") === "true";
       const animations = localStorage.getItem("devcity_animations") !== "false";
 
       const modeEl = document.getElementById("settingDataMode");
       if (modeEl) modeEl.value = savedMode;
       const anonEl = document.getElementById("settingAnonymize");
       if (anonEl) anonEl.checked = anonymize;
-      const safetyEl = document.getElementById("settingAutoSafety");
-      if (safetyEl) safetyEl.checked = autoSafety;
       const animEl = document.getElementById("settingAnimations");
       if (animEl) animEl.checked = animations;
     }
@@ -2866,16 +2764,13 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function saveSettings() {
       const mode = document.getElementById("settingDataMode").value;
       const anonymize = document.getElementById("settingAnonymize").checked;
-      const autoSafety = document.getElementById("settingAutoSafety").checked;
       const animations = document.getElementById("settingAnimations").checked;
 
       localStorage.setItem("devcity_data_mode", mode);
       localStorage.setItem("devcity_anonymize", anonymize);
-      localStorage.setItem("devcity_auto_safety", autoSafety);
       localStorage.setItem("devcity_animations", animations);
 
-      isAutoSafety = autoSafety;
-      appendTermLog(`Settings updated: [Source: ${mode}, Anonymize: ${anonymize}, AutoSafety: ${autoSafety}]`, "info");
+      appendTermLog(`Settings updated: [Source: ${mode}, Anonymize: ${anonymize}]`, "info");
       loadOfficeUsageData();
     }
 
@@ -2896,7 +2791,6 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     // Terminal Drawer Logic
     let isTermOpen = false;
-    let currentSafetyRequestId = null;
 
     function toggleTerminal() {
       isTermOpen = !isTermOpen;
@@ -2955,9 +2849,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
       } else if (lower === "help") {
         appendTermLog("Available commands: status, spend, tools, top-projects, agents, meeting, pipeline <name>, clear, whoami", "info");
       } else if (lower === "status") {
-        appendTermLog(`Office HQ: 7 characters active · ${document.getElementById("workingCount").textContent} · Total Spend: ${formatMoney(officeMetrics.totalCost)} · Health: ${officeMetrics.healthScore}/100 · Mode: ${officeMetrics.isSampleData ? 'SAMPLE' : 'LIVE'} · Bridge: ${hasLiveDaemon ? 'LIVE' : 'STANDALONE'}`, "success");
+        appendTermLog(`Office HQ: 7 characters active · ${document.getElementById("workingCount").textContent} · Total Spend: ${officeMetrics.hasData ? formatMoney(officeMetrics.totalCost) + (officeMetrics.isSampleData ? ' (sample)' : '') : 'no usage data'} · Bridge: ${hasLiveDaemon ? 'LIVE' : 'STANDALONE'}`, "success");
       } else if (lower === "spend") {
-        appendTermLog(`Total Spend: ${formatMoney(officeMetrics.totalCost)} | Processed: ${formatNumber(officeMetrics.totalTokens)} tokens | Cache Savings: ${formatMoney(officeMetrics.cacheSaved)} (${Math.round(officeMetrics.cacheHitRate * 100)}% hit rate)`, "success");
+        if (!officeMetrics.hasData) appendTermLog("No usage data: there's no data/usage.json in this project.", "info");
+        else appendTermLog(`${officeMetrics.isSampleData ? "Sample data. " : ""}Total Spend: ${formatMoney(officeMetrics.totalCost)} | Processed: ${formatNumber(officeMetrics.totalTokens)} tokens | Cache Savings: ${formatMoney(officeMetrics.cacheSaved)} (${cacheHitText()} hit rate)`, "success");
       } else if (lower === "tools") {
         const topTools = (officeMetrics.tools || []).map(t => `${t[0]} (${t[1]} calls)`).join(" · ");
         appendTermLog(`Connected Developer Tools: ${topTools || 'None recorded yet'}`, "info");
@@ -2984,46 +2879,26 @@ def fetch_user_profile(user_id: str, db_pool=None):
       }
     }
 
-    // Safety Modal Logic
-    function showSafetyModal(req) {
-      if (isAutoSafety) {
-        currentSafetyRequestId = req.id || "perm-0001";
-        appendTermLog(`[Strict Fence] Auto-approving sensitive action (${req.command || 'DROP TABLE'}) under Auto-Approve rule.`, "warn");
-        resolveSafety(true);
-        return;
-      }
-      currentSafetyRequestId = req.id || "perm-0001";
-      document.getElementById("safetyCommand").textContent = req.command || "DROP TABLE legacy_users;";
-      document.getElementById("safetyReason").textContent = req.reason || "Action requires human approval.";
-      document.getElementById("safetyModal").style.display = "flex";
+    // Feature relay
+    const RELAY_STAGES = ["apex", "gamma_qa", "alpha_be", "delta_devops"];
+    const RELAY_AGENTS = { Apex: "apex", Gamma: "gamma_qa", Alpha: "alpha_be", Delta: "delta_devops" };
+    let relayStage = null;   // the agent at work in the run this dialog started; null when there isn't one
+
+    // The server sends every step of a run as it happens
+    function relayProgress({ agent, event, data }) {
+      if (relayStage === null) return;
+      const id = RELAY_AGENTS[agent];
+      document.getElementById("relayStatusText").textContent = `${agent}: ${(data && data.message) || event}`;
+      if (!id || id === relayStage) return;
+      setRelayAgent(relayStage, "done");
+      relayStage = id;
+      setRelayAgent(id, "active");
     }
-
-    function closeSafetyModal() {
-      document.getElementById("safetyModal").style.display = "none";
+    function setRelayAgent(id, state) {
+      const node = document.getElementById(`node-${id}`), ag = AGENTS[id];
+      if (node) node.className = `relay-node ${state}`;
+      if (ag) { ag.state = state === "active" ? "writing" : "idle"; ag.speech = state === "active" ? "Working on it" : null; updateWorkingCount(); }
     }
-
-    async function resolveSafety(approved) {
-      closeSafetyModal();
-      const autoApprove = document.getElementById("autoApproveCheck").checked;
-      appendTermLog(`Safety verdict for ${currentSafetyRequestId}: ${approved ? "APPROVED" : "BLOCKED"}`, approved ? "warn" : "error");
-
-      if (hasLiveDaemon) {
-        try {
-          await fetch("/api/permission-verdict", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              id: currentSafetyRequestId,
-              approved: approved,
-              auto_mode: autoApprove ? true : undefined
-            })
-          });
-        } catch (err) {}
-      }
-    }
-
-    // 6-Stage Feature Relay Logic
-    const RELAY_STAGES = ["apex", "alpha_be", "beta_fe", "gamma_qa", "delta_devops", "zeta_docs"];
 
     function openRelayModal() {
       document.getElementById("relayModal").style.display = "flex";
@@ -3039,72 +2914,35 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     async function startFeatureRelay() {
-      const featInput = document.getElementById("relayFeatureInput");
-      const featName = featInput.value.trim() || "Full-Stack Service";
-      const playbook = document.getElementById("relayPlaybookSelect").value;
-      const statusText = document.getElementById("relayStatusText");
-      const btn = document.getElementById("btnStartRelay");
-      const live = hasLiveDaemon, prefix = live ? "" : "Preview: ";
-      const results = [];
-      let failure = null;
+      const input = document.getElementById("relayFeatureInput"), statusText = document.getElementById("relayStatusText"), btn = document.getElementById("btnStartRelay");
+      const goal = input.value.trim();
+      if (!goal) { statusText.textContent = "Say what they should build first."; input.focus(); return; }
+      if (!hasLiveDaemon) { statusText.textContent = "Not connected, so nothing can be built here. Start DevSquad in your project with: devsquad up"; return; }
+      if (relayStage !== null) return;
       btn.disabled = true;
-
-      appendTermLog(live ? `Started relay: "${featName}" [${playbook}]` : `Previewing a relay for "${featName}". Nothing will be built.`, "info");
-
-      for (let i = 0; i < RELAY_STAGES.length; i++) {
-        const agentId = RELAY_STAGES[i];
-        const ag = AGENTS[agentId];
-        const node = document.getElementById(`node-${agentId}`);
-
-        if (node) node.className = "relay-node active";
-        if (ag) {
-          ag.state = "writing";
-          ag.speech = `${prefix}working on ${featName.substring(0, 22)}`;
-          updateWorkingCount();
-        }
-        statusText.textContent = `${prefix}stage ${i + 1} of 6, ${ag ? ag.name : agentId} is working…`;
-
-        if (live) {
-          try {
-            const res = await fetch("/api/spawn", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ agent: agentId, task: featName, playbook: playbook })
-            });
-            const data = await res.json();
-            if (!res.ok || data.success === false) throw new Error(data.error || `Request failed (${res.status})`);
-            results.push(data);
-          } catch (e) {
-            failure = { agent: ag ? ag.name : agentId, message: e.message };
-          }
-        } else {
-          await new Promise(r => setTimeout(r, 650));
-        }
-
-        if (node) node.className = failure ? "relay-node failed" : "relay-node done";
-        if (ag) {
-          ag.state = "idle";
-          ag.speech = failure ? "That stage failed." : (live ? "Handed off to the next agent." : "Preview step finished.");
-          updateWorkingCount();
-        }
-        appendTermLog(failure ? `Stage ${i + 1} of 6 [${agentId}] failed: ${failure.message}` : `Stage ${i + 1} of 6 [${agentId}]: ${live ? "finished" : "preview step finished"}`, failure ? "error" : (live ? "success" : "info"));
-        if (failure) break;
-      }
-
+      RELAY_STAGES.forEach(id => setRelayAgent(id, ""));
+      relayStage = RELAY_STAGES[0];
+      setRelayAgent(relayStage, "active");
+      statusText.textContent = "Started. With a local model this can take a few minutes.";
+      appendTermLog(`Started relay: "${goal}"`, "info");
+      let result = null, failure = "";
+      try {
+        const res = await fetch("/api/spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "apex", task: goal }) });
+        result = await res.json();
+        if (!res.ok || result.success === false) failure = result.error || `Request failed (${res.status})`;
+      } catch (e) { failure = e.message; }
+      const last = relayStage;
+      relayStage = null;
       btn.disabled = false;
-      statusText.textContent = failure ? `Stopped at ${failure.agent}.` : (live ? `All 6 stages finished for "${featName}".` : "Preview finished. Nothing was built.");
-
-      setTimeout(() => {
-        closeRelayModal();
-        const thread = document.getElementById("chatThread");
-        const b = document.createElement("div");
-        b.className = "msg-bubble msg-agent";
-        if (failure) b.innerHTML = `<strong>The relay stopped at ${escHtml(failure.agent)}.</strong><br>${escHtml(failure.message)}`;
-        else if (live) b.innerHTML = `<strong>Relay finished:</strong> <code>${escHtml(featName)}</code>${generatedFilesHtml(Object.assign({}, ...results.map(r => r.artifacts)))}${runNoteHtml(results)}`;
-        else b.innerHTML = `<strong>That was only a preview.</strong> No AI ran and no files were created. Run <code>./dev-city start</code> to do it for real.`;
-        thread.appendChild(b);
-        thread.scrollTop = thread.scrollHeight;
-      }, 900);
+      if (failure) setRelayAgent(last, "failed"); else RELAY_STAGES.forEach(id => setRelayAgent(id, "done"));
+      statusText.textContent = failure ? `The run failed: ${failure}` : result.run_note;
+      appendTermLog(failure ? `Relay failed: ${failure}` : `Relay finished: ${result.run_note}`, failure ? "error" : (result.proven ? "success" : "warn"));
+      const thread = document.getElementById("chatThread"), b = document.createElement("div");
+      b.className = "msg-bubble msg-agent";
+      b.innerHTML = failure ? `<strong>The relay failed.</strong><br>${escHtml(failure)}`
+        : `<strong>Relay finished:</strong> <code>${escHtml(goal)}</code>${generatedFilesHtml(result.artifacts)}${runNoteHtml([result])}`;
+      thread.appendChild(b);
+      thread.scrollTop = thread.scrollHeight;
     }
 
     // Dynamic Connection & Live SSE Handling
@@ -3316,8 +3154,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
               <button class="action-pill-btn" onclick="openBlastRadiusModal('${t.task_id}')" style="font-size:11px;"><svg class="i" style="width:12px;height:12px;" aria-hidden="true"><use href="#i-grid"/></svg>Blast Radius</button>
               <button class="action-pill-btn" onclick="openCodeReviewModal('staged:${t.task_id}')" style="font-size:11px;">Review code</button>
               <button class="action-pill-btn" onclick="openShipModal('${t.task_id}')" style="font-size:11px;">Ship…</button>
-              <button class="action-pill-btn" onclick="rollbackTask('${t.task_id}')" style="font-size:11px;">Rollback</button>
-              <button class="action-pill-btn primary" onclick="applyTask('${t.task_id}', '${escHtml(t.status || "")}')" style="font-size:11px;">Apply to Workspace</button>
+              ${t.status === "applied" ? `<button class="action-pill-btn" onclick="rollbackTask('${t.task_id}')" style="font-size:11px;">Rollback</button>` : ""}
+              <button class="action-pill-btn primary" ${t.status === "applied" || t.status === "failed" ? "hidden" : ""} onclick="applyTask('${t.task_id}', '${escHtml((t.status === "rejected" && t.tdd && t.tdd.applied_from) || t.status || "")}')" style="font-size:11px;">Apply to Workspace</button>
             </div>
           </div>
           ${tddBanner}
@@ -3354,17 +3192,18 @@ def fetch_user_profile(user_id: str, db_pool=None):
         : s === "tested_red" ? ["FAILING", "var(--bad)"]
         : s === "unproven" ? ["UNPROVEN", "var(--warn)"]
         : s === "rejected" ? ["ROLLED BACK", "var(--dim)"]
+        : s === "failed" ? ["RUN FAILED", "var(--bad)"]
         : ["NOT TESTED", "var(--warn)"];
       return `<span style="color:${colour};font-size:10px;font-weight:700;">● ${label}</span>`;
     }
 
     async function applyTask(taskId, status = "") {
       const warning = {
-        unproven: `Nothing proves ${taskId} works: its test never failed, or no tests ran after the change. Apply it anyway? (Backups will be created)`,
-        tested_red: `The test suite still fails with ${taskId}. Apply it anyway? (Backups will be created)`,
+        unproven: `Nothing proves ${taskId} works: its test never failed, or no tests ran after the change. Apply it anyway? You can roll it back afterwards.`,
+        tested_red: `The test suite still fails with ${taskId}. Apply it anyway? You can roll it back afterwards.`,
       }[status];
       if (warning && !confirm(warning)) return;
-      if (!warning && !confirm(`Apply changes from ${taskId} directly to your working tree? (Backups will be created)`)) return;
+      if (!warning && !confirm(`Apply changes from ${taskId} to your project? You can roll it back afterwards.`)) return;
       try {
         const res = await fetch(`/api/apply?id=${encodeURIComponent(taskId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: !!warning }) });
         const data = await res.json();
@@ -3381,7 +3220,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     async function rollbackTask(taskId) {
-      if (!confirm(`Rollback workspace changes for ${taskId} using .devsquad.bak backups?`)) return;
+      if (!confirm(`Undo ${taskId}? The files it changed go back to what they were, and the files it created are deleted.`)) return;
       try {
         const res = await fetch(`/api/rollback?id=${encodeURIComponent(taskId)}`, { method: "POST" });
         const data = await res.json();
@@ -4663,9 +4502,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
               updateWorkingCount();
             }
 
-            if (data.pending_permissions && data.pending_permissions.length > 0) {
-              showSafetyModal(data.pending_permissions[0]);
-            }
+            if (data.event) relayProgress(data);
           } catch (e) {}
         };
         es.onerror = () => {
@@ -4716,15 +4553,6 @@ def fetch_user_profile(user_id: str, db_pool=None):
         }
       } catch (e) {}
 
-      // 2. Fetch projects from usage data as collected sessions
-      if (officeMetrics.projects && officeMetrics.projects.length > 0) {
-        officeMetrics.projects.forEach(p => {
-          sessionOptions.push({
-            id: p.id || p.name,
-            label: `[Collected] ${p.name || p.id} ($${(p.costUSD || 0).toFixed(2)}, ${formatNumber(p.tokens ? (p.tokens.input + p.tokens.output) : 0)} tok)`
-          });
-        });
-      }
 
       select.innerHTML = "";
       if (sessionOptions.length === 0) {
@@ -4754,45 +4582,6 @@ def fetch_user_profile(user_id: str, db_pool=None):
           currentReplayData = await res.json();
         }
       } catch (e) {}
-
-      // 2. Fallback: synthesize from officeMetrics.projects if running static
-      if (!currentReplayData && officeMetrics.projects) {
-        const proj = officeMetrics.projects.find(p => (p.id === sessionId || p.name === sessionId));
-        if (proj) {
-          const inTok = proj.tokens ? (proj.tokens.input || 0) : 0;
-          const outTok = proj.tokens ? (proj.tokens.output || 0) : 0;
-          const crTok = proj.tokens ? (proj.tokens.cacheRead || 0) : 0;
-          const cwTok = proj.tokens ? (proj.tokens.cacheWrite || 0) : 0;
-          const cost = proj.costUSD || 0.0;
-          const synthStep = {
-            step_index: 1,
-            timestamp: new Date().toISOString(),
-            agent_name: "claude-code",
-            tool_name: "project_aggregate",
-            provider: "anthropic",
-            model: "claude-3-5-sonnet",
-            tokens_in: inTok,
-            tokens_out: outTok,
-            cache_read: crTok,
-            cache_write: cwTok,
-            cost_usd: cost,
-            duration_ms: (proj.activeHours || 1.0) * 3600000,
-            status: "completed"
-          };
-          currentReplayData = {
-            session_id: sessionId,
-            source: "claude-code (project)",
-            step_count: 1,
-            steps: [synthStep],
-            total_tokens: inTok + outTok + crTok + cwTok,
-            tokens: { input: inTok, output: outTok, cache_read: crTok, cache_write: cwTok },
-            total_cost_usd: cost,
-            total_duration_ms: synthStep.duration_ms,
-            providers: ["anthropic"],
-            models: ["claude-3-5-sonnet"]
-          };
-        }
-      }
 
       if (!currentReplayData) {
         appendTermLog(`Could not load replay data for session ${sessionId}`, "error");
@@ -6296,13 +6085,16 @@ def fetch_user_profile(user_id: str, db_pool=None):
     const costScreen = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.05), new THREE.MeshBasicMaterial({ map: costTex, toneMapped: false })); costScreen.rotation.y = Math.PI / 2; costScreen.position.set(X0 + 0.21, 2.3, 6.5); world.add(costScreen);
     let costShown = null;
     function drawCost() {
-      const m = typeof officeMetrics === "object" ? officeMetrics : {}, key = `${m.totalCost}|${m.cacheHitRate}`;
+      const m = typeof officeMetrics === "object" ? officeMetrics : {}, days = ((m.raw && m.raw.daily) || []).slice(-9), key = `${m.hasData}|${m.totalCost}|${m.cacheHitRate}|${days.length}`;
       if (key === costShown) return; costShown = key;
       const g = costC.getContext("2d"); g.fillStyle = "#0E1422"; g.fillRect(0, 0, 512, 256);
-      g.fillStyle = "#9AA6BD"; g.font = "600 24px 'JetBrains Mono', monospace"; g.fillText("EST. API COST", 28, 52);
-      g.fillStyle = "#FFB44C"; g.font = "800 84px sans-serif"; g.fillText("$" + Math.round(m.totalCost || 0).toLocaleString(), 26, 150);
-      g.fillStyle = "#9AA6BD"; g.font = "600 22px 'JetBrains Mono', monospace"; g.fillText(`${Math.round((m.cacheHitRate || 0) * ((m.cacheHitRate || 0) <= 1 ? 100 : 1))}% CACHE HIT`, 28, 214);
-      g.fillStyle = "#FFB44C"; for (let i = 0; i < 9; i++) { const bh = 30 + (i * 47) % 120; g.fillRect(360 + i * 15, 216 - bh, 9, bh); }
+      g.fillStyle = "#9AA6BD"; g.font = "600 24px 'JetBrains Mono', monospace"; g.fillText(m.isSampleData ? "SAMPLE API COST" : "EST. API COST", 28, 52);
+      if (m.hasData) {
+        g.fillStyle = "#FFB44C"; g.font = "800 84px sans-serif"; g.fillText("$" + Math.round(m.totalCost || 0).toLocaleString(), 26, 150);
+        g.fillStyle = "#9AA6BD"; g.font = "600 22px 'JetBrains Mono', monospace"; g.fillText(`${cacheHitText()} CACHE HIT`, 28, 214);
+        const top = Math.max(...days.map(d => d.costUSD || 0), 1e-9);
+        g.fillStyle = "#FFB44C"; days.forEach((d, i) => { const bh = Math.max(2, (d.costUSD || 0) / top * 150); g.fillRect(360 + i * 15, 216 - bh, 9, bh); });
+      } else { g.font = "600 34px sans-serif"; g.fillText("No usage data", 28, 140); }
       costTex.needsUpdate = true;
     }
     drawClock(); drawCost();

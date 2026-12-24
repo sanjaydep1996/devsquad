@@ -55,7 +55,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     """Factory creating the FastAPI instance for DevSquad Studio."""
     if not FASTAPI_AVAILABLE:
         raise RuntimeError(
-            "FastAPI is not installed. Run `pip install 'devsquad[server]'` or use the standard server."
+            "FastAPI is not installed. Run `pip install fastapi uvicorn websockets` or use the standard server."
         )
 
     root = (root_dir or pathlib.Path.cwd()).resolve()

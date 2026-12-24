@@ -40,7 +40,7 @@ class SampleDataLabel(unittest.TestCase):
 
 class LoaderUsesTheCheck(unittest.TestCase):
     def test_the_loader_labels_with_the_check(self):
-        self.assertIn("officeMetrics.isSampleData = isSampleUsage(data);", PAGE)
+        self.assertIn("const sample = usable && isSampleUsage(data);", PAGE)
         self.assertNotIn("officeMetrics.isSampleData = !!data._sample;", PAGE)
 
 
