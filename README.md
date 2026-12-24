@@ -393,6 +393,23 @@ Rebuild the files after changing the script (about 6 minutes; `-- furniture`, `-
 blender -b --factory-startup -P tools/blender/build_office_city.py
 ```
 
+## 🌐 Free demo website on Cloudflare
+
+The Studio can be published as a free demo website on Cloudflare (`devsquad.<your-subdomain>.workers.dev`), set up in `wrangler.jsonc`:
+
+- **Free:** it serves static files only, with no Worker script, and Cloudflare serves static files free and without limit on every plan. The site is a few dozen files against the Free plan's 20,000, and the largest 3D model is well under the 25 MiB limit. `tests/test_cloudflare_site.py` checks both.
+- **The full 3D office:** unlike the GitHub Pages demo, it includes the rigged people and the Blender office and city.
+- **Honest data:** the repository's mock `data/usage.json` is left out, so the page shows its built-in example, labelled "Sample data".
+- **What needs your computer:** agents, relays, tests and the terminal run with `devsquad up`; on the website those panels say they're not connected.
+
+To publish it (once, by the repository owner):
+
+1. In the Cloudflare dashboard, open **Workers & Pages**, then **Create**, then **Import a repository**, and pick this repository.
+2. Keep the default deploy command (`npx wrangler deploy`) and leave the build command empty: `wrangler.jsonc` runs the build.
+3. Every push to `main` then updates the site. A custom domain is optional and is the only part that costs money.
+
+To try the same build locally: `npx wrangler dev` (serves http://localhost:8787).
+
 ## 🧪 Testing & Verification
 
 Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the bug swarm, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.12: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
