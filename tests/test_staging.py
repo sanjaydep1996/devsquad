@@ -47,6 +47,42 @@ class TestStagingDeck(unittest.TestCase):
         self.staging.rollback_task("task-123")
         self.assertEqual(target.read_text(encoding="utf-8"), "x = 1\n")
 
+    def test_a_failed_file_undoes_the_files_already_applied(self):
+        existing = self.root / "a.py"
+        existing.write_text("a = 1\n", encoding="utf-8")
+        task = self.staging.create_task("task-partial", "Three files, the last one refused")
+        task.diffs = [
+            DiffEngine.create_diff("a.py", "a = 1\n", "a = 2\n"),
+            DiffEngine.create_diff("new.py", "", "b = 1\n"),
+            DiffEngine.create_diff(".git/config", "", "evil\n"),
+        ]
+        self.staging.save_task(task)
+
+        with self.assertRaises(RuntimeError):
+            self.staging.apply_task("task-partial")
+
+        self.assertEqual(existing.read_text(encoding="utf-8"), "a = 1\n")
+        self.assertFalse((self.root / "new.py").exists())
+        self.assertFalse((self.root / "a.py.devsquad.bak").exists())
+        self.assertEqual(self.staging.load_task("task-partial").status, "staged")
+
+    def test_a_file_that_cannot_be_created_undoes_the_files_already_applied(self):
+        existing = self.root / "a.py"
+        existing.write_text("a = 1\n", encoding="utf-8")
+        (self.root / "b").write_text("a file, not a folder\n", encoding="utf-8")
+        task = self.staging.create_task("task-crash", "The second file needs a folder where a file stands")
+        task.diffs = [
+            DiffEngine.create_diff("a.py", "a = 1\n", "a = 2\n"),
+            DiffEngine.create_diff("b/c.py", "", "c = 1\n"),
+        ]
+        self.staging.save_task(task)
+
+        with self.assertRaises(RuntimeError):
+            self.staging.apply_task("task-crash")
+
+        self.assertEqual(existing.read_text(encoding="utf-8"), "a = 1\n")
+        self.assertEqual(self.staging.load_task("task-crash").status, "staged")
+
 
 if __name__ == "__main__":
     unittest.main()
