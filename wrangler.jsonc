@@ -1,0 +1,20 @@
+// DevSquad's free demo website on Cloudflare (Workers static assets, Free plan).
+//
+// Static files only: there is no Worker script ("main"), so every request is a static asset request, which Cloudflare
+// serves free and without limit. The build step copies the Studio page and its 3D models (devsquad/web) into dist/,
+// with studio.html as the home page and the same security headers as devsquad/server/server.py.
+// The repository's data/usage.json is left out on purpose: it is mock data, and without it the page shows no usage
+// numbers ("No usage data"). Agents, tests and the terminal need `devsquad up` on your computer.
+//
+// To publish: Cloudflare dashboard > Workers & Pages > Create > Import a repository > pick this repo, and keep the
+// default deploy command (npx wrangler deploy). See "Free demo website on Cloudflare" in the README.
+{
+  "name": "devsquad",
+  "compatibility_date": "2026-12-24",
+  "build": {
+    "command": "rm -rf dist && mkdir -p dist && cp -R devsquad/web/. dist/ && cp devsquad/web/studio.html dist/index.html && cp cloudflare/_headers dist/_headers"
+  },
+  "assets": {
+    "directory": "./dist"
+  }
+}

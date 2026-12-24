@@ -1481,6 +1481,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
       return `Project ${letters[index % letters.length] || (index + 1)}`;
     }
 
+    // Example data is marked by whoever wrote the file: "mock": true (ai-devcity's usage export and the repo's demo file)
+    // or "_sample": true. Anything else, such as a real export ("mock": false), shows as "Your data".
+    function isSampleUsage(data) { return !!(data && (data._sample || data.mock)); }
+
     async function loadOfficeUsageData() {
       const mode = localStorage.getItem("devcity_data_mode") || "real";
       let data = null;
@@ -1489,7 +1493,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         if (res.ok) data = await res.json();
       } catch (e) {}
       const usable = !!(data && data.totals && Array.isArray(data.projects) && data.projects.length);
-      const sample = usable && !!(data.mock || data._sample);
+      const sample = usable && isSampleUsage(data);
       // Example numbers show only when you pick them in Settings, and always with a "Sample data" label
       if (!usable || (sample && mode !== "sample")) data = null;
       officeMetrics.hasData = !!data;

@@ -34,3 +34,6 @@ staging/
 # Temporary files
 *.tmp
 *.bak
+
+# Cloudflare local runs
+.wrangler/
