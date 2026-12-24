@@ -3,22 +3,56 @@
 
 """Sandbox: a throwaway copy of the project where staged code is written and tests are run.
 
-Your real files are never touched. Big dependency folders (node_modules, virtual environments) are
-linked instead of copied, so tests still find their packages; git history and DevSquad's own state
-are left out. The copy is deleted when the run ends.
+What a test writes inside the copy never reaches your project. Dependency folders (node_modules, virtual
+environments) are copied too, so tests find their packages and can't change the real ones; without room for a
+copy they are linked, and `changed_dependencies` says if a real one changed. Secret values in .env files are
+replaced with placeholders. Git history and DevSquad's own state are left out. The copy is deleted when the run ends.
+
+It is not a security sandbox: tests run as you, so one that looks for a file outside the copy can reach it.
 """
 
 import os
 import pathlib
 import shutil
+import subprocess
+import sys
 import tempfile
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
+from . import env_files
 from .command_guard import CommandGuard
 from .runner import SandboxRunner, TestRunResult
 
-LINK = {"node_modules", ".venv", "venv", "env", "vendor"}
+DEPENDENCIES = {"node_modules", ".venv", "venv", "env", "vendor"}
+CACHES = {"__pycache__", ".cache", ".vite"}   # tools write these in the real folders all the time
+SPARE = 500 * 1024 * 1024                      # disk space a copy must leave free
 SKIP = {".git", ".devsquad", "__pycache__", ".pytest_cache", ".mypy_cache", ".tox", ".idea", "dist", "build", "target", ".gradle"}
+
+
+def copy_folder(src: pathlib.Path, dst: pathlib.Path) -> None:
+    """Copies a dependency folder, keeping the links inside it. The system's cp is many times faster than Python,
+    and makes instant clones where the disk can (macOS, Btrfs, XFS)."""
+    cp = {"darwin": ["cp", "-cRp"], "linux": ["cp", "-a", "--reflink=auto"]}.get(sys.platform)
+    if cp and shutil.which("cp"):
+        if subprocess.run([*cp, str(src), str(dst)], capture_output=True).returncode == 0:
+            return
+        shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst, symlinks=True)
+
+
+def snapshot(folder: pathlib.Path) -> Dict[str, Tuple[int, int]]:
+    """Size and modification time of every file in a dependency folder, leaving out tools' caches."""
+    out = {}
+    for where, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in CACHES]
+        for name in files:
+            path = os.path.join(where, name)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            out[pathlib.Path(path).relative_to(folder).as_posix()] = (info.st_size, info.st_mtime_ns)
+    return out
 
 
 class Sandbox:
@@ -27,23 +61,68 @@ class Sandbox:
         self.timeout_s = timeout_s
         self.path: Optional[pathlib.Path] = None
         self._tmp: Optional[str] = None
+        self._before: Dict[str, Dict[str, Tuple[int, int]]] = {}
+        self.secrets: Dict[str, str] = {}      # {value: name}, blanked out of what the tests print
+        self.hidden_env: List[str] = []        # .env files whose secrets were replaced in the copy
 
     def __enter__(self) -> "Sandbox":
         self._tmp = tempfile.mkdtemp(prefix="devsquad-sandbox-")
         self.path = pathlib.Path(self._tmp) / self.root.name
 
+        real_env = env_files.use_real_values()
+
         def ignore(folder: str, names: List[str]) -> List[str]:
-            return [n for n in names if n in SKIP or n in LINK]
+            return [n for n in names if n in SKIP or n in DEPENDENCIES
+                    or (env_files.is_env_file(n) and not (real_env and os.path.isfile(os.path.join(folder, n))))]
 
         shutil.copytree(self.root, self.path, ignore=ignore, symlinks=True)
-        for folder, dirs, _ in os.walk(self.root):
-            for name in [d for d in dirs if d in LINK]:
-                dep = pathlib.Path(folder) / name
-                link = self.path / dep.relative_to(self.root)
-                if link.parent.exists() and not link.exists():
-                    link.symlink_to(dep, target_is_directory=True)
-            dirs[:] = [d for d in dirs if d not in SKIP and d not in LINK]   # never walk into dependencies
+        for folder, dirs, files in os.walk(self.root):
+            for name in [d for d in dirs if d in DEPENDENCIES]:
+                self._bring(pathlib.Path(folder) / name)
+            dirs[:] = [d for d in dirs if d not in SKIP and d not in DEPENDENCIES]   # never walk into dependencies
+            for name in files:
+                if env_files.is_env_file(name):
+                    self._bring_env(pathlib.Path(folder) / name, real_env)
         return self
+
+    def _bring(self, dep: pathlib.Path) -> None:
+        """Copies a dependency folder into the sandbox, or links it when there's no room for a copy."""
+        rel, real = dep.relative_to(self.root), dep.resolve()
+        target = self.path / rel
+        if not target.parent.exists() or target.exists():
+            return
+        self._before[rel.as_posix()] = before = snapshot(real)
+        try:
+            if shutil.disk_usage(target.parent).free < sum(size for size, _ in before.values()) + SPARE:
+                raise OSError("not enough room for a copy")
+            copy_folder(real, target)
+        except OSError:
+            shutil.rmtree(target, ignore_errors=True)
+            target.symlink_to(real, target_is_directory=True)
+
+    def _bring_env(self, path: pathlib.Path, real_env: bool) -> None:
+        """Puts a .env file in the sandbox with its secret values replaced, and remembers them for `run`."""
+        if not path.is_file():   # a dead link, or a pipe from a password manager that would block
+            return
+        try:
+            text, secrets = env_files.hide(env_files.read(path))
+        except OSError:
+            return
+        self.secrets = {**secrets, **self.secrets}
+        if real_env:
+            return
+        rel = path.relative_to(self.root)
+        (self.path / rel).write_bytes(text.encode("utf-8", "surrogateescape"))
+        if secrets:
+            self.hidden_env.append(rel.as_posix())
+
+    def changed_dependencies(self) -> List[str]:
+        """Files in the project's real dependency folders that changed, appeared or went since the run started."""
+        out = []
+        for rel, before in self._before.items():
+            after = snapshot((self.root / rel).resolve())
+            out += [f"{rel}/{f}" for f in sorted(before.keys() | after.keys()) if before.get(f) != after.get(f)]
+        return out
 
     def __exit__(self, *exc) -> None:
         if self._tmp:
@@ -66,4 +145,4 @@ class Sandbox:
         # No compiled-module caches: Python checks them by modification time in whole seconds plus size, so a
         # fix the same length as the code it replaces, written in the same second, would run the old code
         return SandboxRunner(self.path, timeout_s=self.timeout_s, guard=CommandGuard(self.root),
-                             env={"PYTHONDONTWRITEBYTECODE": "1"}).run_tests(command)
+                             env={"PYTHONDONTWRITEBYTECODE": "1"}, secrets=self.secrets).run_tests(command)

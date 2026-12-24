@@ -9,8 +9,9 @@ import re
 import subprocess
 import time
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Dict, List, Optional
 
+from . import env_files
 from .command_guard import CommandGuard
 
 
@@ -63,15 +64,24 @@ class SandboxRunner:
     """Executes local test harnesses with timeouts and structured diagnosis."""
 
     def __init__(self, root: Optional[pathlib.Path] = None, timeout_s: float = 60.0, guard: Optional[CommandGuard] = None,
-                 env: Optional[dict] = None):
+                 env: Optional[dict] = None, secrets: Optional[Dict[str, str]] = None):
         self.root = (root or pathlib.Path.cwd()).resolve()
         self.timeout_s = timeout_s
         # Commands are checked against the project's guard; a sandbox copy passes the real project's guard
         self.guard = guard or CommandGuard(self.root)
         self.env = env or {}
+        self.secrets = secrets
 
     def run_tests(self, command: Optional[List[str]] = None) -> TestRunResult:
-        """Runs the test suite and captures output."""
+        """Runs the test suite and captures output, with the project's .env secrets blanked out of it."""
+        result = self._run(command)
+        secrets = self.secrets if self.secrets is not None else env_files.secrets_in(env_files.at_root(self.root))
+        result.output = env_files.mask(result.output, secrets)
+        if result.failure_summary:
+            result.failure_summary = env_files.mask(result.failure_summary, secrets)
+        return result
+
+    def _run(self, command: Optional[List[str]]) -> TestRunResult:
         cmd = command or ["pytest", "-v"]
         cmd_str = " ".join(cmd)
         start = time.time()

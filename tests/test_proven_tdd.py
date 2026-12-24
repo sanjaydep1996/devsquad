@@ -117,7 +117,7 @@ class SandboxTests(unittest.TestCase):
                 os.utime(box.path / "calc.py", (stamp, stamp))
                 self.assertTrue(box.run(check).passed)
 
-    def test_the_sandbox_is_a_throwaway_copy_with_dependencies_linked(self):
+    def test_the_sandbox_is_a_throwaway_copy_with_dependencies_copied(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             (root / "app.py").write_text("x = 1\n")
@@ -127,7 +127,8 @@ class SandboxTests(unittest.TestCase):
                 box.write("app.py", "x = 2\n")
                 box.write("tests/test_app.py", "ok\n")
                 self.assertEqual((box.path / "app.py").read_text(), "x = 2\n")
-                self.assertTrue((box.path / "node_modules").is_symlink())
+                self.assertTrue((box.path / "node_modules" / "lib").is_dir())
+                self.assertFalse((box.path / "node_modules").is_symlink())
                 self.assertFalse((box.path / ".git").exists())
                 with self.assertRaises(ValueError):
                     box.write("../escape.py", "x")

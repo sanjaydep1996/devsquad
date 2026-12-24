@@ -130,6 +130,22 @@ class AutonomousRelay:
             pass   # a full disk mustn't stop the run
         self.event_cb(agent, event, {"message": message, "task_id": task.task_id, "goal": task.goal, **payload})
 
+    def _say_env_hidden(self, task: StagedTask, box: Sandbox) -> None:
+        if box.hidden_env:
+            self._log(task, "System", "ENV_HIDDEN", f"The copy has placeholders instead of the secret values in {', '.join(box.hidden_env)}. "
+                      "If your tests need the real ones, set DEVSQUAD_REAL_ENV=1.")
+
+    def _distrust_if_dependencies_changed(self, task: StagedTask, tdd: Dict[str, Any], changed: List[str]) -> bool:
+        """A run during which real installed packages changed isn't proven: the next run may behave differently."""
+        if not changed:
+            return False
+        names = ", ".join(changed[:3]) + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")
+        task.status = "unproven"
+        tdd["verdict"] = (f"Your real installed packages changed while this ran, so the result can't be trusted: {names}. "
+                          "A generated test did it, unless you installed something meanwhile. Check them, or reinstall your packages.")
+        self._log(task, "Gamma", "DEPENDENCIES_CHANGED", tdd["verdict"])
+        return True
+
     def _read(self, rel: str) -> str:
         try:
             return (self.root / rel).read_text(encoding="utf-8")
@@ -212,6 +228,8 @@ class AutonomousRelay:
                 result = box.run(cmd)
                 self._log(task, "Gamma", "REVERIFYING", "All tests pass." if green(result) else
                           (f"No tests ran after fix #{heals}." if result.passed else f"Still failing after fix #{heals}."))
+            changed = box.changed_dependencies()
+            self._say_env_hidden(task, box)
         task.artifacts[target] = code
         task.diffs = [DiffEngine.create_diff(target, original, code)]
         task.test_result = result
@@ -224,6 +242,7 @@ class AutonomousRelay:
         # "proven" is about the red run: the failure was real before any fix
         task.tdd = {"red": evidence(red), "green": evidence(result), "proven": True, "rewrites": 0, "heals": heals,
                     "red_command": " ".join(cmd), "green_command": " ".join(cmd), "verdict": verdict}
+        self._distrust_if_dependencies_changed(task, task.tdd, changed)
         self.after_tests(task)
         git_meta = self.delta.prepare_git_metadata(goal, [target])
         task.git_branch = git_meta.get("branch", f"fix/{tid}")
@@ -288,6 +307,7 @@ class AutonomousRelay:
         tdd: Dict[str, Any] = {"red_command": " ".join(red_cmd), "green_command": " ".join(test_cmd), "rewrites": 0, "heals": 0}
 
         with Sandbox(self.root) as box:
+            self._say_env_hidden(task, box)
             box.write(t_test, test_code)
             self._log(task, "Gamma", "RED_CHECK", f"Running the new test against today's code: it must fail. ({tdd['red_command']})")
             red = box.run(red_cmd)
@@ -336,12 +356,15 @@ class AutonomousRelay:
                 test_res = box.run(test_cmd)
             tdd["heals"] = heal_attempt
             tdd["green"] = evidence(test_res)
+            changed = box.changed_dependencies()
 
         task.test_result = test_res
         task.diffs = [DiffEngine.create_diff(t_file, existing_code, impl_code), DiffEngine.create_diff(t_test, existing_test, test_code)]
         task.tdd = tdd
         nothing_ran = ran_nothing(test_res) and test_res.exit_code != 124   # a timeout after the change is a failure
-        if not proven:
+        if self._distrust_if_dependencies_changed(task, tdd, changed):
+            pass
+        elif not proven:
             task.status = "unproven"
             self._log(task, "Gamma", "UNPROVEN", "Kept in the Review Desk but not proven: " + tdd["verdict"])
         elif nothing_ran:
