@@ -3,11 +3,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![CI](https://github.com/sanjaydep1996/devsquad/actions/workflows/ci.yml/badge.svg)](https://github.com/sanjaydep1996/devsquad/actions/workflows/ci.yml)
-[![Live Demo](https://img.shields.io/badge/demo-live-brightgreen.svg)](https://sanjaydep1996.github.io/devsquad/)
+[![Live Demo](https://img.shields.io/badge/demo-live-brightgreen.svg)](https://devsquad.sanjaydeep22ai.workers.dev)
 
 > **A local-first, zero-bloat autonomous engineering studio that gives solo developers an on-demand virtual team (Architect, Coder, QA, DevOps) to build, test, and branch features on real-world codebases.**
 
-**[▶ Open Live Interactive Demo](https://sanjaydep1996.github.io/devsquad/)** *(the office and panels in your browser; with no server behind it nothing runs, and the panels say so)*
+**[▶ Open Live Interactive Demo](https://devsquad.sanjaydeep22ai.workers.dev)** *(the 3D office and panels in your browser, free on Cloudflare; with no server behind it nothing runs, and the panels say so. Also on [GitHub Pages](https://sanjaydep1996.github.io/devsquad/), without the 3D models)*
 
 **What works today, what's partial, what's a simulation, and how each part is checked: [docs/STATUS.md](docs/STATUS.md).**
 
@@ -395,7 +395,7 @@ blender -b --factory-startup -P tools/blender/build_office_city.py
 
 ## 🌐 Free demo website on Cloudflare
 
-The Studio can be published as a free demo website on Cloudflare (`devsquad.<your-subdomain>.workers.dev`), set up in `wrangler.jsonc`:
+The Studio is published as a free demo website on Cloudflare at **https://devsquad.sanjaydeep22ai.workers.dev**, set up in `wrangler.jsonc`:
 
 - **Free:** it serves static files only, with no Worker script, and Cloudflare serves static files free and without limit on every plan. The site is a few dozen files against the Free plan's 20,000, and the largest 3D model is well under the 25 MiB limit. `tests/test_cloudflare_site.py` checks both.
 - **The full 3D office:** unlike the GitHub Pages demo, it includes the rigged people and the Blender office and city.
