@@ -3,6 +3,16 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-24
+Two gaps in the throwaway copy, found by running DevSquad against deliberately bad generated tests.
+
+### Fixed
+- **A generated test could change your real installed packages, and the change was still called proven.** `node_modules`, `venv`, `.venv`, `env` and `vendor` were links to the real folders. They are copied now, with the system's `cp` (0.4 s for a 261 MB virtual environment, instant on disks that can clone files). Without enough disk space they are linked as before. Either way, if a real package changes during a run, the change is unproven and the files are named.
+- **Passwords in `.env` could reach the model and the saved task.** When a generated test printed the file and failed, its output went into the next prompt and `.devsquad/`. The copy now has placeholders for secret values, and real values are blanked out of captured test output, including the Studio terminal and the MCP test tool.
+
+### Added
+- `DEVSQUAD_REAL_ENV=1` gives the copy the real `.env` files, for projects whose tests need them. Their secrets are still blanked out of the output. The run's log says when values were replaced.
+
 ## [0.8.0] - 2026-12-22
 The 3D office and the city outside it, built in Blender, and a round of trust fixes: undo that really undoes, no made-up numbers, and failures that say so.
 

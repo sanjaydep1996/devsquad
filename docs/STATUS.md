@@ -1,6 +1,6 @@
 # DevSquad: what works today
 
-Checked against the code on 22 Dec 2026 (version 0.8.0). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
+Checked against the code on 24 Dec 2026 (version 0.8.1). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
 
 ## How to read the status
 
@@ -22,6 +22,7 @@ Two rules hold everywhere (see `tests/test_honest_results.py`):
 | Part | Status | What it really does | Checked by |
 | --- | --- | --- | --- |
 | Relay (`devsquad task`, **Run a relay**) | Works, needs a model | Gamma writes the test first, and it must fail on today's code. Alpha then writes code until the whole suite passes, in a throwaway copy of your project. A run where no tests ran is *unproven*, not green. | `test_proven_tdd.py`, `test_relay.py`, `test_honest_results.py` |
+| Throwaway copy | Works, not a security sandbox | Holds your project and its installed packages, so what a test writes in the copy never reaches the real ones. Without disk space for the packages it links the real folders. Either way, if a real package changed during the run, the change is *unproven* and the files are named. Secret values in `.env` files become placeholders and are blanked out of test output. The rule goes by the setting's name and the value's shape, so a short secret under a harmless name is missed, and so is a secret in any other file. Tests can still use the network and reach files outside the copy. | `test_sandbox_real_files.py`, `test_proven_tdd.py` |
 | Review Desk (apply, rollback) | Works | Changes wait as diffs. Apply and rollback check every file first and refuse if you've edited one since. Rollback restores changed files and deletes the ones the change created. A damaged task file is skipped and named, not fatal. Unproven and still-failing changes are refused unless you force them (`--force`, or confirm in the Studio). The badge says PROVEN, FAILING, UNPROVEN or NOT TESTED. | `test_staging.py`, `test_proven_tdd.py`, `test_honest_results.py` |
 | Fix failing tests (`devsquad fix`) | Works, needs a model | The real failure is the red evidence. Only the code it points at is changed, never the tests. | `test_fix_failing.py` |
 | Bug Swarm | Works, needs a model | Runs the relay's proven flow with the bug report as reference: a reproduction test that must fail, then a fix. Until this branch it staged a stub that replaced the target file and an `assertTrue(True)` "repro". | `test_features.py` |
