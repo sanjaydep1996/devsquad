@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: same-named-files
+expected_outcome: |
+  Two cards in one wave, with different test files, because tests/test_utils.py would be used by both.
+context:
+  scaffold_script: place-files.sh

@@ -771,12 +771,12 @@ def _make_v5(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]
         r = relay()
         return r.provider if r else get_provider()
 
-    def run_task(goal: str, reference: str):
+    def run_task(goal: str, reference: str, **files: str):
         r = relay()
         if r is None:
             raise RuntimeError("the agent relay isn't running")
         try:
-            return r.run_task(goal, reference=reference)
+            return r.run_task(goal, reference=reference, **files)
         finally:
             StudioHandler.board.finish()
 

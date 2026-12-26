@@ -235,6 +235,11 @@ devsquad apply <task_id>
 # 5. Undo it if needed (deletes files the change created; refuses if you've edited the files since)
 devsquad rollback <task_id>
 
+# Several DevSquads on one project
+devsquad swarm add "Add CSV export" --file src/export.py
+devsquad swarm next
+devsquad swarm status
+
 # v0.7: licences, UAE data, standups and test data (deps and uae-scan exit 1 on a finding, for CI)
 devsquad deps --sbom sbom.cdx.json
 devsquad uae-scan
@@ -394,6 +399,34 @@ Rebuild the files after changing the script (about 6 minutes; `-- furniture`, `-
 ```bash
 blender -b --factory-startup -P tools/blender/build_office_city.py
 ```
+
+## 🤝 Several DevSquads on one project (first version)
+
+You and your teammates each run DevSquad on your own computer, on your own copy of one git project. They share a board, and **no two ever work on the same card or the same file**.
+
+```bash
+devsquad swarm add "Add subtract to the calculator" --file calc.py   # put a card on the shared board
+devsquad swarm next                                                  # take a free card, build it, and offer to push it
+devsquad swarm status                                                # who is working on what
+devsquad swarm done add-subtract-to-the-calculator-1a2b3c            # after the merge: free its files
+```
+
+- **It uses the git server you already have** (`origin`). Everyone needs permission to push there. Cards and claims are small hidden entries under `refs/devsquad/`, not branches.
+- **Only proven work is pushed**, as its own `swarm/…` branch, and only after you say yes (`--yes` skips the question). Nothing is merged for you. If the GitHub CLI is signed in, it also opens the pull request.
+- **A computer that goes silent doesn't block anyone**: its card is free again after 30 minutes (`--minutes`).
+- **What the others can see**: a card's title, text, files and your git name, and the branch you push. Not your `.env`, your alert tokens or your allowed commands.
+- **It stops before it starts** when your copy is older than the shared one, when you have commits you haven't pushed, or when the git server can't be reached.
+
+**Got a big request?** Let Claude split it into cards that don't get in each other's way. In Claude Code:
+
+```
+/plugin marketplace add sanjaydep1996/devsquad
+/plugin install devsquad-swarm@devsquad
+```
+
+Then ask: *"Split this into cards for the swarm: customers can use a discount code at checkout."* You see the plan first, and nothing goes on the board before you say yes. More in [swarm-skills](swarm-skills/README.md).
+
+It's for people who trust each other: anyone who can push to the project can add cards, and the agents work from their text. It was tested with separate copies and a git server on one computer. GitHub, a real model and more than two people at once haven't been tried yet.
 
 ## 🌐 Free demo website on Cloudflare
 

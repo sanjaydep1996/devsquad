@@ -4,6 +4,8 @@ All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+Several DevSquads can work on one project. It's a first version: tried with copies of a project on one computer, not yet on GitHub.
+
 Generated tests are locked in. Found by the same outside recordings as 0.8.1: a bad generated test could write anywhere you can, and open connections.
 
 ### Fixed
@@ -12,8 +14,17 @@ Generated tests are locked in. Found by the same outside recordings as 0.8.1: a 
 - A test run that leaves a program behind doesn't keep it running any more.
 
 ### Added
+- **`devsquad swarm`: a shared board, and one card for each DevSquad.** `add` puts a card on the board, `next` takes a free one, runs the agents and pushes proven work as its own branch, `status` shows who has what, and `done` frees the files after the merge.
+- **No two DevSquads work on the same card or the same file.** Taking a card also takes the file it names and its test, all or nothing, on the project's own git server. No other server or account is needed.
+- A card is free again when a computer goes silent for 30 minutes (`--minutes`). After three tries that weren't proven it waits for a person.
+- A task board card can name the file it changes (`file`, `test_file`), and the run then changes that file.
+- **Skills for Claude, installable as a plugin** (`swarm-skills/`). The first one, `split-into-cards`, turns a big request into cards that several DevSquads can build at the same time. A script refuses plans that would collide, and adds one wave at a time.
+- `devsquad swarm status --json`, for programs.
 - The log of a run says how its tests were locked in, or that this computer can't do it (Windows). It also says when a failure may come from the lock.
 - `DEVSQUAD_TEST_WRITES=/a/folder` and `DEVSQUAD_TEST_NETWORK=1`, for projects whose tests need more.
+
+### Changed
+- Two Studios on one project can't run the same card any more. Once `devsquad swarm` was used in a copy, its Studio also refuses files that others have taken.
 
 ### Known limits
 - A locked test can still read your files, and change the permissions of files you own. On Linux it can talk to programs that listen on a socket file you may use, such as Docker's. On a Mac it can connect to programs on the same computer.

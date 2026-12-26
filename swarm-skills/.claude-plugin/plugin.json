@@ -1,0 +1,8 @@
+{
+  "name": "devsquad-swarm",
+  "version": "0.1.0",
+  "description": "Plan and share work between several DevSquads, so they never get in each other's way.",
+  "author": { "name": "Sanjaydeep Gowrishankar", "url": "https://github.com/sanjaydep1996" },
+  "homepage": "https://github.com/sanjaydep1996/devsquad",
+  "license": "MIT"
+}
