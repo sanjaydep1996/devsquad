@@ -11,10 +11,12 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from .claims import ClaimError, clean_files, test_for
+
 COLUMNS = ("backlog", "in_progress", "review", "merged")
 COLUMN_TITLES = {"backlog": "Backlog", "in_progress": "In progress", "review": "Review Desk", "merged": "Merged"}
 OWNERS = ("apex", "alpha_be", "beta_fe", "gamma_qa", "delta_devops", "zeta_docs", "")
-FIELDS = ("id", "title", "status", "owner", "issue", "issue_url", "task_id", "plan_id", "created", "updated")
+FIELDS = ("id", "title", "status", "owner", "issue", "issue_url", "task_id", "plan_id", "file", "test_file", "created", "updated")
 
 
 class BoardError(ValueError):
@@ -23,6 +25,17 @@ class BoardError(ValueError):
 
 def _one_line(value: Any, limit: int = 200) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def _files(file: Any, test_file: Any = "") -> Dict[str, str]:
+    """The file a card changes and its test, checked, or nothing if it names none."""
+    if not str(file or "").strip():
+        return {"file": "", "test_file": ""}
+    try:
+        path = clean_files([file])[0]
+        return {"file": path, "test_file": clean_files([test_file or test_for(path)])[0]}
+    except ClaimError as e:
+        raise BoardError(str(e)) from None
 
 
 class TaskBoard:
@@ -74,6 +87,7 @@ class TaskBoard:
         card = {"id": f"{slug}-{uuid.uuid4().hex[:6]}", "title": title, "status": status, "owner": owner,
                 "created": now, "updated": now, "body": body or ""}
         card.update({k: v for k, v in extra.items() if k in FIELDS and v not in (None, "")})
+        card.update(_files(extra.get("file"), extra.get("test_file")))
         return self._write(card)
 
     def get(self, card_id: str) -> Dict[str, Any]:
@@ -95,6 +109,7 @@ class TaskBoard:
 
     def update(self, card_id: str, **fields: Any) -> Dict[str, Any]:
         card = self.get(card_id)
+        before = card.get("file")
         if "status" in fields and fields["status"] not in COLUMNS:
             raise BoardError(f"Unknown column: {fields['status']}.")
         if "owner" in fields and fields["owner"] not in OWNERS:
@@ -104,6 +119,9 @@ class TaskBoard:
                 card[key] = value
             elif key == "body":
                 card["body"] = value
+        if "file" in fields or "test_file" in fields:
+            same = "file" not in fields or fields["file"] == before
+            card.update(_files(card.get("file"), card.get("test_file") if same or "test_file" in fields else ""))
         card["updated"] = self._clock()
         return self._write(card)
 

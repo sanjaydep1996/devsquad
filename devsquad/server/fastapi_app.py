@@ -289,12 +289,12 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     # --- v0.5: setup, task board, plans, DevOps desk, new apps, real flaky runs ---
     relay_box: Dict[str, AutonomousRelay] = {}
 
-    def run_task(goal: str, reference: str):
+    def run_task(goal: str, reference: str, **files: str):
         if "relay" not in relay_box:
             relay_box["relay"] = AutonomousRelay(provider=get_provider(), root=root,
                                                  event_callback=lambda agent, event, data: status_board.record(agent, event, data))
         try:
-            return relay_box["relay"].run_task(goal, reference=reference)
+            return relay_box["relay"].run_task(goal, reference=reference, **files)
         finally:
             status_board.finish()
 

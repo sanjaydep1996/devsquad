@@ -3,6 +3,18 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+Several DevSquads can work on one project. It's a first version: tried with copies of a project on one computer, not yet on GitHub.
+
+### Added
+- **`devsquad swarm`: a shared board, and one card for each DevSquad.** `add` puts a card on the board, `next` takes a free one, runs the agents and pushes proven work as its own branch, `status` shows who has what, and `done` frees the files after the merge.
+- **No two DevSquads work on the same card or the same file.** Taking a card also takes the file it names and its test, all or nothing, on the project's own git server. No other server or account is needed.
+- A card is free again when a computer goes silent for 30 minutes (`--minutes`). After three tries that weren't proven it waits for a person.
+- A task board card can name the file it changes (`file`, `test_file`), and the run then changes that file.
+
+### Changed
+- Two Studios on one project can't run the same card any more. Once `devsquad swarm` was used in a copy, its Studio also refuses files that others have taken.
+
 ## [0.8.1] - 2026-12-24
 Two gaps in the throwaway copy, found by running DevSquad against deliberately bad generated tests.
 
