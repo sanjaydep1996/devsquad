@@ -6,12 +6,14 @@ import tempfile
 import threading
 import types
 import unittest
+from unittest import mock
 
 from devsquad.core.bootstrapper import Bootstrapper, BootstrapError
 from devsquad.core.devops_desk import DevOpsDesk
 from devsquad.core.planner import Planner
 from devsquad.core.setup_check import RECOMMENDED_MODEL, SetupCheck, vision_model
 from devsquad.core.taskboard import BoardError, TaskBoard
+from devsquad.runtime.relay import AutonomousRelay
 from devsquad.server.server import start_studio_server
 from devsquad.server.v5_api import V5Api
 
@@ -292,6 +294,14 @@ class TestV5Assign(TempRoot):
         self.assertIn("model crashed", body["card"]["body"])
 
 
+def relay_calls():
+    """Records what the agents would be asked to do, instead of running them."""
+    return mock.patch.object(AutonomousRelay, "run_task", return_value=types.SimpleNamespace(task_id="task-1", status="tested_green"))
+
+
+NAMED = {"target_file": "src/export.py", "test_file": "tests/test_export.py"}
+
+
 class TestV5OverHttp(TempRoot):
     def setUp(self):
         super().setUp()
@@ -316,6 +326,13 @@ class TestV5OverHttp(TempRoot):
                 return resp.status, raw
         finally:
             conn.close()
+
+    def test_the_agents_get_the_file_a_card_names(self):
+        me = f"http://127.0.0.1:{self.port}"
+        card = self.call("/api/v5/board", "POST", {"title": "Export", "file": "src/export.py"}, origin=me)[1]
+        with relay_calls() as run:
+            self.assertEqual(self.call(f"/api/v5/board/{card['id']}/assign", "POST", {}, origin=me)[0], 200)
+        self.assertEqual({k: run.call_args.kwargs.get(k) for k in NAMED}, NAMED)
 
     def test_board_round_trip(self):
         me = f"http://127.0.0.1:{self.port}"
@@ -369,6 +386,13 @@ except ImportError:  # FastAPI is optional
 
 @unittest.skipIf(TestClient is None, "FastAPI isn't installed")
 class TestV5OnFastApi(TempRoot):
+    def test_the_agents_get_the_file_a_card_names(self):
+        client, me = TestClient(create_app(self.root), base_url="http://localhost:8080"), {"Origin": "http://localhost:8080"}
+        card = client.post("/api/v5/board", json={"title": "Export", "file": "src/export.py"}, headers=me).json()
+        with relay_calls() as run:
+            self.assertEqual(client.post(f"/api/v5/board/{card['id']}/assign", json={}, headers=me).status_code, 200)
+        self.assertEqual({k: run.call_args.kwargs.get(k) for k in NAMED}, NAMED)
+
     def test_same_routes_and_same_guard(self):
         client = TestClient(create_app(self.root), base_url="http://localhost:8080")
         me = {"Origin": "http://localhost:8080"}

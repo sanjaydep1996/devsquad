@@ -458,7 +458,7 @@ def _swarm_run(root: pathlib.Path, card: dict, args: argparse.Namespace):
 
 
 def _swarm_agree(task, plan: dict, yes: bool) -> bool:
-    print(f"\n  Proven: {(task.tdd or {}).get('verdict', '')}")
+    print(f"\n  {(task.tdd or {}).get('verdict', '')}")
     for d in task.diffs:
         print(f"\n  \033[1m{d.file_path}\033[0m (+{d.additions} -{d.deletions})")
         for line in (d.patch_text or "").splitlines()[:40]:
