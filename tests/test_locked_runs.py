@@ -95,12 +95,12 @@ class LockedRunTests(unittest.TestCase):
         long.mkdir(parents=True)
         with mock.patch.object(tempfile, "tempdir", str(long)):
             r = self.run_code("""
-                import multiprocessing, os, tempfile
-                if __name__ == '__main__':
-                    print('IN', tempfile.gettempdir())
-                    with multiprocessing.Manager() as m: print(list(m.list([7])))
+                import os, socket, tempfile
+                print('IN', tempfile.gettempdir())
+                socket.socket(socket.AF_UNIX).bind(os.path.join(tempfile.mkdtemp(), 'listener-12345678'))
+                print('bound')
                 """)
-        self.assertIn("[7]", r.output)
+        self.assertIn("bound", r.output)
         self.assertFalse(os.path.exists(r.output.split("IN ")[1].splitlines()[0]), "it's deleted with the copy")
 
     # ----- connections -----
