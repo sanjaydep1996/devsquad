@@ -3,6 +3,22 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+Generated tests are locked in. Found by the same outside recordings as 0.8.1: a bad generated test could write anywhere you can, and open connections.
+
+### Fixed
+- **A generated test could change files outside the copy.** It can now write only in the copy, and so can every program it starts. The operating system holds the lock: Landlock on Linux 5.13 or newer, Seatbelt on macOS.
+- **A generated test could open connections, and push code.** It now reaches nobody. Where the computer allows it, tests can still talk to a server they started themselves.
+- A test run that leaves a program behind doesn't keep it running any more.
+
+### Added
+- The log of a run says how its tests were locked in, or that this computer can't do it (Windows). It also says when a failure may come from the lock.
+- `DEVSQUAD_TEST_WRITES=/a/folder` and `DEVSQUAD_TEST_NETWORK=1`, for projects whose tests need more.
+
+### Known limits
+- A locked test can still read your files, and change the permissions of files you own. On Linux it can talk to programs that listen on a socket file you may use, such as Docker's. On a Mac it can connect to programs on the same computer.
+- On Ubuntu and in containers, the network can often only be closed completely. Tests that start their own server then need `DEVSQUAD_TEST_NETWORK=1`.
+
 ## [0.8.1] - 2026-12-24
 Two gaps in the throwaway copy, found by running DevSquad against deliberately bad generated tests.
 

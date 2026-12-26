@@ -8,7 +8,8 @@ environments) are copied too, so tests find their packages and can't change the 
 copy they are linked, and `changed_dependencies` says if a real one changed. Secret values in .env files are
 replaced with placeholders. Git history and DevSquad's own state are left out. The copy is deleted when the run ends.
 
-It is not a security sandbox: tests run as you, so one that looks for a file outside the copy can reach it.
+Runs are locked in where the computer can do it (see `lock`): they write only in the copy and reach nobody. They can
+still read your files. On Windows, and on Linux older than 5.13, nothing holds them, and the run's log says so.
 """
 
 import os
@@ -21,7 +22,8 @@ from typing import Dict, List, Optional, Tuple
 
 from . import env_files
 from .command_guard import CommandGuard
-from .runner import SandboxRunner, TestRunResult
+from .lock import Lock
+from .runner import LOCK_HINT, REFUSED, SandboxRunner, TestRunResult, lock_in_use
 
 DEPENDENCIES = {"node_modules", ".venv", "venv", "env", "vendor"}
 CACHES = {"__pycache__", ".cache", ".vite"}   # tools write these in the real folders all the time
@@ -144,5 +146,18 @@ class Sandbox:
         # The real project's guard decides, so what you've allowed there applies here too
         # No compiled-module caches: Python checks them by modification time in whole seconds plus size, so a
         # fix the same length as the code it replaces, written in the same second, would run the old code
-        return SandboxRunner(self.path, timeout_s=self.timeout_s, guard=CommandGuard(self.root),
-                             env={"PYTHONDONTWRITEBYTECODE": "1"}, secrets=self.secrets).run_tests(command)
+        temp = pathlib.Path(self._tmp) / "tmp"              # its own temporary folder, gone with the copy
+        temp.mkdir(exist_ok=True)
+        env = {"PYTHONDONTWRITEBYTECODE": "1", **{name: str(temp) for name in ("TMPDIR", "TEMP", "TMP")}}
+        if self.lock.kind:
+            env["GOCACHE"] = str(temp / "go-build")         # Go can't run tests without a cache it may write in
+        result = SandboxRunner(self.path, timeout_s=self.timeout_s, guard=CommandGuard(self.root), env=env, secrets=self.secrets,
+                               writable=[self._tmp]).run_tests(command)
+        if self.lock.kind and not result.passed and REFUSED.search(result.output or ""):
+            result.hit_lock = True
+            result.failure_summary = f"{result.failure_summary or ''}\n{LOCK_HINT}".strip()
+        return result
+
+    @property
+    def lock(self) -> Lock:
+        return lock_in_use()
