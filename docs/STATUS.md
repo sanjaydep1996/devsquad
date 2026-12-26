@@ -1,6 +1,6 @@
 # DevSquad: what works today
 
-Checked against the code on 24 Dec 2026 (version 0.8.1). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
+Checked against the code on 24 Dec 2026 (version 0.8.1), and again for everything that changed on 26 Dec 2026 (version 0.9.0). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
 
 ## How to read the status
 
@@ -10,7 +10,7 @@ Checked against the code on 24 Dec 2026 (version 0.8.1). This page says what eac
 | **Works, needs a model** | Runs for real, but without a local model (Ollama, vLLM or another server on your computer) the agents write template text, and the run is marked unproven. |
 | **Partial** | Does real work, but less than its name suggests. The row says what's missing. |
 | **Simulation** | Practice only. It never runs anything on your project. |
-| **Demo only** | The public page on GitHub Pages: no server, so nothing runs. |
+| **Demo only** | A public page to look at: no server, so nothing runs. |
 
 Two rules hold everywhere (see `tests/test_honest_results.py`):
 
@@ -69,8 +69,9 @@ Two rules hold everywhere (see `tests/test_honest_results.py`):
 | --- | --- | --- |
 | `devsquad up` (standard library server) | Works | The full Studio. |
 | `devsquad up --fastapi` | Partial | 15 routes of the standard server are missing (`/api/dispatch`, `/api/spawn`, `/api/pipeline`, `/api/apply`, `/api/rollback`, `/api/tasks`, `/api/task`, `/api/stream`, `/api/events`, `/api/blast-radius`, `/api/bug-swarm`, `/api/memory`, `/api/memory/ingest`, `/api/sessions`, `/api/worktrees`), so Run a relay, the Review Desk and live events don't work there. Use `devsquad up` for the full Studio. Its tests now run in CI (they used to be skipped). |
-| 3D office look (Blender) | Works | Furniture, floors, facades, rooftops and the tall tower come from `tools/blender/build_office_city.py`. Checked in Chromium by day and night, with `?blender=off`, at phone size and with a file missing (the built-in look stays). The camera stays out of solid things and the fish never overlap anything: checked by scripted zooms and walks, and 5 simulated minutes of swimming. The public demo doesn't have the files, so it shows the built-in look. Not checked on a real phone or GPU. |
-| Public demo (GitHub Pages) | Demo only | The office and panels load, but with no server nothing runs. Panels say "not connected" instead of showing results. |
+| 3D office look (Blender) | Works | Furniture, floors, facades, rooftops and the tall tower come from `tools/blender/build_office_city.py`. Checked in Chromium by day and night, with `?blender=off`, at phone size and with a file missing (the built-in look stays). The camera stays out of solid things and the fish never overlap anything: checked by scripted zooms and walks, and 5 simulated minutes of swimming. Not checked on a real phone or GPU. |
+| [DevSquad Swarm page](https://devsquad-swarm.sanjaydeep22ai.workers.dev) | Demo only | Replays 80 recorded runs as a 3D scene. The AI's answers in them were scripted. Its smoothness hasn't been measured on real phones. |
+| Studio as a public website | Demo only, not online at the moment | Set up in `wrangler.jsonc`. The office and panels load, but with no server nothing runs. Panels say "not connected" instead of showing results. |
 
 ## How this is checked
 

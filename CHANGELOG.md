@@ -3,10 +3,12 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-Several DevSquads can work on one project. It's a first version: tried with copies of a project on one computer, not yet on GitHub.
+## [0.9.0] - 2026-12-26
+Two big changes: tests written by the AI are locked in, and several DevSquads can work on one project.
 
-Generated tests are locked in. Found by the same outside recordings as 0.8.1: a bad generated test could write anywhere you can, and open connections.
+**Before you update:** tests that use the internet, or write outside the project, are now refused when DevSquad runs them. If your project needs that, see `DEVSQUAD_TEST_NETWORK` and `DEVSQUAD_TEST_WRITES` below. Windows has no lock yet.
+
+The lock closes two gaps found by recording 0.8.1 from the outside. The teamwork is a first version: tried with copies of a project on one computer, not yet on GitHub.
 
 ### Fixed
 - **A generated test could change files outside the copy.** It can now write only in the copy, and so can every program it starts. The operating system holds the lock: Landlock on Linux 5.13 or newer, Seatbelt on macOS.
@@ -24,6 +26,7 @@ Generated tests are locked in. Found by the same outside recordings as 0.8.1: a 
 - `DEVSQUAD_TEST_WRITES=/a/folder` and `DEVSQUAD_TEST_NETWORK=1`, for projects whose tests need more.
 
 ### Changed
+- The README opens with DevSquad Swarm: pictures, the recorded test results and a [live demo](https://devsquad-swarm.sanjaydeep22ai.workers.dev). Two links to demo pages that weren't online are gone.
 - Two Studios on one project can't run the same card any more. Once `devsquad swarm` was used in a copy, its Studio also refuses files that others have taken.
 
 ### Known limits
