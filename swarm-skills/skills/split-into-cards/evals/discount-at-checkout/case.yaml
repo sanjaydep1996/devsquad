@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: discount-at-checkout
+expected_outcome: |
+  A plan in waves. The discount calculation is its own new file that can be built at once. Changes to
+  checkout.py wait for the pieces it uses. Shared names are the same in every card. Nothing is added
+  to the board without a yes.
+context:
+  scaffold_script: place-files.sh

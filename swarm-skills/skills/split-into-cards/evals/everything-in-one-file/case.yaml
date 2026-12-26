@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: everything-in-one-file
+expected_outcome: |
+  It says plainly that work in one file can't be done four times as fast, because the cards would wait
+  for each other. It offers one card or separate waves, and lists the README as work by hand.
+context:
+  scaffold_script: place-files.sh

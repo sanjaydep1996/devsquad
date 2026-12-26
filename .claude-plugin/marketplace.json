@@ -1,0 +1,12 @@
+{
+  "name": "devsquad",
+  "owner": { "name": "Sanjaydeep Gowrishankar" },
+  "metadata": { "description": "Skills for working on one project with several DevSquads." },
+  "plugins": [
+    {
+      "name": "devsquad-swarm",
+      "source": "./swarm-skills",
+      "description": "Plan and share work between several DevSquads, so they never get in each other's way."
+    }
+  ]
+}

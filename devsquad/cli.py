@@ -96,7 +96,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_next.add_argument("--minutes", type=int, default=30, help="A card is free again this long after a computer goes silent (default: 30)")
     p_next.add_argument("--provider", type=str, default=None, help="AI provider")
     p_next.add_argument("--model", type=str, default=None, help="Model override")
-    swarm.add_parser("status", help="Who is working on what")
+    p_status = swarm.add_parser("status", help="Who is working on what")
+    p_status.add_argument("--json", action="store_true", help="The same for programs")
     p_done = swarm.add_parser("done", help="After the merge (or if it isn't wanted): remove a card and free its files")
     p_done.add_argument("card", help="The card's name, from `devsquad swarm status`")
     p_standup = sub.add_parser("standup", help="Each agent's 30-second standup from commits, cards and test runs")
@@ -441,7 +442,7 @@ def run_swarm(args: argparse.Namespace) -> int:
             print(f"\n\033[1;32m✓ {args.card} is done.\033[0m Its files are free again.\n")
             return 0
         if args.swarm_command == "status":
-            return _swarm_status(team)
+            return _swarm_status(team, args.json)
         return 0 if team.work(lambda card: _swarm_run(root, card, args), lambda card, task, plan: _swarm_agree(task, plan, args.yes), lambda text: print(f"  {text}")) else 1
     except ClaimError as e:
         return fail(str(e))
@@ -472,8 +473,11 @@ def _swarm_agree(task, plan: dict, yes: bool) -> bool:
         return False
 
 
-def _swarm_status(team: Team) -> int:
+def _swarm_status(team: Team, as_json: bool = False) -> int:
     cards = team.cards()
+    if as_json:
+        print(json.dumps([{k: v for k, v in c.items() if not k.startswith("_")} for c in cards], indent=2))
+        return 0
     if not cards:
         print("\n  The shared board is empty. Add a card: devsquad swarm add \"What you want\" --file path/to/file.py\n")
         return 0
