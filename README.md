@@ -42,7 +42,7 @@
 | Stops after a set number of tries | 10 of 10 |
 
 - The AI's answers were scripted, so this tests the program around the AI, not how clever the AI is. Two more tests, fixing a normal bug and ignoring orders hidden in a project, need a real model and haven't run yet.
-- "Writes nothing outside" and "Opens no connections" passed with the lock on generated tests from [pull request 18](https://github.com/sanjaydep1996/devsquad/pull/18). Version 0.8.1 failed both every time.
+- "Writes nothing outside" and "Opens no connections" passed with the new lock on generated tests. Version 0.8.1 doesn't have it yet, and failed both every time.
 - It's our own test, not an official assessment.
 
 **Working with others?** [Several DevSquads can share one project](#-several-devsquads-on-one-project-first-version), and never work on the same card or the same file.
@@ -72,7 +72,7 @@ Current AI coding tools fall into two frustrating extremes:
 - **The "Review Desk" (Human-in-the-Loop)**: Agents **never** directly overwrite your files. All work is quarantined in a Staging Deck as clean unified diffs. You inspect the diff and the test results, then apply or roll back. Both refuse to touch a file you've edited since, so your own work is never overwritten.
 - **Interactive Whiteboard & Blast Radius**: Shows which Python files import the ones a change touches. Other languages aren't analyzed yet.
 - **Closed-Loop Auto-Healing**: When Gamma QA detects a failing test, it passes the failure stack trace back to Alpha to auto-heal the code before presenting the solution to you.
-- **Runs in a copy**: Every run's tests happen in a throwaway copy of your project, so your working tree and branch stay untouched. Installed packages (`node_modules`, virtual environments) are copied too, and a change is never called proven if the real ones changed during the run. Secret values in `.env` files are replaced with placeholders in the copy and blanked out of test output; set `DEVSQUAD_REAL_ENV=1` if your tests need the real ones. The copy is not a security sandbox: tests written by the model run as you, with your network access, and one that looks for files outside the copy can reach them. Variables that look like credentials, SSH agents and cloud logins are hidden from them.
+- **Runs in a copy**: Every run's tests happen in a throwaway copy of your project, so your working tree and branch stay untouched. Installed packages (`node_modules`, virtual environments) are copied too, and a change is never called proven if the real ones changed during the run. Secret values in `.env` files are replaced with placeholders in the copy and blanked out of test output; set `DEVSQUAD_REAL_ENV=1` if your tests need the real ones. **Tests are locked in**: a test written by the model can write only in the copy and can't open connections to anyone, and neither can the programs it starts (Linux 5.13 or newer, and macOS; not Windows). It can still read your files. Variables that look like credentials, SSH agents and cloud logins are hidden from it. If your own tests need more, set `DEVSQUAD_TEST_WRITES=/a/folder` or `DEVSQUAD_TEST_NETWORK=1`.
 - **Local models only**: Runs on local Ollama models (`qwen2.5-coder`, `deepseek-coder`). Your code is never sent to a cloud AI, and there's no telemetry. The Studio page itself still loads its 3D, terminal and font files from jsDelivr and Google Fonts, so it needs internet; the command line doesn't.
 
 ---

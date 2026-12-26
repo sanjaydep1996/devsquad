@@ -135,6 +135,20 @@ class AutonomousRelay:
             self._log(task, "System", "ENV_HIDDEN", f"The copy has placeholders instead of the secret values in {', '.join(box.hidden_env)}. "
                       "If your tests need the real ones, set DEVSQUAD_REAL_ENV=1.")
 
+    def _say_locked(self, task: StagedTask, box: Sandbox) -> None:
+        """What the lock on test runs does on this computer, in plain words."""
+        said = {"private": "They can write only in the copy, and reach nobody outside this run.", "none": "They can write only in the copy, and can't open connections, not even to a server of their own.",
+                "local": "They can write only in the copy, and connect only to programs on this computer.", "open": "They can write only in the copy. The network is open, because DEVSQUAD_TEST_NETWORK=1."}
+        if box.lock.kind:
+            self._log(task, "System", "LOCKED", f"Test runs are locked in. {said[box.lock.network]}")
+        else:
+            self._log(task, "System", "NOT_LOCKED", "This computer can't lock test runs in, so a generated test can change your files and use the network like any program you start.")
+
+    def _say_if_lock_was_hit(self, task: StagedTask, *results: TestRunResult) -> None:
+        if any(r.hit_lock for r in results):
+            self._log(task, "System", "LOCK_HIT", "A test may have tried to write outside the copy or to open a connection. Both are refused. "
+                      "If your tests need it, set DEVSQUAD_TEST_WRITES=/a/folder or DEVSQUAD_TEST_NETWORK=1.")
+
     def _distrust_if_dependencies_changed(self, task: StagedTask, tdd: Dict[str, Any], changed: List[str]) -> bool:
         """A run during which real installed packages changed isn't proven: the next run may behave differently."""
         if not changed:
@@ -230,6 +244,8 @@ class AutonomousRelay:
                           (f"No tests ran after fix #{heals}." if result.passed else f"Still failing after fix #{heals}."))
             changed = box.changed_dependencies()
             self._say_env_hidden(task, box)
+            self._say_locked(task, box)
+            self._say_if_lock_was_hit(task, red, result)
         task.artifacts[target] = code
         task.diffs = [DiffEngine.create_diff(target, original, code)]
         task.test_result = result
@@ -308,6 +324,7 @@ class AutonomousRelay:
 
         with Sandbox(self.root) as box:
             self._say_env_hidden(task, box)
+            self._say_locked(task, box)
             box.write(t_test, test_code)
             self._log(task, "Gamma", "RED_CHECK", f"Running the new test against today's code: it must fail. ({tdd['red_command']})")
             red = box.run(red_cmd)
@@ -356,6 +373,7 @@ class AutonomousRelay:
                 test_res = box.run(test_cmd)
             tdd["heals"] = heal_attempt
             tdd["green"] = evidence(test_res)
+            self._say_if_lock_was_hit(task, red, test_res)
             changed = box.changed_dependencies()
 
         task.test_result = test_res

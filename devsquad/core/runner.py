@@ -3,15 +3,18 @@
 
 """Subprocess test runner: safely executes test suites and extracts failure diagnostics."""
 
+import contextlib
 import os
 import pathlib
 import re
+import shutil
+import signal
 import subprocess
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from . import env_files
+from . import env_files, lock
 from .command_guard import CommandGuard
 
 
@@ -49,6 +52,17 @@ def green(result: "TestRunResult") -> bool:
     return result.passed and not ran_nothing(result)
 
 
+# What programs say when the lock refuses them
+REFUSED = re.compile(r"Permission ?(denied|Error)|Operation not permitted|EACCES|EPERM|Network is unreachable|ENETUNREACH|EAI_AGAIN|name resolution|Could not resolve host|nodename nor servname")
+LOCK_HINT = ("Test runs are locked in: they can't write outside the copy or open connections to others. "
+             "If that's what failed here, the test has to do without it.")
+
+
+def lock_in_use() -> lock.Lock:
+    """The lock for test runs on this computer, with what the person has opened."""
+    held = lock.probe()
+    return held._replace(network="open") if held.kind and os.environ.get("DEVSQUAD_TEST_NETWORK") == "1" else held
+
 
 @dataclass
 class TestRunResult:
@@ -58,19 +72,21 @@ class TestRunResult:
     command: str
     output: str
     failure_summary: Optional[str] = None
+    hit_lock: bool = False      # it failed, and it looks like the lock refused something
 
 
 class SandboxRunner:
     """Executes local test harnesses with timeouts and structured diagnosis."""
 
     def __init__(self, root: Optional[pathlib.Path] = None, timeout_s: float = 60.0, guard: Optional[CommandGuard] = None,
-                 env: Optional[dict] = None, secrets: Optional[Dict[str, str]] = None):
+                 env: Optional[dict] = None, secrets: Optional[Dict[str, str]] = None, writable: Optional[List[str]] = None):
         self.root = (root or pathlib.Path.cwd()).resolve()
         self.timeout_s = timeout_s
         # Commands are checked against the project's guard; a sandbox copy passes the real project's guard
         self.guard = guard or CommandGuard(self.root)
         self.env = env or {}
         self.secrets = secrets
+        self.writable = writable    # lock the run in: these are the only folders it may write in
 
     def run_tests(self, command: Optional[List[str]] = None) -> TestRunResult:
         """Runs the test suite and captures output, with the project's .env secrets blanked out of it."""
@@ -92,15 +108,7 @@ class SandboxRunner:
             return TestRunResult(passed=False, exit_code=126, duration_s=0.0, command=cmd_str, output=msg, failure_summary=msg)
 
         try:
-            proc = subprocess.run(
-                cmd,
-                cwd=str(self.root),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=self.timeout_s,
-                env={**scrubbed_environ(), **self.env},
-            )
+            proc = self._start(cmd, {**scrubbed_environ(), **self.env})
             duration = time.time() - start
             passed = (proc.returncode == 0)
             output = proc.stdout or ""
@@ -142,6 +150,31 @@ class SandboxRunner:
                 output=f"Subprocess execution error: {e}",
                 failure_summary=str(e),
             )
+
+    def _start(self, cmd: List[str], env: Dict[str, str]) -> subprocess.CompletedProcess:
+        held = lock_in_use() if self.writable is not None else lock.Lock("", "open")
+        if not held.kind:
+            return subprocess.run(cmd, cwd=str(self.root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=self.timeout_s, env=env)
+        if not os.path.dirname(cmd[0]) and not shutil.which(cmd[0], path=env.get("PATH")):
+            raise FileNotFoundError(f"{cmd[0]} not found")
+        extra = [p for p in os.environ.get("DEVSQUAD_TEST_WRITES", "").split(os.pathsep) if p and os.path.isdir(p)]
+        # A session of its own: no way back to your terminal, and whatever it leaves running is stopped with it
+        proc = subprocess.Popen(lock.wrap(cmd, [*self.writable, *extra], held), cwd=str(self.root), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True)
+
+        def stop() -> None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+        try:
+            out, _ = proc.communicate(timeout=self.timeout_s)
+        except subprocess.TimeoutExpired:
+            stop()
+            out, _ = proc.communicate()
+            raise subprocess.TimeoutExpired(cmd, self.timeout_s, output=out) from None
+        finally:
+            stop()
+            proc.wait()
+        return subprocess.CompletedProcess(cmd, proc.returncode, out)
 
     @staticmethod
     def _extract_failure_summary(output: str) -> str:

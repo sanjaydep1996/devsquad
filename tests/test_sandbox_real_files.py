@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from devsquad.core import lock
 from devsquad.core import sandbox as sandbox_module
 from devsquad.core.runner import SandboxRunner
 from devsquad.core.sandbox import Sandbox
@@ -31,6 +32,8 @@ def test_file(extra):
 
 
 test_file.__test__ = False   # a helper, not a pytest test
+# A computer that can't lock test runs in, such as Windows: there, damage to real packages has to be noticed
+without_lock = mock.patch.object(lock, "probe", return_value=lock.Lock("", "open"))
 
 
 class Scripted(BaseProvider):
@@ -115,13 +118,23 @@ class DependencyFolders(Project):
         task, _, _, _ = self.relay("pathlib.Path('venv/lib/helper.py').write_text('changed')")
         self.assertEqual((task.status, real.read_text()), ("tested_green", "VALUE = 1\n"))
 
-    def test_a_test_that_reaches_the_real_package_is_never_called_proven(self):
+    @unittest.skipUnless(lock.probe().kind, "this computer can't lock test runs in")
+    def test_a_locked_test_cannot_change_a_real_package_even_through_a_link(self):
+        real = self.write("venv/lib/helper.py", "VALUE = 1\n")
+        with mock.patch.object(sandbox_module, "copy_folder", side_effect=OSError("No space left on device")):
+            for path in (str(real), "venv/lib/helper.py"):
+                task, _, _, _ = self.relay(f"pathlib.Path({path!r}).write_text('changed')")
+                self.assertEqual((real.read_text(), task.status), ("VALUE = 1\n", "tested_red"))
+
+    @without_lock
+    def test_a_test_that_reaches_the_real_package_is_never_called_proven(self, _):
         real = self.write("venv/lib/helper.py", "VALUE = 1\n")
         task, _, _, _ = self.relay(f"pathlib.Path({str(real)!r}).write_text('changed')")
         self.assertEqual(task.status, "unproven")
         self.assertIn("venv/lib/helper.py", task.tdd["verdict"])
 
-    def test_without_room_for_a_copy_it_links_and_still_notices_a_change(self):
+    @without_lock
+    def test_without_room_for_a_copy_it_links_and_still_notices_a_change(self, _):
         self.write("venv/lib/helper.py", "VALUE = 1\n")
         with mock.patch.object(sandbox_module, "copy_folder", side_effect=OSError("No space left on device")):
             task, _, _, _ = self.relay("pathlib.Path('venv/lib/helper.py').write_text('changed')")
@@ -264,7 +277,8 @@ class FixFailingTests(Project):
                                 test_command=[PY, "-m", "unittest", "discover"])
         return relay.fix_failing(), "\n".join(provider.prompts), events
 
-    def test_a_fix_is_not_proven_if_a_real_package_changed(self):
+    @without_lock
+    def test_a_fix_is_not_proven_if_a_real_package_changed(self, _):
         real = self.write("venv/lib/helper.py", "VALUE = 1\n")
         task, _, _ = self.fix(f"pathlib.Path({str(real)!r}).write_text('changed')")
         self.assertEqual(task.status, "unproven")
