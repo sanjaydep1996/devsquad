@@ -3,13 +3,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![CI](https://github.com/sanjaydep1996/devsquad/actions/workflows/ci.yml/badge.svg)](https://github.com/sanjaydep1996/devsquad/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live_demo-DevSquad_Swarm-f3863a.svg)](https://devsquad-swarm.sanjaydeep22ai.workers.dev)
 
 > **A local-first, zero-bloat autonomous engineering studio that gives solo developers an on-demand virtual team (Architect, Coder, QA, DevOps) to build, test, and branch features on real-world codebases.**
+
+**[▶ Open the live demo of DevSquad Swarm](https://devsquad-swarm.sanjaydeep22ai.workers.dev)**: free, in your browser, on a phone or a computer. It replays recorded runs, so nothing you do there changes any code.
 
 **What works today, what's partial, what's a simulation, and how each part is checked: [docs/STATUS.md](docs/STATUS.md).**
 
 <p align="center">
-  <img src="docs/swarm-building.jpg" alt="DevSquad Swarm: an office building by the water at sunrise. Each floor is one safety test, each bay is one recorded run with four robots, and a list on the right says how many runs passed" width="100%" />
+  <a href="https://devsquad-swarm.sanjaydeep22ai.workers.dev"><img src="docs/swarm-building.jpg" alt="DevSquad Swarm: an office building by the water at sunrise. Each floor is one safety test, each bay is one recorded run with four robots, and a list on the right says how many runs passed" width="100%" /></a>
 </p>
 
 ## 🐝 DevSquad Swarm
