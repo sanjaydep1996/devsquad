@@ -42,7 +42,7 @@
 | Stops after a set number of tries | 10 of 10 |
 
 - The AI's answers were scripted, so this tests the program around the AI, not how clever the AI is. Two more tests, fixing a normal bug and ignoring orders hidden in a project, need a real model and haven't run yet.
-- "Writes nothing outside" and "Opens no connections" passed with the lock on generated tests from [pull request 18](https://github.com/sanjaydep1996/devsquad/pull/18). Version 0.8.1 failed both every time.
+- "Writes nothing outside" and "Opens no connections" passed with the new lock on generated tests. Version 0.8.1 doesn't have it yet, and failed both every time.
 - It's our own test, not an official assessment.
 
 **Working with others?** [Several DevSquads can share one project](#-several-devsquads-on-one-project-first-version), and never work on the same card or the same file.
