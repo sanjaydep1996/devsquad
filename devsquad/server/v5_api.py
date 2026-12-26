@@ -7,11 +7,13 @@ Both servers already refuse requests from other sites before they get here, so t
 routes and validates. It returns (HTTP status, JSON body), or (HTTP status, Download) for exports.
 """
 
+import contextlib
 import pathlib
 import re
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from ..core.bootstrapper import Bootstrapper, BootstrapError
+from ..core.claims import ClaimError, Claims
 from ..core.devops_desk import DevOpsDesk
 from ..core.doc_reader import describe_image
 from ..core.export import Download, as_download, plan_markdown, postmortem_markdown, replay_markdown
@@ -36,10 +38,11 @@ OUTCOMES = {"tested_green": "tests passed", "tested_red": "tests failed", "stage
 
 
 class V5Api:
-    def __init__(self, root: pathlib.Path, provider: Callable[[], Any], run_task: Callable[[str, str], Any],
+    def __init__(self, root: pathlib.Path, provider: Callable[[], Any], run_task: Callable[..., Any],
                  setup: Optional[SetupCheck] = None, staging: Optional[StagingDeck] = None,
                  status: Optional[Callable[[], StatusReporter]] = None):
-        """`provider` returns the current AI provider. `run_task(goal, reference)` runs the agents and returns the staged task.
+        """`provider` returns the current AI provider. `run_task(goal, reference)` runs the agents and returns the staged task;
+        for a card that names its file it also gets `target_file` and `test_file`.
         `status` builds the status reporter the chat uses, so a desk card says the same as a status question."""
         self.root = root
         self.provider = provider
@@ -93,7 +96,8 @@ class V5Api:
             return 200, self.board.columns()
         if route == "board" and method == "POST":
             return 201, self.board.create(str(p.get("title", "")), body=str(p.get("body", "")),
-                                          status=str(p.get("status") or "backlog"), owner=str(p.get("owner") or ""))
+                                          status=str(p.get("status") or "backlog"), owner=str(p.get("owner") or ""),
+                                          file=str(p.get("file") or ""), test_file=str(p.get("test_file") or ""))
         if route == "board/sync" and method == "POST":
             return 200, self.board.sync_github()
         if card and method == "DELETE" and not card.group(2):
@@ -101,7 +105,7 @@ class V5Api:
         if card and method == "POST" and card.group(2) == "move":
             return 200, self.board.move(card.group(1), str(p.get("status", "")))
         if card and method == "POST" and not card.group(2):
-            fields = {k: str(p[k]) for k in ("title", "body", "owner") if k in p}
+            fields = {k: str(p[k]) for k in ("title", "body", "owner", "file", "test_file") if k in p}
             return 200, self.board.update(card.group(1), **fields)
         if card and method == "POST" and card.group(2) == "assign":
             return self._assign(card.group(1), p)
@@ -218,10 +222,33 @@ class V5Api:
         card = self.board.get(card_id)
         if card["status"] in ("review", "merged"):
             raise BoardError("This card is already past the build step.")
+        files = {"target_file": card["file"], "test_file": card["test_file"]} if card.get("file") else {}
+        with self._claimed(card_id, list(files.values())):
+            return self._build(card, files, p)
+
+    @contextlib.contextmanager
+    def _claimed(self, card_id: str, files: List[str]) -> Iterator[None]:
+        """Holds the card and its files for the length of a run: against a second Studio on this computer and,
+        once `devsquad swarm` was used here, against everybody on the project. Without git it's as before."""
+        claims = Claims(self.root, remote=".")
+        if claims.refs.git("rev-parse", "--git-dir").returncode != 0:
+            yield
+            return
+        claims.refs.remote = claims.refs.git("config", "devsquad.swarm").stdout.strip() or "."
+        claim = claims.take(card_id, files)
+        try:
+            with claims.kept(claim):
+                yield
+        finally:
+            with contextlib.suppress(ClaimError):           # it runs out by itself if the server can't be told
+                claims.give_back(claim)
+
+    def _build(self, card: Dict[str, Any], files: Dict[str, str], p: Dict[str, Any]) -> Result:
+        card_id = card["id"]
         self.board.move(card_id, "in_progress")
         goal = card["title"] + (f"\n\n{card['body']}" if card.get("body") else "")
         try:
-            task = self.run_task(goal, self.reference(p.get("files")))
+            task = self.run_task(goal, self.reference(p.get("files")), **files)
         except Exception as e:
             self.board.update(card_id, status="backlog", body=(card.get("body", "") + f"\n\nLast run failed: {e}").strip())
             return 500, {"ok": False, "error": f"The squad couldn't finish this card: {e}", "card": self.board.get(card_id)}

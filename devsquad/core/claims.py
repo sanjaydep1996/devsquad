@@ -83,11 +83,19 @@ def clean_files(files: Iterable[str]) -> List[str]:
             raise ClaimError(f"{p} is private to each computer, so a card can't change it.")
         if str(p) not in out:
             out.append(str(p))
-    if not out:
-        raise ClaimError("A shared card has to name the file it changes.")
     if len(out) > MAX_FILES:
         raise ClaimError(f"A card can name {MAX_FILES} files at most.")
     return out
+
+
+def test_for(path: str) -> str:
+    """Where the test of a file goes when nobody says."""
+    p = pathlib.PurePosixPath(path)
+    if p.suffix == ".py":
+        return f"tests/test_{p.stem}.py"
+    if p.suffix in (".js", ".jsx", ".ts", ".tsx", ".mjs"):
+        return f"tests/{p.stem}.test{p.suffix}"
+    raise ClaimError(f"Say which test file belongs to {plain(path)}.")
 
 
 class GitRefs:
@@ -108,7 +116,7 @@ class GitRefs:
             raise ClaimError("The project's git server didn't answer in time.") from None
 
     @staticmethod
-    def _why(result: subprocess.CompletedProcess) -> str:
+    def why(result: subprocess.CompletedProcess) -> str:
         lines = [l for l in (result.stderr or result.stdout or "").splitlines() if l.strip()]
         return plain(next((l for l in lines if "fatal" in l or "rejected" in l), lines[-1] if lines else "no reason given"), 200)
 
@@ -116,7 +124,7 @@ class GitRefs:
         """Every entry on the server now: {name: version}."""
         out = self.git("ls-remote", self.remote, f"{ROOT}*")
         if out.returncode != 0:
-            raise ClaimError(f"The project's git server can't be reached: {self._why(out)}")
+            raise ClaimError(f"The project's git server can't be reached: {self.why(out)}")
         return {name: sha for sha, _, name in (line.partition("\t") for line in out.stdout.splitlines())}
 
     def read(self, name: str, sha: str) -> Optional[Dict[str, Any]]:
@@ -135,13 +143,28 @@ class GitRefs:
                 return data
         return None
 
+    def read_all(self, there: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
+        """What all these entries say. Damaged ones are left out."""
+        missing = [name for name, sha in there.items() if self.git("cat-file", "-e", sha).returncode != 0]
+        if missing:
+            self.git("fetch", "-q", "--no-tags", "--no-write-fetch-head", self.remote, *missing)
+        out = {}
+        for name, sha in there.items():
+            try:
+                data = self.read(name, sha)
+            except ClaimError:
+                data = None
+            if data:
+                out[name] = data
+        return out
+
     def write(self, data: Dict[str, Any]) -> str:
         """Prepares an entry. Nothing is sent until `change`."""
         version = ""
         for args, text in ((("hash-object", "-w", "--stdin"), json.dumps(data)), (("mktree",), "100644 blob {}\tentry.json\n"), (("commit-tree", "{}", "-m", "DevSquad"), None)):
             out = self.git(*(a.format(version) for a in args), text=text.format(version) if text and "{}" in text and args[0] == "mktree" else text)
             if out.returncode != 0:
-                raise ClaimError(f"Git couldn't save the entry: {self._why(out)}")
+                raise ClaimError(f"Git couldn't save the entry: {self.why(out)}")
             version = out.stdout.strip()
         return version
 
@@ -153,8 +176,8 @@ class GitRefs:
         if out.returncode == 0:
             return ""
         if any(line.startswith("!") for line in out.stdout.splitlines()):
-            return self._why(out)
-        raise ClaimError(f"The project's git server can't be reached: {self._why(out)}")
+            return self.why(out)
+        raise ClaimError(f"The project's git server can't be reached: {self.why(out)}")
 
 
 class Claims:
@@ -198,7 +221,7 @@ class Claims:
             held = self.refs.read(name, there[name])
             if held is None:
                 return None
-            if not self._ran_out(held):
+            if not self.ran_out(held):
                 raise Taken(self._who(held, path))
             for left in self._names(held):                  # the rest of a claim that ran out goes with it
                 if there.get(left) == there[name]:
@@ -212,7 +235,7 @@ class Claims:
     def _entry(self, claim: Claim, by: str, **more: Any) -> Dict[str, Any]:
         return {"card": claim.card, "files": claim.files, "by": by, "token": claim.token, "state": "working", "until": claim.until, **more}
 
-    def _ran_out(self, held: Dict[str, Any]) -> bool:
+    def ran_out(self, held: Dict[str, Any]) -> bool:
         until = held.get("until")
         return held.get("state") == "working" and isinstance(until, (int, float)) and until + self.grace < self._clock()
 
@@ -242,6 +265,19 @@ class Claims:
             claim.sha = sha
         claim.lost = True
         raise Lost(f"Card {claim.card} isn't yours any more: the time ran out and someone else took over.")
+
+    def finish(self, card: str, also: Iterable[Tuple[str, Optional[str], str]] = ()) -> None:
+        """Frees a card's files after the review, whoever did the work. Refused while someone is working on it."""
+        for _ in range(3):
+            there = self.refs.all()
+            held = self.refs.read(card_ref(card), there[card_ref(card)]) if card_ref(card) in there else None
+            if held and held.get("state") != "review" and not self.ran_out(held):
+                raise Taken(self._who(held, None))
+            names = {card_ref(card), *(self._names(held) if held else [])}
+            changes = [*also, *((n, None, there[n]) for n in names if there.get(n) and there[n] == there.get(card_ref(card)))]
+            if not changes or not self.refs.change(changes):
+                return
+        raise ClaimError("The card changed at the same moment. Try again.")
 
     def renew(self, claim: Claim) -> None:
         until = self._clock() + self.lease

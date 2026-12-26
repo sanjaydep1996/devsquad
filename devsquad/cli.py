@@ -9,15 +9,18 @@ import json
 import os
 import pathlib
 import sys
+import time
 import webbrowser
 from typing import List, Optional
 
 from . import __version__
+from .core.claims import ClaimError, Claims
 from .core.context import RepoContextEngine
 from .core.diff import DiffEngine
 from .core.staging import StagingDeck
 from .llm.factory import get_provider
 from .runtime.relay import AutonomousRelay
+from .runtime.team import Team
 from .server.server import start_studio_server
 
 
@@ -81,6 +84,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_deps = sub.add_parser("deps", help="Check dependency licenses against the project's (exits 1 on a copyleft conflict)")
     p_deps.add_argument("--sbom", metavar="FILE", help="Also write a CycloneDX 1.5 SBOM to FILE")
     sub.add_parser("uae-scan", help="Find Emirates IDs, UAE IBANs, mobiles and TRNs in the code (exits 1 if any)")
+    p_swarm = sub.add_parser("swarm", help="Several DevSquads on one project: share a board, and never work on the same card or file")
+    swarm = p_swarm.add_subparsers(dest="swarm_command", required=True)
+    p_add = swarm.add_parser("add", help="Put a card on the shared board")
+    p_add.add_argument("title", help="What you want built")
+    p_add.add_argument("--file", required=True, help="The file this card changes. Nobody else can change it meanwhile")
+    p_add.add_argument("--test-file", default="", help="Its test file (default: tests/test_<name>.py)")
+    p_add.add_argument("--body", default="", help="Anything else the agents should know")
+    p_next = swarm.add_parser("next", help="Take a free card, run the agents on it, and hand in proven work as a branch")
+    p_next.add_argument("--yes", action="store_true", help="Push proven work without asking")
+    p_next.add_argument("--minutes", type=int, default=30, help="A card is free again this long after a computer goes silent (default: 30)")
+    p_next.add_argument("--provider", type=str, default=None, help="AI provider")
+    p_next.add_argument("--model", type=str, default=None, help="Model override")
+    swarm.add_parser("status", help="Who is working on what")
+    p_done = swarm.add_parser("done", help="After the merge (or if it isn't wanted): remove a card and free its files")
+    p_done.add_argument("card", help="The card's name, from `devsquad swarm status`")
     p_standup = sub.add_parser("standup", help="Each agent's 30-second standup from commits, cards and test runs")
     p_standup.add_argument("--hours", type=int, default=36, help="Look back this many hours (default: 36)")
     p_data = sub.add_parser("testdata", help="Seed data from SQL CREATE TABLEs or Pydantic models, saved to .devsquad/synthetic/")
@@ -401,6 +419,74 @@ def run_testdata(args) -> int:
     return 0
 
 
+def run_swarm(args: argparse.Namespace) -> int:
+    """Several DevSquads on one project. The shared board lives on the project's git server ("origin")."""
+    claims = Claims(pathlib.Path.cwd())
+    try:
+        top = claims.refs.git("rev-parse", "--show-toplevel")
+        if top.returncode != 0:
+            raise ClaimError("This folder isn't a git project. Sharing work needs one.")
+        root = pathlib.Path(top.stdout.strip())
+        if claims.refs.git("remote", "get-url", "origin").returncode != 0:
+            raise ClaimError("This project has no shared git server called 'origin', so there is nobody to share with yet.")
+        if args.swarm_command == "next" and not 5 <= args.minutes <= 240:
+            raise ClaimError("--minutes has to be between 5 and 240.")
+        team = Team(root, Claims(root, lease=getattr(args, "minutes", 30) * 60.0))
+        if args.swarm_command == "add":
+            card = team.add(args.title, args.file, args.test_file, args.body)
+            print(f"\n\033[1;32m✓ On the shared board:\033[0m {card['id']}\n  Changes {card['file']} and {card['test_file']}\n")
+            return 0
+        if args.swarm_command == "done":
+            team.done(args.card)
+            print(f"\n\033[1;32m✓ {args.card} is done.\033[0m Its files are free again.\n")
+            return 0
+        if args.swarm_command == "status":
+            return _swarm_status(team)
+        return 0 if team.work(lambda card: _swarm_run(root, card, args), lambda card, task, plan: _swarm_agree(task, plan, args.yes), lambda text: print(f"  {text}")) else 1
+    except ClaimError as e:
+        return fail(str(e))
+    except KeyboardInterrupt:
+        return fail("Stopped. Nothing was pushed, and the card is free again.", code=130)
+    except Exception as e:
+        return fail(f"The run failed, and the card is free again: {e}")
+
+
+def _swarm_run(root: pathlib.Path, card: dict, args: argparse.Namespace):
+    provider = get_provider(provider_type=args.provider, model=args.model)
+    relay = AutonomousRelay(provider=provider, root=root, event_callback=lambda agent, event, data: print(f"  [{agent}] {data.get('message', event)}"))
+    return relay.run_task(goal=card["title"] + (f"\n\n{card['body']}" if card["body"] else ""), target_file=card["file"], test_file=card["test_file"])
+
+
+def _swarm_agree(task, plan: dict, yes: bool) -> bool:
+    print(f"\n  Proven: {(task.tdd or {}).get('verdict', '')}")
+    for d in task.diffs:
+        print(f"\n  \033[1m{d.file_path}\033[0m (+{d.additions} -{d.deletions})")
+        for line in (d.patch_text or "").splitlines()[:40]:
+            print(f"     {line}")
+    if yes:
+        return True
+    then = " and open a pull request" if plan["can_open_pr"] else ""
+    try:
+        return input(f"\n  Push this to {plan['remote']} as {plan['branch']}{then}? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:                                        # nobody is there to answer
+        return False
+
+
+def _swarm_status(team: Team) -> int:
+    cards = team.cards()
+    if not cards:
+        print("\n  The shared board is empty. Add a card: devsquad swarm add \"What you want\" --file path/to/file.py\n")
+        return 0
+    print()
+    for c in cards:
+        clock = f" until {time.strftime('%H:%M', time.localtime(c['until']))}" if isinstance(c.get("until"), (int, float)) else ""
+        say = {"free": "free", "working": f"{c.get('holder')} is working on it{clock}", "review": f"waiting for review: {c.get('holder')} pushed {c.get('branch')}",
+               "waiting": f"waits for {c.get('holder_card')}, which changes the same file", "stuck": f"needs a person: {c['tries']} tries weren't proven", "unreadable": "can't be read, so nobody will take it"}[c["state"]]
+        print(f"  \033[1m{c['id']}\033[0m  {c['title']}\n    {c.get('file', '')}  [{say}]" + (f"\n    Last time: {c['note']}" if c["note"] else ""))
+    print()
+    return 0
+
+
 def main(args: Optional[List[str]] = None) -> int:
     parser = build_parser()
     parsed = parser.parse_args(args)
@@ -429,6 +515,8 @@ def main(args: Optional[List[str]] = None) -> int:
         return run_deps(parsed)
     elif parsed.command == "uae-scan":
         return run_uae_scan(parsed)
+    elif parsed.command == "swarm":
+        return run_swarm(parsed)
     elif parsed.command == "standup":
         return run_standup(parsed)
     elif parsed.command == "testdata":

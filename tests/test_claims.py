@@ -33,6 +33,8 @@ class Shared(unittest.TestCase):
         git(first, "init", "-q", "-b", "main")
         self.sign(first, "Start")
         (first / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+        (first / "tests").mkdir()
+        (first / "tests" / "__init__.py").write_text("")
         git(first, "add", "-A")
         git(first, "commit", "-qm", "start")
         self.hub = self.top / "hub.git"
@@ -103,60 +105,81 @@ class ClaimTests(Shared):
             [t.join() for t in threads]
             self.assertEqual(len(won), 1, f"round {n}")
 
+    def at(self, folder, **more):
+        """Claims whose clock is moved by hand, so a slow computer can't change the outcome."""
+        return Claims(folder, lease=600, grace=60, clock=lambda: self.now, **more)
+
     def test_a_claim_that_ran_out_can_be_taken_over(self):
-        old = Claims(self.ana, lease=1, grace=0).take("card-1", ["calc.py"])
-        with self.assertRaises(Taken):
-            Claims(self.ben, grace=0).take("card-1", ["calc.py"])
-        time.sleep(1.1)
-        Claims(self.ben, grace=0).take("card-1", ["calc.py"])
+        self.now = 1000.0
+        old = self.at(self.ana).take("card-1", ["calc.py"])
+        for self.now in (1599.0, 1659.0):                   # still in time, then within the allowance for clocks that differ
+            with self.assertRaises(Taken):
+                self.at(self.ben).take("card-1", ["calc.py"])
+        self.now = 1661.0
+        self.at(self.ben).take("card-1", ["calc.py"])
         with self.assertRaises(Lost):
-            Claims(self.ana, lease=1, grace=0).renew(old)
+            self.at(self.ana).renew(old)
 
     def test_a_file_of_a_claim_that_ran_out_is_free_for_another_card(self):
-        old = Claims(self.ana, lease=1, grace=0).take("card-1", ["calc.py"])
-        time.sleep(1.1)
-        Claims(self.ben, grace=0).take("card-2", ["calc.py"])
+        self.now = 1000.0
+        old = self.at(self.ana).take("card-1", ["calc.py", "tests/test_calc.py"])
+        self.now = 1661.0
+        self.at(self.ben).take("card-2", ["calc.py"])
         with self.assertRaises(Lost):
-            Claims(self.ana, lease=1, grace=0).renew(old)
+            self.at(self.ana).renew(old)
+        self.at(self.ana).take("card-3", ["tests/test_calc.py"])
+
+    def test_the_owner_stops_before_others_may_start(self):
+        self.now = 1000.0
+        mine = self.at(self.ana)
+        claim = mine.take("card-1", ["calc.py"])
+        self.now = 1599.0
+        self.assertTrue(mine.holds(claim))
+        self.now = 1601.0
+        self.assertFalse(mine.holds(claim))
+        with self.assertRaises(Taken):
+            self.at(self.ben).take("card-1", ["calc.py"])
 
     def test_a_renewed_claim_stays_taken(self):
-        mine = Claims(self.ana, lease=2, grace=0)
+        self.now = 1000.0
+        mine = self.at(self.ana)
         claim = mine.take("card-1", ["calc.py"])
-        time.sleep(1.2)
+        self.now = 1500.0
         mine.renew(claim)
-        time.sleep(1.2)
+        self.now = 1700.0
         with self.assertRaises(Taken):
-            Claims(self.ben, grace=0).take("card-1", ["calc.py"])
+            self.at(self.ben).take("card-1", ["calc.py"])
+
+    def test_work_waiting_for_review_never_runs_out(self):
+        self.now = 1000.0
+        mine = self.at(self.ana)
+        mine.to_review(mine.take("card-1", ["calc.py"]), "swarm/card-1")
+        self.now = 1e9
+        with self.assertRaises(Taken) as caught:
+            self.at(self.ben).take("card-2", ["calc.py"])
+        self.assertIn("review", str(caught.exception))
 
     def test_a_claim_is_kept_alive_while_the_work_goes_on(self):
-        mine = Claims(self.ana, lease=1.5, grace=0)
+        mine = Claims(self.ana, lease=4, grace=0)
         with mine.kept(mine.take("card-1", ["calc.py"])) as claim:
-            time.sleep(3)
+            time.sleep(6)
             with self.assertRaises(Taken):
                 Claims(self.ben, grace=0).take("card-1", ["calc.py"])
             self.assertTrue(mine.holds(claim))
 
     def test_a_program_that_is_killed_frees_its_card_after_the_time_limit(self):
-        code = ("import sys, time; from devsquad.core.claims import Claims; c = Claims(sys.argv[1], lease=2, grace=0)\n"
+        code = ("import sys, time; from devsquad.core.claims import Claims; c = Claims(sys.argv[1], lease=4, grace=0)\n"
                 "with c.kept(c.take('card-1', ['calc.py'])): print('working', flush=True); time.sleep(60)")
         p = subprocess.Popen([sys.executable, "-c", code, str(self.ana)], cwd=REPO, stdout=subprocess.PIPE, text=True)
         self.addCleanup(p.stdout.close)
         self.assertEqual(p.stdout.readline().strip(), "working")
-        time.sleep(3)                                       # longer than the limit: it is alive, so it is still taken
+        time.sleep(6)                                       # longer than the limit: it is alive, so it is still taken
         with self.assertRaises(Taken):
             Claims(self.ben, grace=0).take("card-1", ["calc.py"])
         p.kill()
         p.wait()
-        time.sleep(2.2)
+        time.sleep(4.3)
         Claims(self.ben, grace=0).take("card-1", ["calc.py"])
-
-    def test_work_waiting_for_review_never_runs_out(self):
-        mine = Claims(self.ana, lease=1, grace=0)
-        mine.to_review(mine.take("card-1", ["calc.py"]), "swarm/card-1")
-        time.sleep(1.2)
-        with self.assertRaises(Taken) as caught:
-            Claims(self.ben, grace=0).take("card-2", ["calc.py"])
-        self.assertIn("review", str(caught.exception))
 
     def test_without_the_server_nothing_is_claimed(self):
         shutil.move(str(self.hub), str(self.top / "gone"))
