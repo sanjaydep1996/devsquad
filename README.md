@@ -417,6 +417,15 @@ devsquad swarm done add-subtract-to-the-calculator-1a2b3c            # after the
 - **What the others can see**: a card's title, text, files and your git name, and the branch you push. Not your `.env`, your alert tokens or your allowed commands.
 - **It stops before it starts** when your copy is older than the shared one, when you have commits you haven't pushed, or when the git server can't be reached.
 
+**Got a big request?** Let Claude split it into cards that don't get in each other's way. In Claude Code:
+
+```
+/plugin marketplace add sanjaydep1996/devsquad
+/plugin install devsquad-swarm@devsquad
+```
+
+Then ask: *"Split this into cards for the swarm: customers can use a discount code at checkout."* You see the plan first, and nothing goes on the board before you say yes. More in [swarm-skills](swarm-skills/README.md).
+
 It's for people who trust each other: anyone who can push to the project can add cards, and the agents work from their text. It was tested with separate copies and a git server on one computer. GitHub, a real model and more than two people at once haven't been tried yet.
 
 ## 🌐 Free demo website on Cloudflare

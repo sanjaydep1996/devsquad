@@ -12,6 +12,9 @@ Several DevSquads can work on one project. It's a first version: tried with copi
 - A card is free again when a computer goes silent for 30 minutes (`--minutes`). After three tries that weren't proven it waits for a person.
 - A task board card can name the file it changes (`file`, `test_file`), and the run then changes that file.
 
+- **Skills for Claude, installable as a plugin** (`swarm-skills/`). The first one, `split-into-cards`, turns a big request into cards that several DevSquads can build at the same time. A script refuses plans that would collide, and adds one wave at a time.
+- `devsquad swarm status --json`, for programs.
+
 ### Changed
 - Two Studios on one project can't run the same card any more. Once `devsquad swarm` was used in a copy, its Studio also refuses files that others have taken.
 

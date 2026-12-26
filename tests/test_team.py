@@ -6,6 +6,7 @@
 import contextlib
 import functools
 import io
+import json
 import os
 import pathlib
 import shutil
@@ -267,6 +268,12 @@ class NextTests(Swarm):
         self.assertEqual(code, 0)
         self.assertIn("Add subtract", said)
         self.assertIn("Ben", said)
+
+    def test_status_for_programs(self):
+        self.add()
+        code, said = self.swarm(self.ben, "status", "--json")
+        card = json.loads(said)[0]
+        self.assertEqual((code, card["title"], card["file"], card["state"]), (0, "Add subtract", "calc.py", "free"))
 
     def test_nothing_private_is_ever_pushed(self):
         (self.ana / ".gitignore").write_text(".env\n")
