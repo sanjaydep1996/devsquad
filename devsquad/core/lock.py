@@ -138,7 +138,9 @@ def _seatbelt(network: str, writable: List[str]) -> str:
              "(allow file-write* " + " ".join([*(f"(subpath {quote(w)})" for w in writable), *(f'(literal "{d}")' for d in DEVICES), '(literal "/dev/dtracehelper")', '(regex #"^/dev/(ttys|pty|fd/)")']) + ")"]
     if network != "open":
         own = " ".join(f"(subpath {quote(w)})" for w in writable)
-        rules += ["(deny network*)", '(allow network* (local ip "localhost:*"))', '(allow network* (remote ip "localhost:*"))', *([f"(allow network* {own})"] if own else [])]
+        # Not `network*` with `local ip`: that also matches calls to the internet, whose own end isn't fixed yet
+        rules += ["(deny network*)", '(allow network-bind (local ip "localhost:*"))', '(allow network-inbound (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))',
+                  *([f"(allow network* {own})"] if own else [])]
     return "\n".join(rules)
 
 

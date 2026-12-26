@@ -63,6 +63,7 @@ class Sandbox:
         self.timeout_s = timeout_s
         self.path: Optional[pathlib.Path] = None
         self._tmp: Optional[str] = None
+        self._short: Optional[str] = None
         self._before: Dict[str, Dict[str, Tuple[int, int]]] = {}
         self.secrets: Dict[str, str] = {}      # {value: name}, blanked out of what the tests print
         self.hidden_env: List[str] = []        # .env files whose secrets were replaced in the copy
@@ -127,8 +128,9 @@ class Sandbox:
         return out
 
     def __exit__(self, *exc) -> None:
-        if self._tmp:
-            shutil.rmtree(self._tmp, ignore_errors=True)
+        for folder in (self._tmp, self._short):
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
 
     def write(self, rel: str, content: str) -> None:
         target = (self.path / rel).resolve()
@@ -146,17 +148,26 @@ class Sandbox:
         # The real project's guard decides, so what you've allowed there applies here too
         # No compiled-module caches: Python checks them by modification time in whole seconds plus size, so a
         # fix the same length as the code it replaces, written in the same second, would run the old code
-        temp = pathlib.Path(self._tmp) / "tmp"              # its own temporary folder, gone with the copy
-        temp.mkdir(exist_ok=True)
+        temp = self._temp_folder()
         env = {"PYTHONDONTWRITEBYTECODE": "1", **{name: str(temp) for name in ("TMPDIR", "TEMP", "TMP")}}
         if self.lock.kind:
             env["GOCACHE"] = str(temp / "go-build")         # Go can't run tests without a cache it may write in
         result = SandboxRunner(self.path, timeout_s=self.timeout_s, guard=CommandGuard(self.root), env=env, secrets=self.secrets,
-                               writable=[self._tmp]).run_tests(command)
+                               writable=[self._tmp, str(temp)]).run_tests(command)
         if self.lock.kind and not result.passed and REFUSED.search(result.output or ""):
             result.hit_lock = True
             result.failure_summary = f"{result.failure_summary or ''}\n{LOCK_HINT}".strip()
         return result
+
+    def _temp_folder(self) -> pathlib.Path:
+        """The run's own temporary folder, gone with the copy. The path of a socket file may have about 100
+        characters, and a Mac's temporary folder is so long that a folder in the copy would leave no room."""
+        temp = pathlib.Path(self._tmp) / "tmp"
+        if len(str(temp)) > 70 and os.path.isdir("/tmp"):
+            self._short = self._short or tempfile.mkdtemp(prefix="ds-", dir="/tmp")
+            return pathlib.Path(self._short)
+        temp.mkdir(exist_ok=True)
+        return temp
 
     @property
     def lock(self) -> Lock:

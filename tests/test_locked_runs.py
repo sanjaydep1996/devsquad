@@ -89,6 +89,20 @@ class LockedRunTests(unittest.TestCase):
         self.assertIn("all fine", r.output)
         self.assertTrue(r.passed, r.output)
 
+    def test_a_long_temporary_folder_does_not_break_local_sockets(self):
+        """As on every Mac: the path of a socket file may have about 100 characters."""
+        long = self.top / ("t" * 60) / ("u" * 40)
+        long.mkdir(parents=True)
+        with mock.patch.object(tempfile, "tempdir", str(long)):
+            r = self.run_code("""
+                import multiprocessing, os, tempfile
+                if __name__ == '__main__':
+                    print('IN', tempfile.gettempdir())
+                    with multiprocessing.Manager() as m: print(list(m.list([7])))
+                """)
+        self.assertIn("[7]", r.output)
+        self.assertFalse(os.path.exists(r.output.split("IN ")[1].splitlines()[0]), "it's deleted with the copy")
+
     # ----- connections -----
     def listener(self):
         """A program on this computer that notices every caller."""
