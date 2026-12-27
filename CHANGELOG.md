@@ -8,7 +8,7 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 
 ### Added
 - **Swarm, a new entry in the Studio's menu.** It takes the office's place. The menu, the buttons at the top and the chat stay where they are. You give DevSquad a task as always, and the robots build one shape for each step: a ball for the plan, a wall for the tests, a tower for the code, a wheel when a failed test is being repaired, an eye for the review, a hand for packing up, and a giant at the end.
-- **Every shape stands for a step that DevSquad recorded**, and stays for at least four seconds. When a run is faster than the show, the show catches up, but it never leaves out a repair. A run that isn't proven, or that stopped, is shown as just that, with the reason.
+- **Every shape stands for a step that DevSquad recorded**, and stays for at least four seconds. When a run is faster than the show, the show catches up, and it never leaves out a repair of the run on show. A run that isn't proven, or that stopped, is shown as just that, with the reason.
 - **Click a robot** to read what each of the four agents said. **My runs** lists your runs, and each finished one lights a room of the building. A click on either shows the run again. At the end a button opens the Review Desk, where you decide as before.
 - Runs from the command line and from `devsquad swarm next` show up too. **Full screen** shows the Swarm alone.
 - Before your first run it plays the 80 recordings of the [public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev), labelled "Example, not your runs".
@@ -24,7 +24,8 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 ### Fixed
 - **The chat lost a question and its answer** when you opened "AI Agents" and came back. Every agent now has a conversation of their own, and nothing in it is deleted.
 - **The window comes back by itself** when DevSquad was stopped and started again. Before, the chat stayed disconnected until you reloaded the page.
-- **The chat said "Nothing ran. The office server isn't running"** when a run had failed, and when DevSquad was stopped in the middle of one. It now gives the run's own reason, or says that the connection broke.
+- **The chat said "Nothing ran. The office server isn't running"** when a run had failed, and when DevSquad was stopped in the middle of one. It now gives the run's own reason. When the connection broke, it says so, and where to look.
+- **The chat said only "Done." for a run that wasn't proven**, also when its tests still failed. It now says "Not proven." with the reason. The relay window uses the same words, and it no longer calls a run failed when only the connection broke.
 - The card beside the chat said "Model: Not connected" although DevSquad was there, and "Idle" while the agent was working.
 - The Review Desk's button didn't count a run that had just finished.
 - `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server can't take tasks.
@@ -33,11 +34,10 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 - A JavaScript project with a folder called `test` or `tests` got pytest, which found no tests. It now runs its own `npm test`.
 
 ### Known limits
-- **Tried with a stand-in for the AI model**, which has its answers ready, and in Chromium on Linux without a graphics card. A real AI model, a Mac, Safari and Firefox haven't been tried, and Windows hasn't either.
-- How much the open Swarm slows a run down hasn't been measured yet on a Mac with 8 GB.
+- **Tried with a stand-in for the AI model**, which has its answers ready, and in Chromium on Linux without a graphics card. It was also opened in Chrome on a Mac, but no run has been watched there yet, and nobody has measured there how smooth it is or how much it slows a run down. A real AI model, Safari, Firefox and Windows haven't been tried.
 - Without a graphics card the whole window is slow while the Swarm is open. In our tests, typing in the chat took about a second for each letter.
 - It shows the runs on this computer. What teammates' computers are doing isn't shown.
-- A run of less than about three seconds only lights its room.
+- A run that begins and ends within a few seconds, or while the one before it is still being shown, only lights its room.
 - When DevSquad itself is stopped in the middle of a run, the page says after five minutes that there's no news. Until then the run counts as going on, and a new run waits behind the button "Show the other run".
 - On a phone the Swarm's place is small. Full screen shows everything.
 - With `devsquad up --fastapi` no tasks can be given. The Swarm opens there and shows runs from the command line.

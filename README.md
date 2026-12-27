@@ -35,12 +35,12 @@
   <img src="docs/swarm-view-proven.jpg" alt="The same run at its end. The Swarm says: Proven. Your change is ready for you. A giant with sunglasses, made of all 320 robots, gives a thumbs up, and a button opens the Review Desk" width="100%" />
 </p>
 
-- **Nothing is made up.** Every shape stands for a step that DevSquad recorded. A shape stays for at least four seconds. When a run is faster than that, the show catches up, but it never leaves out a repair.
+- **Nothing is made up.** Every shape stands for a step that DevSquad recorded. A shape stays for at least four seconds. When a run is faster than that, the show catches up, and it never leaves out a repair of the run on show. A run that begins and ends within a few seconds, or while the one before it is still being shown, only lights its room.
 - **Click a robot** to read what each of the four agents said. **My runs** lists your runs, and each finished one lights a room of the building. Click it to see the run again.
 - **You decide on the Review Desk, as before.** A button takes you there at the end.
 - Runs from the command line show up too. Before your first run, it plays the 80 recordings of the [public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev), labelled "Example, not your runs".
 - **What it needs:** `devsquad up` and a browser with 3D graphics (WebGL). Without 3D, the same story is told in words. The page loads nothing from the internet, and the 3D office rests while it's open.
-- **Not tried yet:** a real AI model (the pictures show a real run with a stand-in for the model), a Mac, Safari, Firefox and Windows. More in [docs/STATUS.md](docs/STATUS.md).
+- **Not tried yet:** a real AI model (the pictures show a real run with a stand-in for the model), Safari, Firefox and Windows. It was opened in Chrome on a Mac, but no run has been watched there yet, and its speed there hasn't been measured. More in [docs/STATUS.md](docs/STATUS.md).
 
 ## 🐝 DevSquad Swarm, the public page
 
@@ -522,7 +522,7 @@ To publish it (once, by the repository owner):
 
 To try the same build locally: `npx wrangler dev` (serves http://localhost:8787).
 
-The [Swarm's public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev) is a website of its own, with its settings in `cloudflare/swarm`. It's made from the same files as the Swarm in DevSquad. To publish it: `npx wrangler deploy`, in that folder.
+The [Swarm's public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev) is a website of its own, with its settings in `cloudflare/swarm`. From its next publishing on, it's made from the same files as the Swarm in DevSquad. To publish it: `npx wrangler deploy`, in that folder.
 
 ## 🧪 Testing & Verification
 
