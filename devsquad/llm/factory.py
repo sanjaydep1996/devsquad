@@ -30,7 +30,9 @@ def get_provider(
         )
         if not local.local:
             return TemplateProvider()
-        if wanted and not local.is_available():
+        if not models.answers(local.base_url):
+            local.note = f"Nothing answers at {local.base_url}, so {local.model} can't be used. Start your model server."
+        elif wanted and models.away(wanted, models.installed(local.ollama_url) or []):
             local.note = f"{models.refused(wanted)} {models.NAME_ANOTHER}"
         return local
     if ptype and ptype != "ollama":
@@ -44,11 +46,14 @@ def get_provider(
         elsewhere = OllamaProvider(model=wanted)
         elsewhere.note = f"{models.refused(wanted)} {models.NAME_ANOTHER}"
         return elsewhere
+    stopped = f"Ollama isn't running, so {name or models.RECOMMENDED_MODEL} can't be used. Start Ollama."
     if not ptype and (found is None or not name):
         templates = TemplateProvider()
-        templates.note = models.NOTHING_USABLE if found is not None else f"Ollama isn't running, so {wanted} can't be used. Start Ollama." if wanted else ""
+        templates.note = models.NOTHING_USABLE if found is not None else stopped if wanted else ""
         return templates
     ollama = OllamaProvider(model=name or models.RECOMMENDED_MODEL)
-    if found is not None and not models.there(ollama.model, found):
+    if found is None:
+        ollama.note = stopped
+    elif not models.there(ollama.model, found):
         ollama.note = f"Ollama doesn't have the model {ollama.model}. Download it with: ollama pull {ollama.model}"
     return ollama

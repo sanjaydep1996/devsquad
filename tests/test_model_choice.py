@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import socket
 import tempfile
 import threading
 import unittest
@@ -22,6 +23,7 @@ except ImportError:
     from tests import offline  # noqa: F401
     from tests.ollama import ollama
 from devsquad.cli import main
+from devsquad.core.doc_reader import describe_image
 from devsquad.core.fresh_review import FreshReviewer
 from devsquad.core.planner import Planner
 from devsquad.core.replay import build_replay
@@ -32,6 +34,22 @@ from devsquad.llm.hybrid_router import HybridModelRouter
 from devsquad.llm.providers import OllamaProvider, TemplateProvider
 from devsquad.runtime.relay import AutonomousRelay
 from devsquad.server.server import start_studio_server
+
+
+@contextlib.contextmanager
+def answers(says):
+    """A program that answers everything with these bytes and hangs up."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def serve():
+            with contextlib.suppress(OSError):
+                while True:
+                    there, _ = server.accept()
+                    with there:
+                        there.recv(65536)
+                        there.sendall(says)
+        threading.Thread(target=serve, daemon=True).start()
+        yield server.getsockname()[1]
+
 
 NOTHING_USABLE = "Ollama is running, but it has no model on this computer that can write code. Download one with: ollama pull qwen2.5-coder:7b"
 
@@ -71,6 +89,21 @@ class TestWhichModel(unittest.TestCase):
         for nonsense in ([], {"models": 3}, {"models": [{"size": 1}, "x", {"name": 7}]}):
             with ollama({}) as it, mock.patch.object(it, "tags", lambda: nonsense):
                 self.assertIsInstance(get_provider(), TemplateProvider, nonsense)
+
+    def test_an_answer_that_is_not_http_counts_as_no_ollama_too(self):
+        """Another program on that port, an Ollama that is stopped in the middle of its answer, and an address with a typing error."""
+        with tempfile.TemporaryDirectory() as t:
+            for says in (b"SSH-2.0-OpenSSH_9.6\r\n", b"HTTP/1.1 200 OK\r\nContent-Length: 47\r\n\r\n{\"models\":", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", b""):
+                with self.subTest(says), answers(says) as port, mock.patch.dict(os.environ, {"DEVSQUAD_OLLAMA_URL": f"http://127.0.0.1:{port}"}):
+                    self.assertIsInstance(get_provider(), TemplateProvider)
+                    self.assertFalse(SetupCheck(pathlib.Path(t)).status()["ready"])
+                    self.assertFalse(OllamaProvider().is_available())
+                    self.assertIn("Start it first", SetupCheck(pathlib.Path(t)).pull("llama3:8b")["error"])
+                    self.assertIsNone(describe_image(b"x", "llava"))
+                    with self.assertRaisesRegex(RuntimeError, "Ollama connection failed"):
+                        OllamaProvider().complete("hi")
+            with mock.patch.dict(os.environ, {"DEVSQUAD_OLLAMA_URL": "http://localhost:abc"}):
+                self.assertIsInstance(get_provider(), TemplateProvider)
 
 
 class TestChosenByName(unittest.TestCase):
@@ -238,6 +271,32 @@ class TestTheNamesAreTrue(unittest.TestCase):
         self.assertNotIn("real AI", s["mode"])
         self.assertIn("ollama pull llama3:8b", s["next_step"])
         self.assertEqual(next(c for c in s["checks"] if c["id"] == "coding_model")["pull"], "llama3:8b")
+
+    def test_nobody_is_ready_while_the_ai_they_chose_does_not_run(self):
+        """Port 9: nothing answers there. The setup check once said "You're set", and every task failed."""
+        why = "Ollama isn't running, so {} can't be used. Start Ollama."
+        for env, model in (({"DEVSQUAD_PROVIDER": "ollama"}, "qwen2.5-coder:7b"), ({"DEVSQUAD_PROVIDER": "ollama", "DEVSQUAD_MODEL": "llama3:8b"}, "llama3:8b")):
+            with self.subTest(**env), mock.patch.dict(os.environ, env):
+                p, s = get_provider(), SetupCheck(self.root).status()
+                self.assertEqual((p.model, p.note), (model, why.format(model)))
+                self.assertEqual((s["ready"], s["mode"]), (False, "no AI, because Ollama isn't running"))
+                self.assertNotRegex(" ".join(c["fix"] for c in s["checks"]), "DevSquad uses [^ ]+ now")
+                self.assertIn("ollama", s["next_step"].lower())
+
+    def test_with_another_local_server_nobody_asks_for_ollama(self):
+        with ollama({}) as it, mock.patch.dict(os.environ, {"DEVSQUAD_PROVIDER": "openai-compatible", "DEVSQUAD_MODEL": "my-coder", "DEVSQUAD_LOCAL_LLM_URL": os.environ["DEVSQUAD_OLLAMA_URL"] + "/v1", "DEVSQUAD_OLLAMA_URL": "http://127.0.0.1:9"}):
+            with mock.patch.object(it, "tags", lambda: {"error": "Unexpected endpoint or method. (GET /api/tags)"}):      # as LM Studio answers
+                s = SetupCheck(self.root).status()
+            needed = [c["title"] for c in s["checks"] if not c["ok"] and not c.get("optional")]
+            coding = next(c for c in s["checks"] if c["id"] == "coding_model")
+            self.assertEqual((s["ready"], s["mode"], needed), (True, "real AI on this computer (my-coder)", []))
+            self.assertEqual((coding["ok"], coding["title"], coding.get("pull")), (True, f"Your own model server answers ({os.environ['DEVSQUAD_LOCAL_LLM_URL']})", None))
+            self.assertNotIn("ollama pull", " ".join(c["fix"] for c in s["checks"]))
+        with mock.patch.dict(os.environ, {"DEVSQUAD_PROVIDER": "openai-compatible", "DEVSQUAD_MODEL": "my-coder", "DEVSQUAD_LOCAL_LLM_URL": "http://127.0.0.1:9/v1"}):
+            s, p = SetupCheck(self.root).status(), get_provider()
+            why = "Nothing answers at http://127.0.0.1:9/v1, so my-coder can't be used. Start your model server."
+            self.assertEqual((p.note, p.is_available(), s["ready"], s["next_step"]), (why, False, False, why))
+            self.assertEqual([c["id"] for c in s["checks"] if not c["ok"] and not c.get("optional")], ["coding_model"])
 
     def test_with_no_usable_model_everything_says_why(self):
         with ollama({"nomic-embed-text:latest": .3}):

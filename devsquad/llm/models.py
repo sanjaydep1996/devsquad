@@ -3,6 +3,7 @@
 
 """Which of the models installed in Ollama DevSquad works with."""
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -16,6 +17,9 @@ NOTHING_USABLE = f"Ollama is running, but it has no model on this computer that 
 
 NAME_ANOTHER = f"Choose another one with DEVSQUAD_MODEL or --model, for example {RECOMMENDED_MODEL}."
 
+# Nobody answers, somebody hangs up in the middle, or what comes isn't an answer at all
+NO_ANSWER = (OSError, ValueError, http.client.HTTPException)
+
 Model = Dict[str, Any]   # one entry of Ollama's own list: "name", "size" and more
 
 
@@ -25,8 +29,19 @@ def installed(url: str) -> Optional[List[Model]]:
         with urllib.request.urlopen(f"{url}/api/tags", timeout=3) as resp:
             models = json.loads(resp.read().decode("utf-8"))["models"]
         return [m for m in models if isinstance(m, dict) and isinstance(m.get("name"), str)] if isinstance(models, list) else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (*NO_ANSWER, KeyError, TypeError):
         return None
+
+
+def answers(url: str) -> bool:
+    """Whether a model server that speaks OpenAI's protocol is there. An error is an answer too."""
+    try:
+        with urllib.request.urlopen(f"{url}/models", timeout=3):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except NO_ANSWER:
+        return False
 
 
 def _entries(name: str, models: List[Model]) -> List[Model]:
@@ -73,5 +88,5 @@ def own_words(e: Exception) -> str:
     try:
         said = json.loads(e.read().decode("utf-8"))["error"] if isinstance(e, urllib.error.HTTPError) else ""
         return said.strip().rstrip(".") if isinstance(said, str) else ""
-    except (OSError, ValueError, KeyError, TypeError):
+    except (*NO_ANSWER, KeyError, TypeError):
         return ""

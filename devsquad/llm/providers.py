@@ -128,7 +128,7 @@ class OpenAICompatibleProvider(BaseProvider):
         return self.base_url.removesuffix("/v1")
 
     def is_available(self) -> bool:
-        return self.local and not models.away(self.model, models.installed(self.ollama_url) or [])
+        return self.local and models.answers(self.base_url) and not models.away(self.model, models.installed(self.ollama_url) or [])
 
     def complete(
         self,

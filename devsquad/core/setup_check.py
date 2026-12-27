@@ -10,12 +10,11 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 from ..llm import endpoints
 from ..llm.factory import get_provider
-from ..llm.models import RECOMMENDED_MODEL, VISION_MODELS, Model, away, choose, installed, is_coding, own_words, refused, there
+from ..llm.models import NO_ANSWER, RECOMMENDED_MODEL, VISION_MODELS, Model, away, choose, installed, is_coding, own_words, refused, there
 
 MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._/-]{0,80}(:[a-z0-9._-]{1,40})?")
 
@@ -53,15 +52,20 @@ class SetupCheck:
         found = self.installed()
         running, models = found is not None, sorted(m["name"] for m in found or [])
         used = get_provider(installed=lambda: found)   # the same choice as for a run
-        real, best, wanted = used.provider_name != "template" and not used.note, choose(found or []), os.getenv("DEVSQUAD_MODEL")
-        coding = {"ok": is_coding(best), "title": f"A coding model is downloaded ({best if is_coding(best) else RECOMMENDED_MODEL})", "pull": RECOMMENDED_MODEL,
-                  "fix": (f"DevSquad uses {used.model} now. A coding model writes better code. " if real else "") + f"Download it here, or run `ollama pull {RECOMMENDED_MODEL}` (about 4.7 GB)."}
-        if wanted:
+        real, own = used.provider_name != "template" and not used.note, used.provider_name == "openai-compatible"
+        gone, best, wanted = used.note.startswith(refused(used.model)), choose(found or []), os.getenv("DEVSQUAD_MODEL")
+        if gone:
+            coding = {"ok": False, "title": f"The model you chose runs on this computer ({used.model})", "fix": used.note, "optional": False}
+        elif own:       # LM Studio and others: nobody needs Ollama then, nor its models
+            coding = {"ok": real, "title": f"Your own model server answers ({used.base_url})", "fix": used.note, "optional": False}
+        elif wanted:
             coding = {"ok": there(wanted, found or []), "title": f"The model you chose is downloaded ({wanted})", "pull": wanted,
                       "fix": f"DEVSQUAD_MODEL names it, so DevSquad uses no other. Download it here, or run `ollama pull {wanted}`."}
-        gone = bool(wanted) and used.provider_name != "template" and away(wanted, found or [])
-        if gone:
-            coding = {"ok": False, "title": f"The model you chose runs on this computer ({wanted})", "fix": used.note}
+        else:
+            coding = {"ok": is_coding(best), "title": f"A coding model is downloaded ({best if is_coding(best) else RECOMMENDED_MODEL})", "pull": RECOMMENDED_MODEL,
+                      "fix": (f"DevSquad uses {used.model} now. A coding model writes better code. " if real else "") + f"Download it here, or run `ollama pull {RECOMMENDED_MODEL}` (about 4.7 GB)."}
+        why = f"{used.model} runs on Ollama's servers" if gone else "your model server doesn't answer" if own else "Ollama isn't running" if not running else f"{used.model} isn't there"
+        mode = f"real AI on this computer ({used.model})" if real else "template mode (example output, not AI)" if used.provider_name == "template" else f"no AI, because {why}"
         seeing = self.sees(found or [])
         try:
             import pytest  # noqa: F401
@@ -70,9 +74,9 @@ class SetupCheck:
             has_pytest = False
         checks = [
             # With a model that works already, the rest of the way to the recommended one is up to the person
-            {"id": "ollama_installed", "ok": bool(self.which("ollama")) or running, "optional": real, "title": "Ollama is installed",
+            {"id": "ollama_installed", "ok": bool(self.which("ollama")) or running, "optional": real or own, "title": "Ollama is installed",
              "fix": "Install Ollama from ollama.com. It's free and runs AI models on your computer."},
-            {"id": "ollama_running", "ok": running, "optional": real, "title": "Ollama is running",
+            {"id": "ollama_running", "ok": running, "optional": real or own, "title": "Ollama is running",
              "fix": "Start it with `ollama serve`, or open the Ollama app."},
             {"id": "coding_model", "optional": real, **coding},
             {"id": "vision_model", "ok": bool(seeing), "optional": True, "title": "A model that can read images (optional)",
@@ -85,7 +89,7 @@ class SetupCheck:
         needed = [c for c in checks if not c["ok"] and not c.get("optional")]
         return {
             "ready": not needed,
-            "mode": f"real AI on this computer ({used.model})" if real else f"no AI, because {wanted} runs on Ollama's servers" if gone else f"{used.model} isn't there" if used.note and used.provider_name != "template" else "template mode (example output, not AI)",
+            "mode": mode,
             "models": models,
             "vision_model": seeing,
             "checks": checks,
@@ -106,7 +110,7 @@ class SetupCheck:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 result = json.loads(resp.read().decode("utf-8") or "{}")
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except NO_ANSWER as e:
             return {"ok": False, "error": f"The download failed: {own_words(e) or e}"}
         if result.get("error"):
             return {"ok": False, "error": result["error"]}
