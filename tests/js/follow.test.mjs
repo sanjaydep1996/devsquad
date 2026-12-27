@@ -97,6 +97,12 @@ for (const [what, passes] of Object.entries(AWAY)) test(`after ${what}, a run th
     assert.equal(show(v), `live a ${step}`);
   }
 });
+test("a list that was asked for before a run began, and took a minute, doesn't make that run a new one", async () => {
+  for (const [ms, step] of [[60000, "test"], [6000, "plan"]]) {   // six seconds: it did begin just now
+    const w = world(); await w.tick(); w.hold(path => path === "runs"); await w.glance(3000);   // asked, and the answer hangs
+    w.run("a", "running", "plan test"); w.now += ms; w.free(); await w.answer(); assert.equal(show(await w.tick()), `live a ${step}`, `${ms} ms`);
+  }
+});
 test("a look at the list that's ten seconds old is still good enough, an older one isn't", async () => {
   for (const [ms, step] of [[10000, "plan"], [10001, "test"]]) {
     const w = world(); await w.tick(); w.run("a", "running", "plan test"); w.now += ms; assert.equal(show(await w.tick()), `live a ${step}`, `${ms} ms`);

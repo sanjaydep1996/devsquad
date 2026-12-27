@@ -12,10 +12,10 @@ export function makeFollower(ask, time) {
   let runs = [], offline = false, listDue = 0, storyDue = 0, listing = false, telling = false;
   // The run that's wanted. mode is "live" or "replay", and null until the story of a chosen run says which. pick counts the changes of run.
   let id = null, mode = null, story = null, shown = -1, since = 0, pick = 0, choices = 0, chosen = false;   // chosen: no list asked since the choice has come yet
-  /* Runs that began just now: the list before didn't have them, and it came at most ten seconds earlier by the page's own clock. That's settled when a run is
+  /* Runs that began just now: the list before didn't have them, and it was asked for at most ten seconds earlier by the page's own clock. That's settled when a run is
      first seen, and it holds while the run waits behind the last ending. After a sleep or an outage nobody knows how long a new run has been going on. */
   const met = new Set(), fresh = new Set();
-  let heard = -Infinity, begun = false;   // when the last list came, and whether the run that's wanted is followed by itself and began just now
+  let heard = -Infinity, begun = false;   // when the last list was asked for, because it may say what was so then, and whether the run that's wanted is followed by itself and began just now
   let picture = { id: null, kind: "example", story: null, shown: -1 };   // what was on show last
   const offered = new Set();   // going on, but the person decides whether to see them: they're never followed by themselves
 
@@ -33,12 +33,12 @@ export function makeFollower(ask, time) {
   async function askList() {
     if (listing || time() < listDue) return;
     listing = true; listDue = time() + LIST_EVERY;
-    const asked = choices, list = (await question("runs"))?.answer?.runs;
+    const asked = choices, when = time(), list = (await question("runs"))?.answer?.runs;
     listing = false;
     if (!Array.isArray(list)) return;
     runs = list.filter(r => r && typeof r.id === "string");
     for (const { id } of runs) if (!met.has(id)) { met.add(id); if (time() - heard <= FRESH) fresh.add(id); }
-    heard = time();
+    heard = when;
     if (chosen && asked === choices) { chosen = false; offer(); }   // whatever is going on by now ran before the choice, or as good as
   }
 
