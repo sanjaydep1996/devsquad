@@ -318,6 +318,18 @@ test("offline in the middle: the picture stays, and it goes on where it was", as
   assert.deepEqual(await w.watch(15000), ["offline b test", "live b code", "live b check", "ended b end"]);
 });
 
+test("DevSquad was killed in the middle of a run and is back: nothing is said about the run until its own news is there", async () => {
+  const w = world(); w.run("a", "running", "plan test"); await w.tick(); await w.pass(5000);
+  w.down = true; assert.equal(show(await w.pass(4000)), "offline a test");
+  w.run("a", "stopped", "plan test"); w.down = false; w.hold(path => path === "runs/a");   // the list comes at once, the run's story takes a while
+  const seen = new Set(); for (let i = 0; i < 20; i++) { const v = await w.glance(); if (v) seen.add(show(v)); }
+  assert.deepEqual([...seen], ["offline a test"]);
+  w.free(); await w.answer(); assert.equal(show(await w.glance()), "ended a end");
+});
+test("an ending on show needs no news after an outage", async () => {
+  const w = world(); w.run("a", "running", "plan"); await w.tick(); w.run("a", "proven", "plan"); await w.pass(6000);
+  w.down = true; assert.equal(show(await w.pass(4000)), "offline a end"); w.down = false; assert.equal(show(await w.pass(3000)), "ended a end");
+});
 test("offline from the start: no story, and it goes on by itself", async () => {
   const w = world(); w.run("a", "running", "plan");
   w.down = true;

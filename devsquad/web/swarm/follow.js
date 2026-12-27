@@ -9,7 +9,7 @@ const LIST_EVERY = 3000, STORY_EVERY = 1000, RETRY = 3000, FRESH = 10000, RUN_ID
 const over = story => story.state !== "running" && story.state !== "silent";
 
 export function makeFollower(ask, time) {
-  let runs = [], offline = false, listDue = 0, storyDue = 0, listing = false, telling = false;
+  let runs = [], offline = false, stale = false, listDue = 0, storyDue = 0, listing = false, telling = false;
   // The run that's wanted. mode is "live" or "replay", and null until the story of a chosen run says which. pick counts the changes of run.
   let id = null, mode = null, story = null, shown = -1, since = 0, pick = 0, choices = 0, chosen = false;   // chosen: no list asked since the choice has come yet
   /* Runs that began just now: the list before didn't have them, and it was asked for at most ten seconds earlier by the page's own clock. That's settled when a run is
@@ -24,11 +24,11 @@ export function makeFollower(ask, time) {
   /* What started before the last news of the live run on show is on offer, both as one list has them. Without times, everything is.
      When the list doesn't have that run any more (its record is gone, or 100 newer ones pushed it out), nothing can be compared, so nothing is. */
   const offerOlder = () => { const a = runs.find(r => r.id === id); if (a) offer(r => !(r.at > a.at + a.seconds)); };
-  const put = (to, as) => { pick++; id = to; mode = as; story = null; shown = -1; storyDue = 0; begun = as === "live" && fresh.has(to); };
+  const put = (to, as) => { pick++; stale = false; id = to; mode = as; story = null; shown = -1; storyDue = 0; begun = as === "live" && fresh.has(to); };
 
   async function question(path) {   // { answer }, or null when nobody answers
     try { const answer = await ask(path); offline = false; return { answer }; }
-    catch { offline = true; listDue = storyDue = time() + RETRY; return null; }
+    catch { offline = true; stale = !!story && !over(story); listDue = storyDue = time() + RETRY; return null; }
   }
 
   async function askList() {
@@ -51,7 +51,7 @@ export function makeFollower(ask, time) {
     if (!got || mine !== pick) return;   // no answer, or it's about a run that isn't wanted any more
     const answer = got.answer;
     if (answer === null) { runs = runs.filter(r => r.id !== id); put(null, null); }
-    else if (Array.isArray(answer?.stages) && typeof answer.state === "string") { story = answer; mode ??= over(story) ? "replay" : "live"; }
+    else if (Array.isArray(answer?.stages) && typeof answer.state === "string") { story = answer; stale = false; mode ??= over(story) ? "replay" : "live"; }
   }
 
   /* Which run is followed by itself */
@@ -68,7 +68,7 @@ export function makeFollower(ask, time) {
   }
 
   function advance() {
-    if (offline || !story) return;
+    if (offline || stale || !story) return;
     const n = story.stages.length, ended = over(story), now = time();   // by now, and not when the news was asked for: the answer can take a while
     let to = Math.min(shown, ended ? n : n - 1);
     if (ended && (n === 0 || (to === n - 1 && now - since >= HOLD))) to = n;
@@ -91,12 +91,13 @@ export function makeFollower(ask, time) {
 
   function view() {
     // While the wanted run's first answer is on its way, or DevSquad is away, the last picture stays
-    if (!offline && !(id && !story)) {
+    const away = offline || stale;   // DevSquad may have been killed meanwhile, so what was known about a run counts again only when its own news has come
+    if (!away && !(id && !story)) {
       const kind = !story ? (runs.length ? "idle" : "example") : mode === "replay" ? "replay" : shown === story.stages.length ? "ended" : "live";
       picture = { id, kind, story, shown };
     }
     const { kind, story: onShow, shown: at } = picture;
-    return { kind: offline ? "offline" : kind, story: onShow, shown: at, others: runs.filter(r => r.state === "running" && !(onShow && r.id === picture.id)), runs };
+    return { kind: away ? "offline" : kind, story: onShow, shown: at, others: runs.filter(r => r.state === "running" && !(onShow && r.id === picture.id)), runs };
   }
 
   return {
