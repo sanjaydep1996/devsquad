@@ -187,7 +187,7 @@ class PageUsesThemAndKeepsItsOwnLook(unittest.TestCase):
         self.assertIn("> 700", PAGE)
         self.assertIn("deviceMemory", PAGE)
         for part in ("furniture", "floors", "city"):
-            self.assertIn(f'.catch(keepLook("{part}"))', PAGE)
+            self.assertRegex(PAGE, rf'\n      bring\(\(\) => [^\n]+\n(?:       .*\n|\n)+      \}}, "{part}"\);')
         self.assertIn("the built-in look stays", PAGE)
 
     def test_the_street_is_in_its_place_when_nothing_moves(self):

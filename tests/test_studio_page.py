@@ -60,7 +60,8 @@ class TestStudioPage(unittest.TestCase):
         for name in looks | {"anim_m", "anim_f"}:
             self.assertTrue((people / f"{name}.glb").read_bytes().startswith(b"glTF"), name)
         self.assertIn("Copyright (c) Microsoft Corporation", (people / "LICENSE-Rocketbox.md").read_text())
-        self.assertIn("team.forEach(a => dressUp(a).catch(() => {}))", PAGE)
+        self.assertIn("const dressUp = a => bring(async () => {", PAGE)   # a look that doesn't load changes nothing
+        self.assertIn("team.forEach(dressUp)", PAGE)
         self.assertIn("img-src 'self' data: blob:", PAGE)
 
     def test_know_how_tab_and_reef_tank_are_on_the_page(self):

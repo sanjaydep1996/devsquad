@@ -6286,6 +6286,18 @@ def fetch_user_profile(user_id: str, db_pool=None):
     applyTheme();
     new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
+    // The office's pieces come one by one: get() loads one, place(what came) puts it in. Without it the built-in look stays. DevSquad may have been stopped
+    // meanwhile, so what didn't arrive is asked for again when the window has reconnected
+    let returns = 0; const absent = [];
+    function bring(get, place, what) {
+      const before = returns, failed = err => { if (what) console.warn(`DevSquad office: the Blender ${what} didn't load, so the built-in look stays.`, err); };
+      get().then(got => { try { place(got); } catch (err) { failed(err); } }, err => {
+        if (returns !== before) return bring(get, place, what);   // it came back before this was known
+        failed(err); absent.push([get, place, what]);
+      });
+    }
+    window.addEventListener("devsquad:back", () => { returns++; absent.splice(0).forEach(piece => bring(...piece)); });
+
     // ---------- the Blender look: modelled furniture, floors and city (tools/blender/build_office_city.py) ----------
     // Each part loads on its own. Phones, low-memory devices, ?blender=off, or a file that doesn't load keep the built-in look above.
     const BLENDER_ON = !/[?&]blender=off\b/.test(location.search) && Math.min(innerWidth, screen.width || innerWidth) > 700 && !((navigator.deviceMemory || 8) <= 2);
@@ -6295,12 +6307,11 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const loadTex = (url, color) => within(new Promise((ok, no) => texLoader.load(url, t => {
         t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; ok(t);
       }, undefined, no)), 20000);
-      const keepLook = what => err => console.warn(`DevSquad office: the Blender ${what} didn't load, so the built-in look stays.`, err);
       const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
       const hide = o => { if (pickables.includes(o)) o.material = HIDDEN; else o.visible = false; };   // keep what you can click
 
       // Furniture: each model is the size of the box version it replaces
-      within(assetLoader.loadAsync("models/office/furniture.glb"), 20000).then(gltf => {
+      bring(() => within(assetLoader.loadAsync("models/office/furniture.glb"), 20000), gltf => {
         const model = {};
         gltf.scene.children.forEach(o => { model[o.name] = o; o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); });
         const put = (name, parent, x, z, rotY = 0) => { const o = model[name].clone(); o.position.set(x, 0, z); o.rotation.y = rotY; parent.add(o); return o; };
@@ -6314,14 +6325,14 @@ def fetch_user_profile(user_id: str, db_pool=None):
         put("floor_lamp", world, 5.9, 6.9).traverse(m => { if (m.isMesh && m.material.name === "lamp_shade") m.material = Object.assign(m.material.clone(), { emissive: new THREE.Color("#FFD9A0"), emissiveIntensity: 1.1 }); });
         stock.table.forEach(hide); put("meeting_table", world, TABLE.x, TABLE.z);
         buildSolids();
-      }).catch(keepLook("furniture"));
+      }, "furniture");
 
       // Floors: oak planks and carpet tiles, at the same scale as the drawn ones
-      Promise.all(["oak_color", "oak_normal", "carpet_color", "carpet_normal"].map((n, i) => loadTex(`models/office/${n}.webp`, i % 2 === 0))).then(([oak, oakN, carpet, carpetN]) => {
+      bring(() => Promise.all(["oak_color", "oak_normal", "carpet_color", "carpet_normal"].map((n, i) => loadTex(`models/office/${n}.webp`, i % 2 === 0))), ([oak, oakN, carpet, carpetN]) => {
         [oak, oakN].forEach(t => t.repeat.copy(woodTex.repeat)); [carpet, carpetN].forEach(t => t.repeat.copy(carpetTex.repeat));
         Object.assign(M.floor, { map: oak, normalMap: oakN, roughness: 0.42 }); M.floor.normalScale.set(0.7, 0.7); M.floor.needsUpdate = true;
         Object.assign(M.carpet, { map: carpet, normalMap: carpetN }); M.carpet.needsUpdate = true;
-      }).catch(keepLook("floors"));
+      }, "floors");
 
       // City: facades modelled and baked in Blender, a rooftop kit on every tower, and the tall tower
       const TILE = [24, 84];   // metres per facade tile: 8 bays x 24 floors
@@ -6346,8 +6357,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
           }
           #endif`);
       };
-      const facadeTex = [0, 1, 2, "burj"].flatMap(n => ["color", "emit", "normal"].map(k => loadTex(`models/city/facade_${n}_${k}.webp`, k !== "normal")));
-      Promise.all([within(assetLoader.loadAsync("models/city/city.glb"), 20000), ...facadeTex]).then(([gltf, ...tex]) => {
+      const facadeTex = () => [0, 1, 2, "burj"].flatMap(n => ["color", "emit", "normal"].map(k => loadTex(`models/city/facade_${n}_${k}.webp`, k !== "normal")));
+      bring(() => Promise.all([within(assetLoader.loadAsync("models/city/city.glb"), 20000), ...facadeTex()]), ([gltf, ...tex]) => {
         // Coated glass reflects the sky it faces, so the towers get reflections of this page's own sky, by day and by night
         let skyEnv = {};
         forgotten.push(() => { skyEnv = {}; });
@@ -6397,7 +6408,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           tallLights.forEach(m => { m.visible = night; });
         });
         applyTheme();
-      }).catch(keepLook("city"));
+      }, "city");
     }
 
     // ---------- people ----------
@@ -6629,12 +6640,13 @@ def fetch_user_profile(user_id: str, db_pool=None):
     const youLook = () => { try { return YOU_LOOKS[localStorage.getItem("devsquad_you_look")] || YOU_LOOKS.a; } catch (e) { return YOU_LOOKS.a; } };
     const gltfLoader = new GLTFLoader(), clipSets = {};
     const loadGlb = url => new Promise((res, rej) => gltfLoader.load(url, res, undefined, rej));
-    const clipsFor = look => { const g = look.startsWith("Female") ? "f" : "m"; return clipSets[g] || (clipSets[g] = loadGlb(`models/people/anim_${g}.glb`).then(r => Object.fromEntries(r.animations.map(c => [c.name, c])))); };
-    async function dressUp(a) {
+    const clipsFor = look => { const g = look.startsWith("Female") ? "f" : "m"; return clipSets[g] || (clipSets[g] = loadGlb(`models/people/anim_${g}.glb`).then(r => Object.fromEntries(r.animations.map(c => [c.name, c])), err => { delete clipSets[g]; throw err; })); };
+    const dressUp = a => bring(async () => {
       const look = a.isUser ? youLook() : LOOKS[a.id];
-      if (!look || (a.rig && a.rig.look === look)) return;
-      const [g, clips] = await Promise.all([loadGlb(`models/people/${look}.glb`), clipsFor(look)]);
-      const model = g.scene;
+      return look && a.rig?.look !== look ? [look, ...await Promise.all([loadGlb(`models/people/${look}.glb`), clipsFor(look)])] : null;
+    }, came => {
+      if (!came) return;
+      const [look, g, clips] = came, model = g.scene;
       model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
       if (a.rig) a.p3.root.remove(a.rig.model);
       a.p3.body.visible = false;
@@ -6643,9 +6655,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const actions = Object.fromEntries(Object.entries(clips).map(([n, c]) => [n, mixer.clipAction(c)]));
       const bone = n => model.getObjectByName(n);
       a.rig = { model, mixer, actions, look, current: null, speed: 0, hands: [bone("Bip01_L_Hand"), bone("Bip01_R_Hand")], head: bone("Bip01_Head") };
-    }
-    team.forEach(a => dressUp(a).catch(() => {}));
-    window.__office3dDressYou = () => { const y = team.find(t => t.isUser); if (y) dressUp(y).catch(() => {}); };
+    });
+    team.forEach(dressUp);
+    window.__office3dDressYou = () => { const y = team.find(t => t.isUser); if (y) dressUp(y); };
     // Which recorded motion fits what someone is doing
     function clipFor(a) {
       if (a.pose === "walk") return "walk";

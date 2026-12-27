@@ -2153,6 +2153,51 @@ const INSIDE = {
       await other.c.close();
     },
   ],
+  'DevSquad is stopped while the office is loading, and comes back': [
+    {
+      real: true,
+      size: SMALL,
+      on: async page => {
+        page.held = [];
+        await page.route(/\/models\//, r => (page.held ? page.held.push(r) : r.continue()));
+      },
+    },
+    async (s, ok) => {
+      const { page } = s;
+      await started(page);
+      ok(await soon(page, 'hasLiveDaemon', 20000), 'never connected');
+      /* the furniture arrives in time. Everything else is asked of a DevSquad that isn't there */
+      const early = page.held.filter(r => /furniture|oak/.test(r.request().url())), late = page.held.filter(r => !early.includes(r));
+      page.held = null;
+      ok(late.length > 10, `only ${late.length} files were on their way`);
+      for (const r of early) await r.continue();
+      while (s.loading.size > late.length) await wait(page, 100);
+      await squad.stop();
+      for (const r of late) await r.continue().catch(() => {});
+      while (s.loading.size) await wait(page, 100);
+      ok(await soon(page, '!hasLiveDaemon', 10000), "the window didn't notice");
+      const asked = [], look = q => /\/models\//.test(q.url()) && asked.push(q.url().replace(/.*\/models\//, ''));
+      page.on('request', look);
+      await squad.start();
+      ok(await soon(page, 'hasLiveDaemon', 20000), 'never connected again');
+      await furnished(s).catch(e => ok(false, `the pieces never came: ${e.message.split('\n')[0]}`));
+      ok(!asked.some(u => /furniture/.test(u)), 'the furniture was there already, and came twice');
+      const after = await picture(page);
+      /* once more: now there's nothing left to ask for */
+      asked.length = 0;
+      await squad.stop();
+      await squad.start();
+      ok(await soon(page, 'hasLiveDaemon', 20000), 'never connected the third time');
+      await wait(page, 1000);
+      ok(!asked.length, `asked again for ${asked.slice(0, 3)}`);
+      s.errs.splice(0, s.errs.length, ...s.errs.filter(e => !/built-in look stays/.test(e)));
+      await page.goto('about:blank');
+      const other = await studio({ real: true, size: SMALL });
+      await furnished(other);
+      ok(...same(await differ(await picture(other.page), after), 'as one that loaded without a break'));
+      await other.c.close();
+    },
+  ],
   "a browser that can't give its graphics memory back": [
     {
       on: page =>
