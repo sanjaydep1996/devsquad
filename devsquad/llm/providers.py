@@ -14,6 +14,12 @@ from .base import BaseProvider, LLMResponse, LLMUsage
 from . import endpoints, models
 
 
+def _only_here(model: str, ollama_url: str) -> None:
+    """The last gate before a prompt is sent, whoever named the model."""
+    if models.away(model, models.installed(ollama_url) or []):
+        raise RuntimeError(f"{models.refused(model)} {models.NAME_ANOTHER}")
+
+
 class OllamaProvider(BaseProvider):
     """Local, private, and free provider using local Ollama daemon."""
 
@@ -26,8 +32,9 @@ class OllamaProvider(BaseProvider):
         return "ollama"
 
     def is_available(self) -> bool:
-        """Whether Ollama is running and has this model."""
-        return models.there(self.model, models.installed(self.base_url) or [])
+        """Whether Ollama is running and has this model, on this computer."""
+        found = models.installed(self.base_url) or []
+        return models.there(self.model, found) and not models.away(self.model, found)
 
     @staticmethod
     def _context_window(prompt: str, system: Optional[str], max_tokens: int) -> int:
@@ -43,6 +50,7 @@ class OllamaProvider(BaseProvider):
         max_tokens: int = 2000,
         temperature: float = 0.2,
     ) -> LLMResponse:
+        _only_here(self.model, self.base_url)
         start_time = time.time()
         url = f"{self.base_url}/api/generate"
 
@@ -110,8 +118,17 @@ class OpenAICompatibleProvider(BaseProvider):
     def provider_name(self) -> str:
         return "openai-compatible"
 
-    def is_available(self) -> bool:
+    @property
+    def local(self) -> bool:
         return urllib.parse.urlsplit(self.base_url).hostname in ("localhost", "127.0.0.1", "::1")
+
+    @property
+    def ollama_url(self) -> str:
+        """Ollama also speaks this protocol, and only its own list says which of its models run elsewhere. Other servers have no such list."""
+        return self.base_url.removesuffix("/v1")
+
+    def is_available(self) -> bool:
+        return self.local and not models.away(self.model, models.installed(self.ollama_url) or [])
 
     def complete(
         self,
@@ -120,8 +137,9 @@ class OpenAICompatibleProvider(BaseProvider):
         max_tokens: int = 2000,
         temperature: float = 0.2,
     ) -> LLMResponse:
-        if not self.is_available():
+        if not self.local:
             raise RuntimeError(f"DevSquad only uses free AI on this computer, so it won't call {self.base_url}.")
+        _only_here(self.model, self.ollama_url)
 
         start_time = time.time()
         url = f"{self.base_url}/chat/completions"

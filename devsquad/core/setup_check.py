@@ -15,7 +15,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 from ..llm import endpoints
 from ..llm.factory import get_provider
-from ..llm.models import RECOMMENDED_MODEL, VISION_MODELS, Model, choose, installed, is_coding, own_words, there
+from ..llm.models import RECOMMENDED_MODEL, VISION_MODELS, Model, away, choose, installed, is_coding, own_words, refused, there
 
 MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._/-]{0,80}(:[a-z0-9._-]{1,40})?")
 
@@ -44,6 +44,11 @@ class SetupCheck:
         found = self.installed()
         return None if found is None else sorted(m["name"] for m in found)
 
+    def sees(self, found: Optional[List[Model]] = None) -> Optional[str]:
+        """The installed model that can look at images here. A picture is as private as code, so none that runs elsewhere."""
+        found = found if found is not None else self.installed() or []
+        return vision_model(sorted(m["name"] for m in found if not away(m["name"], found)))
+
     def status(self) -> Dict[str, Any]:
         found = self.installed()
         running, models = found is not None, sorted(m["name"] for m in found or [])
@@ -54,7 +59,10 @@ class SetupCheck:
         if wanted:
             coding = {"ok": there(wanted, found or []), "title": f"The model you chose is downloaded ({wanted})", "pull": wanted,
                       "fix": f"DEVSQUAD_MODEL names it, so DevSquad uses no other. Download it here, or run `ollama pull {wanted}`."}
-        seeing = vision_model(models)
+        gone = bool(wanted) and used.provider_name != "template" and away(wanted, found or [])
+        if gone:
+            coding = {"ok": False, "title": f"The model you chose runs on this computer ({wanted})", "fix": used.note}
+        seeing = self.sees(found or [])
         try:
             import pytest  # noqa: F401
             has_pytest = True
@@ -77,7 +85,7 @@ class SetupCheck:
         needed = [c for c in checks if not c["ok"] and not c.get("optional")]
         return {
             "ready": not needed,
-            "mode": f"real AI on this computer ({used.model})" if real else f"{used.model} isn't there" if used.note and used.provider_name != "template" else "template mode (example output, not AI)",
+            "mode": f"real AI on this computer ({used.model})" if real else f"no AI, because {wanted} runs on Ollama's servers" if gone else f"{used.model} isn't there" if used.note and used.provider_name != "template" else "template mode (example output, not AI)",
             "models": models,
             "vision_model": seeing,
             "checks": checks,
@@ -89,6 +97,8 @@ class SetupCheck:
         model = (model or "").strip().lower()
         if not MODEL_NAME.fullmatch(model):
             return {"ok": False, "error": "That isn't a valid model name."}
+        if away(model, []):
+            return {"ok": False, "error": f"{refused(model)} Download another one, for example {RECOMMENDED_MODEL}."}
         if self.models() is None:
             return {"ok": False, "error": "Ollama isn't running. Start it first."}
         body = json.dumps({"name": model, "stream": False}).encode("utf-8")

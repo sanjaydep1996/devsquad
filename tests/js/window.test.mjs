@@ -88,7 +88,7 @@ test("when the connection breaks, nobody knows how the run ended, and nobody say
 });
 
 /* DevSquad chooses its model again for every run, so what the window says about it has to follow */
-const NOTHING_USABLE = "Ollama is running, but it has no model that can write code. Download one with: ollama pull qwen2.5-coder:7b";
+const NOTHING_USABLE = "Ollama is running, but it has no model on this computer that can write code. Download one with: ollama pull qwen2.5-coder:7b";
 test("the window follows the model that DevSquad has now", async () => {
   let now = { status: "online", provider: "template", model: "template-offline", note: NOTHING_USABLE };
   const s = studio({ status: () => now && { status: 200, body: now } }); s.w.setDaemonStatus(true);

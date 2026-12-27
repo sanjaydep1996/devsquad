@@ -14,6 +14,7 @@ from unittest import mock
 class Ollama:
     def __init__(self, models):
         """`models` is a name and its size in GB, or what /api/tags says about it. It may change while this runs."""
+        self.posts = []                                            # where something was sent to
         self.models, self.asked, self.fails = models, [], None     # fails: (status, what the body says), for every answer of a model
 
     def tags(self):
@@ -47,6 +48,7 @@ def ollama(models, **env):
             self.say(200, json.dumps(it.tags()))
 
         def do_POST(self):
+            it.posts.append(self.path)
             self.say(*it.answer(json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)

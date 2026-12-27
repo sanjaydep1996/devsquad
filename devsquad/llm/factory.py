@@ -17,7 +17,8 @@ def get_provider(
 ) -> BaseProvider:
     """Returns a free provider. Keys for paid services are never read, and paid names fall back to templates.
 
-    A model chosen by name (`model`, or DEVSQUAD_MODEL) is never replaced by another one. Without a name it's one that is installed.
+    A model chosen by name (`model`, or DEVSQUAD_MODEL) is never replaced by another one. It's refused when it runs on Ollama's servers, and the note says so.
+    Without a name it's one that is installed.
     `installed` is for callers that have already asked Ollama what it has."""
     ptype = provider_type or os.getenv("DEVSQUAD_PROVIDER")
     wanted = model or os.getenv("DEVSQUAD_MODEL")
@@ -27,7 +28,11 @@ def get_provider(
             base_url=os.getenv("DEVSQUAD_LOCAL_LLM_URL", "http://localhost:1234/v1"),
             model=wanted or "local-model",
         )
-        return local if local.is_available() else TemplateProvider()
+        if not local.local:
+            return TemplateProvider()
+        if wanted and not local.is_available():
+            local.note = f"{models.refused(wanted)} {models.NAME_ANOTHER}"
+        return local
     if ptype and ptype != "ollama":
         # "template", or a paid service DevSquad doesn't support
         return TemplateProvider()
@@ -35,6 +40,10 @@ def get_provider(
     # Nothing requested: use Ollama if it's running, because it's free and stays on this computer
     found = installed() if installed else models.installed(endpoints.ollama_url())
     name = wanted or models.choose(found or [])
+    if wanted and models.away(wanted, found or []):
+        elsewhere = OllamaProvider(model=wanted)
+        elsewhere.note = f"{models.refused(wanted)} {models.NAME_ANOTHER}"
+        return elsewhere
     if not ptype and (found is None or not name):
         templates = TemplateProvider()
         templates.note = models.NOTHING_USABLE if found is not None else f"Ollama isn't running, so {wanted} can't be used. Start Ollama." if wanted else ""

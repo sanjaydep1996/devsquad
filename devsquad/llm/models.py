@@ -12,7 +12,9 @@ RECOMMENDED_MODEL = "qwen2.5-coder:7b"
 VISION_MODELS = ("llava", "llama3.2-vision", "moondream", "bakllava", "minicpm-v", "qwen2.5vl")
 CODING_MODELS = ("coder", "code", "devstral")
 NUMBERS_ONLY = ("embed", "minilm", "bge-", "paraphrase", "rerank")   # they turn text into numbers, and can't write any
-NOTHING_USABLE = f"Ollama is running, but it has no model that can write code. Download one with: ollama pull {RECOMMENDED_MODEL}"
+NOTHING_USABLE = f"Ollama is running, but it has no model on this computer that can write code. Download one with: ollama pull {RECOMMENDED_MODEL}"
+
+NAME_ANOTHER = f"Choose another one with DEVSQUAD_MODEL or --model, for example {RECOMMENDED_MODEL}."
 
 Model = Dict[str, Any]   # one entry of Ollama's own list: "name", "size" and more
 
@@ -27,10 +29,24 @@ def installed(url: str) -> Optional[List[Model]]:
         return None
 
 
-def there(name: str, models: List[Model]) -> bool:
-    """Whether this model is installed. A name without a tag means the latest one, as it does for Ollama."""
+def _entries(name: str, models: List[Model]) -> List[Model]:
+    """This model in Ollama's list. A name without a tag means the latest one, as it does for Ollama."""
     full = lambda n: (n if ":" in n.split("/")[-1] else f"{n}:latest").lower()
-    return full(name) in [full(m["name"]) for m in models]
+    return [m for m in models if full(m["name"]) == full(name)]
+
+
+def there(name: str, models: List[Model]) -> bool:
+    return bool(_entries(name, models))
+
+
+def away(name: str, models: List[Model]) -> bool:
+    """Whether Ollama runs this model on its own servers. It lists those beside the installed ones, and a copy under another name still says where it runs."""
+    return name.lower().endswith(("-cloud", ":cloud")) or any(m.get("remote_host") or m.get("remote_model") for m in _entries(name, models))
+
+
+def refused(name: str) -> str:
+    """Why DevSquad doesn't use a model that runs elsewhere, also when a person named it."""
+    return f"{name} runs on Ollama's servers, so your code would leave this computer, and DevSquad only uses models on it."
 
 
 def is_coding(name: str) -> bool:
@@ -38,16 +54,15 @@ def is_coding(name: str) -> bool:
 
 
 def writes(model: Model) -> bool:
-    """Whether it can write text on this computer. Ollama's cloud models are in the same list, but they send your code away."""
+    """Whether it can write text on this computer."""
     name, details = model["name"].lower(), model.get("details")
     family = str(details.get("family", "")) if isinstance(details, dict) else ""
-    away = model.get("remote_host") or model.get("remote_model") or name.endswith(("-cloud", ":cloud"))
-    return not (away or "bert" in family or any(word in name for word in NUMBERS_ONLY) or name.split("/")[-1].startswith(VISION_MODELS))
+    return not (away(name, [model]) or "bert" in family or any(word in name for word in NUMBERS_ONLY) or name.split("/")[-1].startswith(VISION_MODELS))
 
 
 def choose(models: List[Model]) -> str:
     """The recommended model, else another coding model, else another one that writes text, the bigger first. "" when there's none."""
-    if there(RECOMMENDED_MODEL, models):
+    if there(RECOMMENDED_MODEL, models) and not away(RECOMMENDED_MODEL, models):
         return RECOMMENDED_MODEL
     size = lambda m: m["size"] if isinstance(m.get("size"), (int, float)) else 0
     return max((m for m in models if writes(m)), key=lambda m: (is_coding(m["name"]), size(m), m["name"]), default={"name": ""})["name"]

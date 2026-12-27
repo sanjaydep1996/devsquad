@@ -11,6 +11,7 @@ import pathlib
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from unittest import mock
 
@@ -32,7 +33,7 @@ from devsquad.llm.providers import OllamaProvider, TemplateProvider
 from devsquad.runtime.relay import AutonomousRelay
 from devsquad.server.server import start_studio_server
 
-NOTHING_USABLE = "Ollama is running, but it has no model that can write code. Download one with: ollama pull qwen2.5-coder:7b"
+NOTHING_USABLE = "Ollama is running, but it has no model on this computer that can write code. Download one with: ollama pull qwen2.5-coder:7b"
 
 
 class TestWhichModel(unittest.TestCase):
@@ -100,6 +101,85 @@ class TestChosenByName(unittest.TestCase):
             self.assertEqual(main(["swarm", "next", "--model", "llama3:8b"]), 1)
         team.return_value.work.assert_not_called()
         self.assertIn("ollama pull llama3:8b", said.getvalue())
+
+
+AWAY = "{} runs on Ollama's servers, so your code would leave this computer, and DevSquad only uses models on it. Choose another one with DEVSQUAD_MODEL or --model, for example qwen2.5-coder:7b."
+
+
+class TestModelsThatRunElsewhere(unittest.TestCase):
+    """Ollama also lists models that run on its servers. DevSquad promises that your code stays here, so not even a model chosen by name may be one of them."""
+    LISTED = {"qwen3-coder:480b-cloud": 0, "Kimi-K2:Cloud": 0, "mine": {"size": 400, "remote_host": "https://ollama.com:443"}, "other:latest": {"size": 400, "remote_model": "gpt-oss:120b"}, "llama3:8b": 4.7}
+    NAMES = ("qwen3-coder:480b-cloud", "Kimi-K2:Cloud", "mine", "mine:latest", "other", "gpt-oss:20b-cloud")      # the last one isn't downloaded
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / ".git").mkdir()
+
+    def test_it_is_refused_wherever_it_was_named_and_nothing_is_sent(self):
+        for name in self.NAMES:
+            for env, how in (({"DEVSQUAD_MODEL": name}, {}), ({}, {"model": name}), ({"DEVSQUAD_MODEL": name}, {"provider_type": "ollama"})):
+                with self.subTest(name=name, env=env, **how), ollama(dict(self.LISTED), **env) as it:
+                    p = get_provider(**how)
+                    self.assertEqual((p.model, p.note, p.is_available()), (name, AWAY.format(name), False))
+                    with self.assertRaises(RuntimeError) as e:
+                        p.complete("SECRET")
+                    self.assertEqual((str(e.exception), it.posts), (AWAY.format(name), []))
+
+    def test_also_without_the_factory_and_when_ollama_was_stopped(self):
+        with ollama(dict(self.LISTED)) as it:
+            for name in self.NAMES:
+                with self.subTest(name), self.assertRaisesRegex(RuntimeError, "your code would leave this computer"):
+                    OllamaProvider(name).complete("SECRET")
+            self.assertEqual(it.posts, [])
+            OllamaProvider("llama3:8b").complete("hi")
+            self.assertEqual(it.asked, ["llama3:8b"])
+        with mock.patch.dict(os.environ, {"DEVSQUAD_MODEL": "kimi-k2:cloud"}):      # nothing answers here
+            self.assertEqual((get_provider().provider_name, get_provider().note), ("ollama", AWAY.format("kimi-k2:cloud")))
+
+    def test_the_other_way_to_ollama_is_no_way_around(self):
+        for name in ("mine", "kimi-k2:cloud"):
+            with self.subTest(name), ollama(dict(self.LISTED), DEVSQUAD_PROVIDER="openai-compatible", DEVSQUAD_MODEL=name) as it, \
+                    mock.patch.dict(os.environ, {"DEVSQUAD_LOCAL_LLM_URL": os.environ["DEVSQUAD_OLLAMA_URL"] + "/v1"}):
+                p = get_provider()
+                self.assertEqual((p.note, p.is_available()), (AWAY.format(name), False))
+                with self.assertRaisesRegex(RuntimeError, "your code would leave this computer"):
+                    p.complete("SECRET")
+                self.assertEqual(it.posts, [])
+
+    def test_a_run_ends_with_the_reason_and_the_window_says_it_before(self):
+        with ollama(dict(self.LISTED), DEVSQUAD_MODEL="mine") as it:
+            studio = Studio(self, self.root)
+            status = studio.ask("/api/status")
+            self.assertEqual((status["model"], status["note"]), ("mine", AWAY.format("mine")))
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                studio.task("Add a health check")
+            self.assertEqual(json.loads(e.exception.read())["error"], AWAY.format("mine"))
+            self.assertEqual((it.posts, [t.status for t in StagingDeck(self.root).list_tasks()]), ([], ["failed"]))
+
+    def test_the_setup_check_says_it_and_offers_no_download_of_it(self):
+        with ollama(dict(self.LISTED), DEVSQUAD_MODEL="mine") as it:
+            setup = SetupCheck(self.root)
+            s = setup.status()
+            coding = next(c for c in s["checks"] if c["id"] == "coding_model")
+            self.assertEqual((s["ready"], s["mode"], coding["ok"], coding.get("pull")), (False, "no AI, because mine runs on Ollama's servers", False, None))
+            self.assertEqual(s["next_step"], AWAY.format("mine"))
+            for name in ("qwen3-coder:480b-cloud", "kimi-k2:cloud"):
+                self.assertIn("your code would leave this computer", setup.pull(name)["error"])
+            self.assertEqual(it.posts, [])
+
+    def test_none_is_taken_by_itself_whatever_it_is_called(self):
+        here = {"qwen2.5-coder:7b": {"remote_host": "https://ollama.com:443"}, "llava:13b": {"remote_model": "qwen3-vl:235b"}, "llava:latest-cloud": 0}
+        with ollama(dict(here)):
+            self.assertEqual((get_provider().provider_name, SetupCheck(self.root).status()["vision_model"]), ("template", None))
+        with ollama({**here, "qwen2.5:3b": 1.9, "moondream:1.8b": 1.7}):
+            self.assertEqual((get_provider().model, SetupCheck(self.root).status()["vision_model"]), ("qwen2.5:3b", "moondream:1.8b"))
+        with ollama(dict(here)) as it:
+            (self.root / ".devsquad" / "files").mkdir(parents=True)
+            (self.root / ".devsquad" / "files" / "plan.png").write_bytes(b"\x89PNG")
+            Studio(self, self.root).ask("/api/v5/plan", {"goal": "Add dark mode", "files": ["plan.png"]})
+            self.assertEqual(it.posts, [], "a picture is as private as code")
 
 
 class TestWhatOllamaSays(unittest.TestCase):
