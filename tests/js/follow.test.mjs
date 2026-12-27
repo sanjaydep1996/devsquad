@@ -410,6 +410,22 @@ test("an older list that already holds the new run doesn't pull the replay away 
   assert.deepEqual(ids(v.others), ["n"]);
 });
 
+test("a silent run that was left for a newer one is offered when it speaks again, and never followed by itself", async () => {
+  const w = world(); w.run("a", "running", "plan"); await w.tick(); await w.pass(1000);
+  w.run("a", "silent", "plan"); await w.pass(4000);
+  w.run("b", "running", "plan"); assert.equal(show(await w.pass(3000)), "live b plan");
+  w.run("b", "proven", "plan test"); assert.equal(show(await w.pass(12000)), "ended b end");
+  w.follower.replay("b"); await w.pass(4000);
+  w.run("a", "running", "plan test");
+  const seen = await w.watch(12000); assert.deepEqual([seen.filter(s => !s.startsWith("replay b")), ids(w.view.others)], [[], ["a"]]);
+  w.follower.follow("a"); assert.equal(show(await w.pass(250)), "live a test", "the person decides");
+});
+test("it doesn't take over from the ending of the newer one either", async () => {
+  const w = world(); w.run("a", "running", "plan"); await w.tick(); w.run("a", "silent", "plan"); await w.pass(4000); w.run("b", "running", "plan"); await w.pass(3000);
+  w.run("b", "proven", "plan"); await w.pass(9000); w.run("a", "running", "plan test"); assert.equal(show(await w.pass(9000)), "ended b end"); assert.deepEqual(ids(w.view.others), ["a"]);
+  w.run("c", "running", "plan"); assert.equal(show(await w.pass(3000)), "live c plan", "a new one still is");
+});
+
 test("a silent run that the person left doesn't take the replay back when it speaks again", async () => {
   const w = world(); w.run("old", "proven", "plan test"); w.run("a", "running", "plan");
   await w.tick();

@@ -61,7 +61,9 @@ export function makeFollower(ask, time) {
       if (story?.state !== "silent" && !(story && shown === story.stages.length && time() - since >= HOLD)) return;
     } else if (id && mode !== "replay") return;
     const found = runs.find(r => r.state === "running" && r.id !== id && !offered.has(r.id));
-    if (found) { put(found.id, "live"); offerOlder(); }
+    if (!found) return;
+    if (id) offered.add(id);   // left for a newer one: a silent run may speak again, but then it's the person who decides
+    put(found.id, "live"); offerOlder();
   }
 
   function advance() {
