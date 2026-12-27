@@ -7,8 +7,8 @@ Ollama's protocol and has its answers ready.
 
     python3 tools/swarm/real.py [clean] [repair] [unproven] [crash] [terminal] [--three FOLDER] [--words] [--pictures FOLDER]
 
-Without names it does all five, one after another in the same window, in about ten minutes. Alone, each takes less than one, but not `crash`: DevSquad is killed
-in the middle of that run and started again, and the page says after five minutes that there's no news.
+Without names it does all five, one after another in the same window, in about four minutes. In `crash` DevSquad is killed in the middle of the run and started
+again: the page has to say soon that the run stopped, and the next task has to play without waiting.
 --three: an unpacked three@0.170.0 package from npm, for the 3D office that makes room for the Swarm. Nothing comes from the internet, so without it the office is flat.
 --words: a browser that can't draw 3D, where the page has to tell the same in words.
 --pictures: saves the two pictures for the README instead, 1440 x 900 at twice the pixels, from one real run with a repair and a slow model, in about seven minutes.
@@ -43,10 +43,12 @@ LINES = {"PLANNING": "Apex plans your task", "TEST_DESIGN": "Gamma writes a test
          "FRESH_REVIEW": "Apex reads the change with fresh eyes", "GIT_PREP": "Delta packs it up for you"}
 ENDINGS = PROVEN, UNPROVEN, STOPPED = "Proven. Your change is ready for you", "Not proven", "The run stopped before its end"
 STARTING = "DevSquad is starting"
-AWAY, NO_NEWS = "DevSquad isn't answering. This goes on when it's back.", "No news since"
+AWAY, KILLED = "DevSquad isn't answering. This goes on when it's back.", "DevSquad was stopped in the middle of this run."
 ACTS = "320 robots act out this one run."
 HOLD, SHORTEST = 4, 3.9   # seconds: a headline stays for four, and a tenth is forgiven
-SILENT = 300              # seconds until the page says that there's no news
+# Seconds until the page goes on after DevSquad is back. It asks again three after a question that nobody answered, and looks at the time four times a second. Six are
+# for a computer without a graphics card, where the page stands still for up to two seconds at a time
+RETURN = 3 + 1 + 6
 # What the chat has to say, by how the Review Desk has the run
 CHAT = {"tested_green": "Done. 2 files staged for review. Proven: the test failed before", "unproven": "Not proven. 2 files staged for review. The test never failed",
         "staged": "The connection broke before the answer came."}
@@ -80,7 +82,7 @@ JOBS = {job.name: job for job in (
     Job("repair", "Add free delivery from 50 dirhams", 0, "tested_green", 1, test_of("delivery", "delivery(50) == 0"), FREE.format(">="), FREE.format(">")),
     # a test that already passes proves nothing, also after it was written again
     Job("unproven", "Make sure that totals are added up right", 4, "unproven", 0, test_of("total", "total([1, 2]) == 3"), "def count(prices):\n    return len(prices)\n"),
-    # DevSquad is killed in the middle, so for the Review Desk it's a run that never ended
+    # DevSquad is killed in the middle, so on the Review Desk it's a run that never got an outcome
     Job("crash", "Thank the customer by name on the receipt", 8, "staged", 0, test_of("thanks", "thanks('Mona') == 'Thank you, Mona'"), "def thanks(name):\n    return f'Thank you, {name}'\n"),
     Job("terminal", "Show prices with two decimals", 5, "tested_green", 0, test_of("price", "price(5) == '5.00'"), "def price(amount):\n    return f'{amount:.2f}'\n"),
 )}
@@ -146,15 +148,16 @@ def headlines(steps: List[Dict[str, Any]]) -> List[Tuple[float, str]]:
 def patience(pace: float) -> float:
     """How many seconds after its step a headline may come. The page notices a run within four: it asks for the list every three and for the run every one.
     After that the show is only behind where a step was shorter than the four seconds its headline stays. With a slow model that's the test run, which takes two.
-    With answers at once the whole work is over in four seconds, while up to four more headlines have their time before the ending. Six are for a computer without
-    a graphics card, where the page stands still for up to two seconds at a time."""
-    return 4 + (2 if pace >= HOLD else 4 * HOLD) + 6
+    With answers at once the whole work is over in four seconds, while up to three headlines have their time before the ending: the show never lags more than two
+    steps behind, but for a repair. Six are for a computer without a graphics card, where the page stands still for up to two seconds at a time."""
+    return 4 + (2 if pace >= HOLD else 3 * HOLD) + 6
 
 
 def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], desk: Dict[str, Any], now: float, said: Optional[str] = None,
-          words: bool = False) -> Tuple[List[Tuple[str, float, Optional[float]]], List[str]]:
+          words: bool = False, back: Optional[float] = None) -> Tuple[List[Tuple[str, float, Optional[float]]], List[str]]:
     """What a person read about this run: each headline, the seconds it stayed, and the seconds it came after its step. And everything that's wrong with it.
-    desk is the task as the Review Desk has it, said the chat's last words. A run that was killed is still open on the desk, and has no ending."""
+    desk is the task as the Review Desk has it, said the chat's last words. back is when DevSquad answered again, for the run in which it was killed. That one is
+    still open on the desk."""
     wrong = [f"an error on the page: {s['error']}" for s in seen if "error" in s]
     seen = [s for s in seen if "error" not in s]
     start = next((i for i, s in enumerate(seen) if job.goal in s["mine"]), None)
@@ -171,19 +174,28 @@ def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], des
     for n, (line, at) in enumerate(shown[:-1] if ended else shown):
         if line == AWAY or (line == STARTING and n == 0):
             continue
-        back = n and shown[n - 1][0] == AWAY   # DevSquad was away: the run goes on where it was
-        found = next((k for k in range(max(0, i if back else i + 1), len(told)) if told[k][1] == line), None)
+        returned = n and shown[n - 1][0] == AWAY   # DevSquad was away: the run goes on where it was
+        found = next((k for k in range(max(0, i if returned else i + 1), len(told)) if told[k][1] == line), None)
         if found is None:
             wrong.append(f'"{line}" doesn\'t belong there')
             continue
         i = found
         had.add(i)
-        if not back:
+        if not returned:
             behind[n] = at - told[i][0]
         if stayed[n] < SHORTEST and not (n + 1 < len(shown) and shown[n + 1][0] == AWAY):   # DevSquad was killed just then
             wrong.append(f'"{line}" stayed for only {stayed[n]:.2f} s')
     if ended:
         behind[-1] = shown[-1][1] - steps[-1]["timestamp"]
+    for n, (line, at) in enumerate(shown):
+        if line != AWAY:
+            continue
+        if back is None:
+            wrong.append("the page said that DevSquad is away, but it was there")
+        elif n + 1 < len(shown):
+            behind[n + 1] = None      # not its step counts, but when DevSquad was back
+            if shown[n + 1][1] - back > RETURN:
+                wrong.append(f'"{shown[n + 1][0]}" came {shown[n + 1][1] - back:.1f} s after DevSquad was back')
     for (line, _), late in zip(shown, behind):
         if late is not None and late < -.05:
             wrong.append(f'"{line}" came {-late:.1f} s before it happened')
@@ -202,14 +214,10 @@ def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], des
     else:
         if desk["status"] != job.ends:
             wrong.append(f"on the Review Desk it is {desk['status']}, but this run was made to be {job.ends}")
-        if shown[-1][0] != {"tested_green": PROVEN, "staged": told[-1][1]}.get(desk["status"], UNPROVEN):
+        if shown[-1][0] != {"tested_green": PROVEN, "staged": STOPPED}.get(desk["status"], UNPROVEN):
             wrong.append(f'it ended with "{shown[-1][0]}", but on the Review Desk it is {desk["status"]}')
-    if job.ends == "staged":
-        quiet = next((s["at"] - steps[-1]["timestamp"] for s in seen if s["note"].startswith(NO_NEWS)), None)
-        if quiet is None:
-            wrong.append(f'after a run without an ending the page says "{seen[-1]["note"]}"')
-        elif not SILENT - 1 <= quiet <= SILENT + patience(job.pace):
-            wrong.append(f"the page said that there's no news after {quiet:.0f} s, not after five minutes")
+    if job.ends == "staged" and shown[-1][0] == STOPPED and seen[-1]["note"] != KILLED:
+        wrong.append(f'the page says why it stopped: "{seen[-1]["note"]}"')
     if said is not None and not said.startswith(CHAT[job.ends]):
         wrong.append(f'the chat says "{said[:200]}"')
     if any(ACTS not in s["mine"] for s in seen):
@@ -324,7 +332,7 @@ class Window:
 
 def run(job: Job, squad: DevSquad, window: Window, words: bool) -> bool:
     """One task, from the person's words to the ending. Nobody helps the page."""
-    wrong, shell = [], None
+    wrong, shell, back = [], None, None
     if job.name == "terminal":
         shell = squad.command("task", job.goal)
     else:
@@ -337,9 +345,8 @@ def run(job: Job, squad: DevSquad, window: Window, words: bool) -> bool:
                 wrong.append("the page didn't say that DevSquad is away")
             time.sleep(3)   # a person needs a moment to start it again
             squad.up()
-        window.wait(job, lambda s: s["note"].startswith(NO_NEWS), SILENT + 60)
-    else:
-        window.wait(job, lambda s: s["line"] in ENDINGS, 100)
+            back = time.time()
+    window.wait(job, lambda s: s["line"] in ENDINGS, 60 if back else 100)
     time.sleep(4.5)   # an ending stays too
     steps = squad.record(job.goal)
     if not headlines(steps):
@@ -350,11 +357,11 @@ def run(job: Job, squad: DevSquad, window: Window, words: bool) -> bool:
         wrong.append(f"the command ended with {shell.returncode}")
     until = len(window.seen)
     seen, window.judged = window.seen[window.judged:until], until
-    shown, found = judge(job, steps, seen, desk, time.time(), None if shell else window.ask("chat"), words)
+    shown, found = judge(job, steps, seen, desk, time.time(), None if shell else window.ask("chat"), words, back)
     wrong += found
     took, late, last = steps[-1]["timestamp"] - steps[0]["timestamp"], max([late for *_, late in shown if late is not None], default=0), next((s["note"] for s in reversed(seen) if "note" in s), "")
     print(f"{'WRONG' if wrong else 'right'}  {job.name}: {took:.1f} s of work, on the Review Desk {desk['status']}. " + ", ".join(f"{line} ({s:.1f} s)" for line, s, _ in shown)
-          + (f". {last}" if job.ends == "staged" else "") + f". At most {late:.1f} s behind", flush=True)
+          + (f". {last} That came {next((s['at'] for s in seen if s.get('line') == STOPPED), 0) - back:.1f} s after DevSquad was back" if back else "") + f". At most {late:.1f} s behind", flush=True)
     for what in wrong:
         print(f"       {what}", flush=True)
     if wrong:

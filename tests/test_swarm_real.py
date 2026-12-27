@@ -66,6 +66,8 @@ class Judge(unittest.TestCase):
         minute = self.judged(late=61)[1]
         self.assertEqual((len(minute), minute[0], minute[-1]), (7, '"Apex plans your task" came 61.0 s after it happened', '"Proven. Your change is ready for you" came 61.0 s after it happened'))
         self.assertEqual(len(self.quick(late=60)[1]), 3)
+        self.assertEqual(self.quick(late=16)[1], [])      # the ending comes 22 seconds after the last step
+        self.assertEqual(self.quick(late=16.5)[1], ['"Proven. Your change is ready for you" came 22.5 s after it happened'])
 
         def swap(seen):
             seen[1]["line"], seen[2]["line"] = seen[2]["line"], seen[1]["line"]
@@ -87,15 +89,23 @@ class Judge(unittest.TestCase):
         self.assertEqual(self.judged(said=real.CHAT["unproven"])[1], [f'the chat says "{real.CHAT["unproven"]}"'])
         self.assertEqual(self.judged(said=None)[1], [])   # a run from the command line isn't in the chat
 
-    def test_a_run_that_was_killed_has_no_ending(self):
-        def killed(seen, note="No news since 14:32", at=311.0):
-            seen[-1]["at"] -= 3   # it had only just come up
-            seen += [{**seen[-1], "at": 13.0, "line": real.AWAY}, {**seen[-1], "at": 20.0}, {**seen[-1], "at": at, "note": note}]
-        judged = lambda change=killed: self.judged(CRASH, PLAIN[:3], every=3.5, end="", change=change)
-        self.assertEqual(judged(), (["Apex plans your task", "Gamma writes a test that has to fail first", "Alpha writes the code", real.AWAY, "Alpha writes the code"],
-                                    ['"Gamma writes a test that has to fail first" stayed for only 2.00 s']))
-        self.assertIn('after a run without an ending the page says "Still going"', judged(lambda seen: killed(seen, "Still going"))[1])
-        self.assertIn('the page said that there\'s no news after 80 s, not after five minutes', judged(lambda seen: killed(seen, at=87.0))[1])
+    def killed(self, line=real.STOPPED, note=real.KILLED, comes=18.5, back=16.0, change=lambda seen: None):
+        """DevSquad is killed after 13 seconds, in the middle of the third step, and is back three seconds later."""
+        def kill(seen):
+            seen += [{**seen[-1], "at": 13.0, "line": real.AWAY}] + ([{**seen[-1], "at": comes, "line": line, "note": note}] if line else [])
+            change(seen)
+        return self.judged(CRASH, PLAIN[:3], every=4.5, end="", change=kill, back=back)
+
+    def test_a_run_that_was_killed_is_stopped_once_devsquad_is_back(self):
+        self.assertEqual(self.killed(), (["Apex plans your task", "Gamma writes a test that has to fail first", "Alpha writes the code", real.AWAY, "The run stopped before its end"], []))
+        self.assertEqual(self.killed(note="No news since 14:32")[1], ['the page says why it stopped: "No news since 14:32"'])
+        self.assertEqual(self.killed(line="Alpha writes the code")[1][0], 'it ended with "Alpha writes the code", but on the Review Desk it is staged')
+
+    def test_the_page_may_not_say_for_long_that_devsquad_is_away(self):
+        self.assertEqual(self.killed(comes=26.0)[1], [])
+        self.assertEqual(self.killed(comes=26.5)[1], ['"The run stopped before its end" came 10.5 s after DevSquad was back'])
+        self.assertIn(f'it ended with "{real.AWAY}", but on the Review Desk it is staged', self.killed(line="")[1])
+        self.assertEqual(self.judged(change=lambda seen: seen.insert(4, {**seen[3], "at": 14.0, "line": real.AWAY}))[1], ["the page said that DevSquad is away, but it was there"])
 
 
 class Programs(unittest.TestCase):
