@@ -104,7 +104,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_HEAD(self):
-        if self._refuse_outsiders(check_origin=False):
+        if self._refuse_outsiders(check_origin=swarm_page.is_swarm(urllib.parse.urlparse(self.path).path)):
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

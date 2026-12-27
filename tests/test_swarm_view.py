@@ -33,7 +33,7 @@ except ImportError:  # 3.10 has no TOML reader in the standard library
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGE = ROOT / "devsquad" / "web" / "swarm"
-# The page's files and the headers they must carry
+# What each kind of the page's files must be served as
 FILES = {"": "text/html; charset=utf-8", "app.js": "text/javascript", "scene.js": "text/javascript", "style.css": "text/css", "robot.json": "application/json",
          "pano.webp": "image/webp", "preview.jpg": "image/jpeg", "archivo.woff2": "font/woff2", "credits.txt": "text/plain", "three/three.module.min.js": "text/javascript"}
 
@@ -226,24 +226,28 @@ class PageTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.port = server.server_address[1]
 
-    def get(self, path, **headers):
+    def get(self, path, method="GET", **headers):
         """(status, headers, body) for the path exactly as written. A header sent twice comes back with both values."""
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         self.addCleanup(connection.close)
-        connection.request("GET", path, headers=headers)
+        connection.request(method, path, headers=headers)
         response = connection.getresponse()
         names = {name for name, _ in response.getheaders()}
         return response.status, {name.lower(): ", ".join(response.headers.get_all(name)) for name in names}, response.read()
 
     def test_the_page_and_its_files_are_served(self):
-        for name, kind in FILES.items():
+        # Every file there is, so one of a kind the server doesn't know yet can't be forgotten
+        names = [p.relative_to(PAGE).as_posix() for p in PAGE.rglob("*") if p.is_file() and not p.name.startswith(".")]
+        self.assertEqual([n for n in FILES if n and n not in names], [])
+        for name in ["", *names]:
             with self.subTest(name):
                 status, headers, body = self.get("/swarm/" + name)
                 self.assertEqual(status, 200)
-                self.assertTrue(headers["content-type"].startswith(kind), headers["content-type"])
+                self.assertTrue(headers["content-type"].startswith(FILES.get(name, "")) and headers["content-type"], headers["content-type"])
                 self.assertEqual(headers["cache-control"], "no-cache")
-                if name:
-                    self.assertEqual(body, (PAGE / name).read_bytes())
+                if name in ("", "index.html"):
+                    body = body.replace(b" data-own", b"", 1)
+                self.assertEqual(body, (PAGE / (name or "index.html")).read_bytes())
         status, _, body = self.get("/swarm/?run=task-1")
         self.assertEqual(status, 200)
         self.assertIn(b"<body data-own ", body)   # DevSquad is behind it
@@ -296,8 +300,9 @@ class PageTests(unittest.TestCase):
         paths = ("/swarm", "/swarm/", "/swarm/app.js", "/api/v7/swarm/runs", "/api/v7/swarm/runs/task-1", "/api/v7//swarm/runs")
         for path in paths:
             for headers in ({"Origin": "https://example.com"}, {"Origin": "null"}, {"Host": "example.com"}):
-                with self.subTest(path=path, **headers):
-                    self.assertEqual(self.get(path, **headers)[0], 403)
+                for method in ("GET", "HEAD"):
+                    with self.subTest(method=method, path=path, **headers):
+                        self.assertEqual(self.get(path, method, **headers)[0], 403)
         own = {"Origin": f"http://127.0.0.1:{self.port}"}   # browsers name the origin for a page's own modules and fonts
         self.assertEqual([self.get(p, **own)[0] for p in ("/swarm/app.js", "/api/v7/swarm/runs")], [200, 200])
 
@@ -345,8 +350,8 @@ class FastApiPageTests(PageTests):
     def serve(self):
         self.client, self.port = TestClient(create_app(self.root), base_url="http://localhost:8080"), 8080
 
-    def get(self, path, **headers):
-        r = self.client.get(path, headers=headers, follow_redirects=False)
+    def get(self, path, method="GET", **headers):
+        r = self.client.request(method, path, headers=headers, follow_redirects=False)
         return r.status_code, {name.lower(): ", ".join(r.headers.get_list(name)) for name in r.headers}, r.content
 
     def check_the_studio(self, headers):
