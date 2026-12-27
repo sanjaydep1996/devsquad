@@ -105,16 +105,15 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
 
     @app.get("/api/status")
     async def get_status():
-        ctx = RepoContextEngine(root).analyze()
+        # The same answer as the standard server's: the page is the same too
+        ctx, provider = RepoContextEngine(root).analyze(), get_provider()
         return {
             "status": "online",
-            "server": "fastapi_uvicorn",
-            "version": __version__,
             "repo_name": root.name,
-            "root_path": str(root),
-            "files_count": ctx.total_files,
-            "has_tests": ctx.has_tests,
-            "primary_language": ctx.primary_language,
+            "languages": ctx.languages,
+            "test_runners": [tr.name for tr in ctx.test_runners],
+            "provider": provider.provider_name,
+            "model": provider.model,
         }
 
     # --- Conflict Arena Endpoints ---

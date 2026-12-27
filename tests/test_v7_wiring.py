@@ -119,6 +119,31 @@ class FastApiServesV7(unittest.TestCase):
             r = client.post("/api/v7/uae/scan", json={"text": EID}, headers={"Origin": "http://localhost:8080"})
             self.assertEqual(r.json()["counts"].get("emirates_id"), 1)
 
+    def test_the_status_is_the_same_from_both_servers(self):
+        # The Studio asks for it to know whether DevSquad is there. This server answered 500
+        try:
+            from fastapi.testclient import TestClient
+        except Exception:
+            self.skipTest("fastapi is not installed")
+        from devsquad.server.fastapi_app import create_app
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests" / "test_app.py").write_text("import unittest\n", encoding="utf-8")
+            server = start_studio_server(root, 0)
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=20)
+            self.addCleanup(conn.close)
+            conn.request("GET", "/api/status")
+            standard = json.loads(conn.getresponse().read())
+            r = TestClient(create_app(root), base_url="http://localhost:8080", raise_server_exceptions=False).get("/api/status")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json(), standard)
+            self.assertEqual((standard["status"], standard["languages"]), ("online", ["python"]))
+
 
 class ReviewDeskShowsUaeData(TempProject):
     def relay(self):
