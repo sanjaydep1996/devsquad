@@ -13,7 +13,7 @@ import re
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from ..core.bootstrapper import Bootstrapper, BootstrapError
-from ..core.claims import ClaimError, Claims
+from ..core.claims import ClaimError, Claims, beside
 from ..core.devops_desk import DevOpsDesk
 from ..core.doc_reader import describe_image
 from ..core.export import Download, as_download, plan_markdown, postmortem_markdown, replay_markdown
@@ -143,6 +143,7 @@ class V5Api:
                 if method == "GET":
                     return 200, shipper.preview(task)
                 if method == "POST":
+                    self._nobody_else_has(task)
                     result = shipper.ship(task, p.get("confirm") is True)
                     task.artifacts["SHIPPED"] = result.get("pr_url") or result["branch"]
                     self.staging.save_task(task)
@@ -222,9 +223,19 @@ class V5Api:
         card = self.board.get(card_id)
         if card["status"] in ("review", "merged"):
             raise BoardError("This card is already past the build step.")
-        files = {"target_file": card["file"], "test_file": card["test_file"]} if card.get("file") else {}
+        files = {"target_file": card["file"], "test_file": beside(self.root, card["test_file"])} if card.get("file") else {}
         with self._claimed(card_id, list(files.values())):
             return self._build(card, files, p)
+
+    def _nobody_else_has(self, task: Any) -> None:
+        """A change to a file that someone in the swarm is working on would clash with theirs."""
+        claims = Claims(self.root)
+        shared = claims.refs.git("config", "devsquad.swarm").stdout.strip()
+        if shared:
+            claims.refs.remote = shared
+            taken = claims.busy(d.file_path for d in task.diffs)
+            if taken:
+                raise ClaimError(f"Nothing was shipped. {taken}")
 
     @contextlib.contextmanager
     def _claimed(self, card_id: str, files: List[str]) -> Iterator[None]:

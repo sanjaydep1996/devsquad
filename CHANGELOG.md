@@ -3,6 +3,38 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-27
+Loopholes in the swarm, found by running it on DevSquad's own code and by trying to break its rules. Each one has a test that failed before.
+
+### Fixed: your work and your tests
+- **A new card replaced the tests in its test file.** If that file already has tests, they stay as they are, and the new test goes into a file next to it. The same goes for every other run.
+- **Work could be called proven because of files only you had**, and a commit you made during a run was pushed along. Every card is now built in a clean copy of the newest shared main branch. You can go on working meanwhile, on any branch, and your copy doesn't have to be up to date.
+- **Only the card's own file and its test can be pushed.** Before, nothing checked that.
+
+### Fixed: one card, one branch
+- **Two computers could hand in the same card**, for example when a clock was wrong. The branch and the card now change in one step, all or nothing.
+- **`done` freed the files of work that wasn't merged yet.** It now checks, also for squashed merges. `--force` is for work that isn't wanted.
+- The Studio's Ship button pushed changes to files that someone in the swarm was working on.
+- A link in the project gave a file a second name, so two cards could change it at once. A link or a folder can't be a card's file any more, and a card can't use one file as code and as its own test.
+
+### Fixed: nothing blocks the board
+- One damaged entry on the git server stopped everybody. It now stops only its own card, and `done` clears it.
+- A card stayed taken for ever if a claim had no sensible time, if its computer never came back with a wrong clock (now `done --force`), or if nobody answered the question before the push (now it's free after `--minutes`, and a late yes still counts if nobody took it).
+- A computer without an AI model, without the project's test program, or with tests that were broken before used up the three tries of every card.
+- When a push arrived but its answer got lost, the same card was added twice.
+
+### Fixed: test runs
+- When the suite was already failing before a change, DevSquad blamed the change. It now says so.
+- Tests that use git failed in the locked copy when git's settings came from the environment, or when you sign your commits.
+
+### Added
+- `DEVSQUAD_TEST_TIMEOUT`, in seconds, for projects whose tests take longer than two minutes.
+- `devsquad swarm done --force`.
+
+### Known limits
+- Two branches that are each proven can still clash in meaning when both are merged. Your project's own checks have to catch that.
+- Work from the Studio's Ship button doesn't hold its files until it's merged. Only cards of the swarm do.
+
 ## [0.9.0] - 2026-12-26
 Two big changes: tests written by the AI are locked in, and several DevSquads can work on one project.
 

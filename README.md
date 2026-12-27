@@ -9,7 +9,7 @@
 
 **[▶ Open the live demo of DevSquad Swarm](https://devsquad-swarm.sanjaydeep22ai.workers.dev)**: free, in your browser, on a phone or a computer. It replays recorded runs, so nothing you do there changes any code.
 
-**New in version 0.9.0:** tests written by the AI are locked in, and several DevSquads can work on one project. Details in the [changelog](CHANGELOG.md).
+**New in version 0.9:** tests written by the AI are locked in, and several DevSquads can work on one project. Version 0.9.1 closes loopholes in both. Details in the [changelog](CHANGELOG.md).
 
 **What works today, what's partial, what's a simulation, and how each part is checked: [docs/STATUS.md](docs/STATUS.md).**
 
@@ -241,7 +241,7 @@ DevSquad works on the folder you start it in. Its runs, plans and settings go in
 ollama pull qwen2.5-coder:7b     # https://ollama.com
 ```
 
-DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates. On a slow computer, `DEVSQUAD_MODEL_TIMEOUT` sets how many seconds to wait for one answer (default 300).
+DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates. On a slow computer, `DEVSQUAD_MODEL_TIMEOUT` sets how many seconds to wait for one answer (default 300). A test run may take two minutes; `DEVSQUAD_TEST_TIMEOUT` (in seconds) allows more.
 
 | Works without a model | Needs a model to be useful |
 | --- | --- |
@@ -455,11 +455,14 @@ devsquad swarm status                                                # who is wo
 devsquad swarm done add-subtract-to-the-calculator-1a2b3c            # after the merge: free its files
 ```
 
+- **Every card starts from the newest shared version**, in a clean copy of the project's main branch. What you're editing, files only you have and commits you haven't shared never get into the work, and you can go on working meanwhile. Your installed packages are used, and `.env` files with their secrets replaced.
+- **Older tests are never replaced.** If the test file already has tests, the new one goes into a file next to it.
 - **It uses the git server you already have** (`origin`). Everyone needs permission to push there. Cards and claims are small hidden entries under `refs/devsquad/`, not branches.
-- **Only proven work is pushed**, as its own `swarm/…` branch, and only after you say yes (`--yes` skips the question). Nothing is merged for you. If the GitHub CLI is signed in, it also opens the pull request.
-- **A computer that goes silent doesn't block anyone**: its card is free again after 30 minutes (`--minutes`).
+- **Only proven work is pushed**, as its own `swarm/…` branch, and only after you say yes (`--yes` skips the question). The branch and the card change in one step, so one card never ends in two branches. Nothing is merged for you. If the GitHub CLI is signed in, it also opens the pull request.
+- **A computer that goes silent doesn't block anyone**: its card is free again after 30 minutes (`--minutes`). The same goes for a question that nobody answers.
+- **`done` checks that the work is merged.** With `--force` it also clears work that isn't wanted, or a card of a computer that is gone for good.
 - **What the others can see**: a card's title, text, files and your git name, and the branch you push. Not your `.env`, your alert tokens or your allowed commands.
-- **It stops before it starts** when your copy is older than the shared one, when you have commits you haven't pushed, or when the git server can't be reached.
+- **It stops before it starts** when no AI model is running here, or when the git server can't be reached.
 
 **Got a big request?** Let Claude split it into cards that don't get in each other's way. In Claude Code:
 
@@ -470,7 +473,7 @@ devsquad swarm done add-subtract-to-the-calculator-1a2b3c            # after the
 
 Then ask: *"Split this into cards for the swarm: customers can use a discount code at checkout."* You see the plan first, and nothing goes on the board before you say yes. More in [swarm-skills](swarm-skills/README.md).
 
-It's for people who trust each other: anyone who can push to the project can add cards, and the agents work from their text. It was tested with separate copies and a git server on one computer. GitHub, a real model and more than two people at once haven't been tried yet.
+It's for people who trust each other: anyone who can push to the project can add cards, and the agents work from their text. It was tested on one computer with a local git server: on DevSquad's own code, and with eight DevSquads at once. GitHub, a real model and real teams haven't been tried yet.
 
 ## 🌐 Free demo website on Cloudflare
 

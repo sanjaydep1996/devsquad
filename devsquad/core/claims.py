@@ -12,7 +12,9 @@ Computers' clocks may differ by a minute or so: others wait `grace` seconds long
 
 import contextlib
 import hashlib
+import itertools
 import json
+import math
 import os
 import pathlib
 import re
@@ -30,6 +32,7 @@ ROOT = "refs/devsquad/"
 CARD_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
 PRIVATE = {".git", ".devsquad"}
 MAX_FILES = 10
+DAMAGED = {"state": "damaged"}                          # an entry that makes no sense: nobody has it, and nobody may take it
 
 
 class ClaimError(ValueError):
@@ -88,6 +91,49 @@ def clean_files(files: Iterable[str]) -> List[str]:
     return out
 
 
+def not_a_plain_file(root: pathlib.Path, path: str) -> str:
+    """Why this name can't stand for one file: a link gives a file a second name, and a folder is many files. Else ""."""
+    here = pathlib.Path(root)
+    for part in pathlib.PurePosixPath(path).parts:
+        here = here / part
+        if here.is_symlink():
+            return f"{path} leads through a link, so the file has another name too. Name the real file."
+    return f"{path} is a folder. A card changes one file." if here.is_dir() else ""
+
+
+def beside(root: pathlib.Path, path: str, mark: str = "") -> str:
+    """Where a new test goes: `path`, or a name next to it if there are tests in it already. Those must never be lost."""
+    p = pathlib.PurePosixPath(path)
+
+    def used(name: str) -> bool:
+        try:
+            return bool((pathlib.Path(root) / p.with_name(name)).read_bytes().strip())
+        except OSError:
+            return False
+    if not used(p.name):
+        return path
+    first, dot, rest = p.name.partition(".")                # test programs look at the start or the end of a name, so both stay
+    stem, end = re.fullmatch(r"(.+?)([_-](?:test|spec)|Tests?|Spec)?", first).groups()
+    marks = itertools.chain([mark] if mark else [], (f"{mark}{'_' if mark else ''}{n}" for n in itertools.count(2)))
+    return str(p.with_name(next(name for name in (f"{stem}_{m}{end or ''}{dot}{rest}" for m in marks) if not used(name))))
+
+
+def when(until: Any) -> str:
+    """" until 14:30", or "" for a time that makes no sense."""
+    try:
+        far = abs(until - time.time()) > 86400
+        return time.strftime(" until %d %b %Y" if far else " until %H:%M", time.localtime(until))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+def sound(held: Dict[str, Any]) -> Dict[str, Any]:
+    """The claim as it is, or DAMAGED if it could never end."""
+    until = held.get("until")
+    timed = isinstance(until, (int, float)) and math.isfinite(until)
+    return held if held.get("state") == "review" or (held.get("state") == "working" and timed) else DAMAGED
+
+
 def test_for(path: str) -> str:
     """Where the test of a file goes when nobody says."""
     p = pathlib.PurePosixPath(path)
@@ -104,12 +150,12 @@ class GitRefs:
     def __init__(self, root: pathlib.Path, remote: str = "origin"):
         self.root, self.remote = pathlib.Path(root).resolve(), remote
 
-    def git(self, *args: str, text: Optional[str] = None) -> subprocess.CompletedProcess:
+    def git(self, *args: str, text: Optional[str] = None, timeout: float = 60) -> subprocess.CompletedProcess:
         # The author is DevSquad, so nobody's email address is sent along
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", **{f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
                for what, value in (("NAME", "DevSquad"), ("EMAIL", "devsquad@localhost.invalid"))}}
         try:
-            return subprocess.run(["git", *args], cwd=str(self.root), input=text, capture_output=True, text=True, timeout=60, env=env)
+            return subprocess.run(["git", *args], cwd=str(self.root), input=text, capture_output=True, text=True, timeout=timeout, env=env)
         except FileNotFoundError:
             raise ClaimError("Git isn't installed, and sharing work needs it.") from None
         except subprocess.TimeoutExpired:
@@ -120,15 +166,15 @@ class GitRefs:
         lines = [l for l in (result.stderr or result.stdout or "").splitlines() if l.strip()]
         return plain(next((l for l in lines if "fatal" in l or "rejected" in l), lines[-1] if lines else "no reason given"), 200)
 
-    def all(self) -> Dict[str, str]:
-        """Every entry on the server now: {name: version}."""
-        out = self.git("ls-remote", self.remote, f"{ROOT}*")
+    def all(self, *names: str) -> Dict[str, str]:
+        """Every entry on the server now, or these: {name: version}."""
+        out = self.git("ls-remote", self.remote, *(names or [f"{ROOT}*"]))
         if out.returncode != 0:
             raise ClaimError(f"The project's git server can't be reached: {self.why(out)}")
         return {name: sha for sha, _, name in (line.partition("\t") for line in out.stdout.splitlines())}
 
     def read(self, name: str, sha: str) -> Optional[Dict[str, Any]]:
-        """What an entry says, or None if it changed meanwhile."""
+        """What an entry says, {} if that can't be read, or None if it changed meanwhile."""
         for fetched in (False, True):
             if fetched and self.git("fetch", "-q", "--no-tags", "--no-write-fetch-head", self.remote, name).returncode != 0:
                 return None
@@ -138,23 +184,20 @@ class GitRefs:
                     data = json.loads(out.stdout)
                 except ValueError:
                     data = None
-                if not isinstance(data, dict):
-                    raise ClaimError(f"An entry on the git server can't be read: {name}. Someone has to look at it.")
-                return data
+                return data if isinstance(data, dict) else {}
+            if self.git("cat-file", "-e", sha).returncode == 0:
+                return {}                                   # it's here, but it isn't an entry
         return None
 
     def read_all(self, there: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
-        """What all these entries say. Damaged ones are left out."""
+        """What all these entries say: {} for one that can't be read. Those that changed meanwhile are left out."""
         missing = [name for name, sha in there.items() if self.git("cat-file", "-e", sha).returncode != 0]
         if missing:
             self.git("fetch", "-q", "--no-tags", "--no-write-fetch-head", self.remote, *missing)
         out = {}
         for name, sha in there.items():
-            try:
-                data = self.read(name, sha)
-            except ClaimError:
-                data = None
-            if data:
+            data = self.read(name, sha)
+            if data is not None:
                 out[name] = data
         return out
 
@@ -168,16 +211,26 @@ class GitRefs:
             version = out.stdout.strip()
         return version
 
-    def change(self, changes: List[Tuple[str, Optional[str], str]]) -> str:
+    def change(self, changes: List[Tuple[str, Optional[str], str]], checks: bool = False) -> str:
         """Changes several entries at once, or none: (name, new version or None to delete it, the version it must
-        still have or "" for none). Returns "" when done, else why the server said no."""
-        out = self.git("push", "--porcelain", "--atomic", "--no-verify", *(f"--force-with-lease={name}:{old}" for name, _, old in changes),
-                       self.remote, *(f"{new or ''}:{name}" for name, new, _ in changes))
-        if out.returncode == 0:
+        still have or "" for none). Returns "" when done, else why not. `checks` runs the person's own pre-push check."""
+        lost = None
+        try:
+            out = self.git("push", "--porcelain", "--atomic", *([] if checks else ["--no-verify"]), *(f"--force-with-lease={name}:{old}" for name, _, old in changes),
+                           self.remote, *(f"{new or ''}:{name}" for name, new, _ in changes), timeout=180 if checks else 60)
+            if out.returncode == 0:
+                return ""
+            if any(line.startswith("!") for line in out.stdout.splitlines()):
+                return self.why(out)
+        except ClaimError as e:
+            lost = str(e)
+        try:                                                # perhaps the server did it, and only its answer got lost
+            there = self.all(*(name for name, _, _ in changes))
+        except ClaimError as e:
+            raise ClaimError(lost or str(e)) from None
+        if all(there.get(name, "") == (new or "") for name, new, _ in changes):
             return ""
-        if any(line.startswith("!") for line in out.stdout.splitlines()):
-            return self.why(out)
-        raise ClaimError(f"The project's git server can't be reached: {self.why(out)}")
+        return lost or self.why(out)
 
 
 class Claims:
@@ -230,7 +283,8 @@ class Claims:
 
     @staticmethod
     def _names(held: Dict[str, Any]) -> List[str]:
-        return [card_ref(str(held.get("card"))), *(file_ref(str(f)) for f in held.get("files") or [])]
+        files = held.get("files")
+        return [card_ref(str(held.get("card"))), *(file_ref(str(f)) for f in (files if isinstance(files, list) else []))]
 
     def _entry(self, claim: Claim, by: str, **more: Any) -> Dict[str, Any]:
         return {"card": claim.card, "files": claim.files, "by": by, "token": claim.token, "state": "working", "until": claim.until, **more}
@@ -240,53 +294,76 @@ class Claims:
         return held.get("state") == "working" and isinstance(until, (int, float)) and until + self.grace < self._clock()
 
     def _who(self, held: Dict[str, Any], path: Optional[str]) -> str:
+        held = sound(held)
+        if held is DAMAGED:
+            return f"{path or 'This card'} is held by an entry on the git server that is damaged. `devsquad swarm done` clears it with its card."
         what, by = path or f"Card {plain(held.get('card'))}", plain(held.get("by")) or "Someone"
         card = f" for card {plain(held.get('card'))}" if path else ""
         if held.get("state") == "review":
             return f"{what} is waiting for review: {by} changed it{card}."
-        until = held.get("until")
-        when = f" until {time.strftime('%H:%M', time.localtime(until))}" if isinstance(until, (int, float)) else ""
-        return f"{what} is taken: {by} is working on it{card}{when}."
+        return f"{what} is taken: {by} is working on it{card}{when(held.get('until'))}."
 
-    def _swap(self, claim: Claim, entry: Optional[Dict[str, Any]]) -> None:
-        """Replaces or removes a claim that must still be ours."""
+    def _swap(self, claim: Claim, entry: Optional[Dict[str, Any]], also: Iterable[Tuple[str, Optional[str], str]] = ()) -> None:
+        """Replaces or removes a claim that must still be ours, and does `also` in the same moment, or nothing."""
+        new, also = self.refs.write(entry) if entry else None, list(also)
         for _ in range(2):
-            new = self.refs.write(entry) if entry else None
-            if not self.refs.change([(name, new, claim.sha) for name in claim.refs]):
+            why = self.refs.change([*also, *((name, new, claim.sha) for name in claim.refs)], checks=bool(also))
+            if not why:
                 claim.sha = new or ""
                 return
-            # Perhaps the server did our last change and only its answer got lost
             there = self.refs.all()
             now = {there.get(name) for name in claim.refs}
             sha = now.pop() if len(now) == 1 else None
-            held = self.refs.read(claim.refs[0], sha) if sha and sha != claim.sha else None
+            if sha and sha == claim.sha:
+                raise ClaimError(f"It wasn't accepted: {why}")    # still ours, so nobody took over
+            held = self.refs.read(claim.refs[0], sha) if sha else None
             if not held or held.get("token") != claim.token:
                 break
-            claim.sha = sha
+            claim.sha = sha                                 # our last change did arrive, and only its answer got lost
         claim.lost = True
-        raise Lost(f"Card {claim.card} isn't yours any more: the time ran out and someone else took over.")
+        raise Lost(f"Card {claim.card} isn't yours any more: the time ran out or a person freed it, and someone else may have it now.")
 
-    def finish(self, card: str, also: Iterable[Tuple[str, Optional[str], str]] = ()) -> None:
-        """Frees a card's files after the review, whoever did the work. Refused while someone is working on it."""
+    def finish(self, card: str, also: Iterable[Tuple[str, Optional[str], str]] = (), files: Iterable[str] = (), force: bool = False) -> None:
+        """Frees a card's files after the review, whoever did the work. Refused while someone is working on it, unless a
+        person insists: whoever had it can't hand anything in then. `files` are the card's, in case its claim can't be read."""
+        mine = card_ref(card)
         for _ in range(3):
             there = self.refs.all()
-            held = self.refs.read(card_ref(card), there[card_ref(card)]) if card_ref(card) in there else None
-            if held and held.get("state") != "review" and not self.ran_out(held):
-                raise Taken(self._who(held, None))
-            names = {card_ref(card), *(self._names(held) if held else [])}
-            changes = [*also, *((n, None, there[n]) for n in names if there.get(n) and there[n] == there.get(card_ref(card)))]
+            held = self.refs.read(mine, there[mine]) if mine in there else {}
+            if held is None:
+                continue
+            held = sound(held)
+            if held.get("state") == "working" and not force and not self.ran_out(held):
+                raise Taken(f"{self._who(held, None)} If that computer is gone for good, add --force.")
+            names = {name for name in (mine, *self._names(held)) if name in there and there[name] == there.get(mine)}
+            for name in map(file_ref, files):
+                if name in there and name not in names and sound(self.refs.read(name, there[name]) or DAMAGED) is DAMAGED:
+                    names.add(name)
+            changes = [*also, *((name, None, there[name]) for name in names)]
             if not changes or not self.refs.change(changes):
                 return
         raise ClaimError("The card changed at the same moment. Try again.")
+
+    def busy(self, files: Iterable[str]) -> str:
+        """Who has one of these files right now, in a sentence, or ""."""
+        there = self.refs.all()
+        for path in files:
+            name = file_ref(path)
+            held = self.refs.read(name, there[name]) if name in there else None
+            if held is not None and not self.ran_out(held):
+                return self._who(held, path)
+        return ""
 
     def renew(self, claim: Claim) -> None:
         until = self._clock() + self.lease
         self._swap(claim, {**self._entry(claim, self.me()), "until": until})
         claim.until = until
 
-    def to_review(self, claim: Claim, branch: str) -> None:
-        """The work is done. The card and its files stay taken, without a time limit, until someone calls it done."""
-        self._swap(claim, self._entry(claim, self.me(), state="review", until=None, branch=branch))
+    def to_review(self, claim: Claim, branch: str, commit: str = "") -> None:
+        """The work is done. The card and its files stay taken, without a time limit, until someone calls it done.
+        With `commit`, the branch is pushed in the same moment: either both happen, or someone else has the card by
+        now and nothing is pushed. So one card can't end in two branches, whatever the computers' clocks say."""
+        self._swap(claim, self._entry(claim, self.me(), state="review", until=None, branch=branch), also=[(f"refs/heads/{branch}", commit, "")] if commit else [])
 
     def give_back(self, claim: Claim) -> None:
         self._swap(claim, None)

@@ -29,6 +29,8 @@ def scrubbed_environ() -> dict:
     """os.environ without credentials, SSH agents or cloud logins, so generated test code can't use them."""
     def hidden(name: str) -> bool:
         n = name.upper()
+        if n.startswith(("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_CONFIG_PARAMETERS")):   # may hold a login, and half of them stop git altogether
+            return True
         return n not in HARMLESS and (any(m in n for m in SECRET_MARKERS) or n.startswith(LOGIN_PREFIXES) or n in LOGIN_NAMES)
     return {k: v for k, v in os.environ.items() if not hidden(k)}
 
