@@ -2403,10 +2403,11 @@ def fetch_user_profile(user_id: str, db_pool=None):
       list.hidden = false; document.getElementById("chatThread").hidden = true;
     }
 
+    // The only place that changes who the chat is with, because the conversation comes along here
     function selectAgent(id) {
-      selectedAgentId = id;
       const ag = AGENTS[id];
       if (!ag) return;
+      selectedAgentId = id;
 
       document.getElementById("chatAvatar").innerHTML = ag.avatarLg || ag.avatar;
       document.getElementById("chatName").textContent = ag.name;
@@ -2959,6 +2960,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (!goal) { statusText.textContent = "Say what they should build first."; input.focus(); return; }
       if (!hasLiveDaemon) { statusText.textContent = "Not connected, so nothing can be built here. Start DevSquad in your project with: devsquad up"; return; }
       if (relayStage !== null) return;
+      const thread = document.getElementById("chatThread");   // the result belongs to the conversation it was started beside
       btn.disabled = true;
       RELAY_STAGES.forEach(id => setRelayAgent(id, ""));
       relayStage = RELAY_STAGES[0];
@@ -2977,7 +2979,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (failure) setRelayAgent(last, "failed"); else RELAY_STAGES.forEach(id => setRelayAgent(id, "done"));
       statusText.textContent = failure ? `The run failed: ${failure}` : result.run_note;
       appendTermLog(failure ? `Relay failed: ${failure}` : `Relay finished: ${result.run_note}`, failure ? "error" : (result.proven ? "success" : "warn"));
-      const thread = document.getElementById("chatThread"), b = document.createElement("div");
+      const b = document.createElement("div");
       b.className = "msg-bubble msg-agent";
       b.innerHTML = failure ? `<strong>The relay failed.</strong><br>${escHtml(failure)}`
         : `<strong>Relay finished:</strong> <code>${escHtml(goal)}</code>${generatedFilesHtml(result.artifacts)}${runNoteHtml([result])}`;
@@ -3517,10 +3519,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
     let xtermFitAddon = null;
     let termSocket = null;
     let activeTermCmdBuffer = "";
+    let termAgentId = "apex";   // the terminal's own agent. The chat may be with somebody else
 
     function openTerminalSidecar(agentId) {
-      const aid = agentId || selectedAgentId || "apex";
-      selectedAgentId = aid;
+      const aid = termAgentId = agentId || selectedAgentId;
       const drawer = document.getElementById("terminalDrawer");
       drawer.style.display = "flex";
       isTermOpen = true;
@@ -3588,7 +3590,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
             if (termSocket && termSocket.readyState === WebSocket.OPEN) {
               termSocket.send(data);
             } else {
-              handleLocalTerminalInput(data, aid);
+              handleLocalTerminalInput(data, termAgentId);
             }
           });
         } catch (e) {
@@ -3642,7 +3644,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     function sendTerminalCommand(cmd) {
-      const aid = selectedAgentId || "apex";
+      const aid = termAgentId;
       openTerminalSidecar(aid);
       if (xtermInstance) {
         if (termSocket && termSocket.readyState === WebSocket.OPEN) {

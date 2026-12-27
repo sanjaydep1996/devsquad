@@ -2256,7 +2256,10 @@ const INSIDE = {
       await page.click('#navOffice');
       ok((await page.evaluate('chatThread.scrollTop')) === 5, "somebody was reading further up, and it didn't stay there");
       /* with the Swarm open, somebody else is asked. Everyone has a conversation of their own */
+      await page.click('#navSwarm');
+      await shown(page);
       await ask('Zeta', 'Write the release notes');
+      ok(await page.evaluate("swarmOpen&&!!document.querySelector('#swarmPlace iframe')"), 'the Swarm is closed while Zeta is asked');
       await page.click('#navOffice');
       await holds('the other one, in the office', ['Write the release notes', 'Zeta is working on it…'], ['discount']);
       await page.click(item('AI Agents'));
@@ -2346,34 +2349,111 @@ const INSIDE = {
       ok(was === (await flat()) && Number(was.split(',')[2]) > 100, `the 2D office: ${was} is now ${await flat()}`);
     },
   ],
-  'the city comes while the graphics memory is away': [
+  "the terminal and a relay leave the chat's agent alone": [
     {
-      size: SMALL,
-      /* the browser reports the loss three seconds late, so that there's time for the city to come in between */
       on: async page => {
-        page.held = [];
-        await page.route(/\/models\/city\/city\.glb/, r => page.held.push(r));
+        page.asked = [];
+        await page.route('**/api/spawn', r => page.asked.push(r));
+        /* a stand-in for the terminal's window, which comes from the internet: it keeps what's written and lets the check type */
         await page.addInitScript(() => {
-          const late = e => {
-            if (!e.isTrusted) return;
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            setTimeout(() => e.target.dispatchEvent(new Event('webglcontextlost', { cancelable: true })), 3000);
+          self.term = '';
+          self.Terminal = class {
+            open() {}
+            write(t) {
+              self.term += t;
+            }
+            writeln(t) {
+              self.term += `${t}\n`;
+            }
+            onData(f) {
+              self.type = f;
+            }
           };
-          document.addEventListener('webglcontextlost', late, true);
         });
       },
     },
     async ({ page }, ok) => {
       await drawing(page, 2);
-      await page.evaluate('navSwarm.click();navOffice.click()');
-      await wait(page, 300);
-      ok(await page.evaluate('office.isContextLost()&&!swarmOpen'), 'the memory is there');
-      for (const r of page.held) await r.continue();
-      await wait(page, 1500);
-      ok(await page.evaluate('office.isContextLost()'), 'the memory came back too early for this check');
-      await drawing(page, 3);
-      await bothAwake(page, ok);
+      await soon(page, 'hasLiveDaemon');
+      const pick = async name => {
+        await page.click(item('AI Agents'));
+        await page.click(`#chat-panel :text-is("${name}")`);
+      };
+      const sent = async n => {
+        while (page.asked.length < n) await wait(page, 50);
+        return page.asked[n - 1].request().postDataJSON().agent;
+      };
+      const send = async task => {
+        const n = page.asked.length;
+        await page.fill('#taskInput', task);
+        await page.press('#taskInput', 'Enter');
+        return sent(n + 1);
+      };
+      const answer = async (n, file) => {
+        await page.asked[n].fulfill({ json: { success: true, artifacts: { [file]: 'x' } } });
+        await wait(page, 1100);
+      };
+      const at = async (what, who, there, gone = []) => {
+        const t = await chat(page),
+          name = await page.evaluate('chatName.textContent');
+        ok(name === who && there.every(x => t.split(x).length === 2) && gone.every(x => !t.includes(x)), `${what}: ${name}, ${JSON.stringify(t.slice(-260))}`);
+      };
+      const badge = () => page.evaluate('termActiveAgentBadge.textContent');
+      /* Tools, Terminal belongs to Apex. The chat stays with Alpha */
+      await pick('Alpha BE');
+      await page.click('#menuBtn-tools');
+      await page.click('[data-fn="openTerminalSidecar"]');
+      let to = await send('Add a discount code');
+      ok(to === 'alpha_be' && (await badge()) === 'APEX', `asked beside Apex's terminal, it went to ${to}, and the terminal is ${await badge()}'s`);
+      await at('asked beside the terminal', 'Alpha BE', ['Add a discount code', 'Alpha BE is working on it…']);
+      await page.click(item('Projects'));
+      await answer(0, 'discount.py');
+      await page.click('#navOffice');
+      await at('after a list', 'Alpha BE', ['Add a discount code', 'discount.py'], ['working on it']);
+      /* the same from a desk's card: opened for Zeta, and meanwhile the chat is with Gamma */
+      await page.evaluate("[...document.querySelectorAll('.tag3d')].find(e=>e.textContent==='Zeta').click()");
+      await pick('Gamma QA');
+      await page.evaluate("document.querySelector('#office3dDesk [data-desk=terminal]').click()");
+      to = await send('Test the discount code');
+      ok(to === 'gamma_qa' && (await badge()) === 'ZETA_DOCS', `asked beside Zeta's terminal, it went to ${to}, and the terminal is ${await badge()}'s`);
+      await at('asked beside another terminal', 'Gamma QA', ['Test the discount code', 'Gamma QA is working on it…'], ['Add a discount code']);
+      /* what's typed in the terminal, and its buttons, stay with the terminal's agent */
+      for (const [how, js] of [
+        ['typed', "type('git status\\r')"],
+        ['a button', "sendTerminalCommand('git status')"],
+      ]) {
+        await page.evaluate("term=''");
+        await page.evaluate(js);
+        await soon(page, '/@devsquad\\b[^\\n]*$/.test(term)');
+        await wait(page, 300);
+        const t = await page.evaluate('term');
+        ok(
+          /zeta_docs@/.test(t) && !/(apex|gamma_qa|alpha_be)@/.test(t) && (await badge()) === 'ZETA_DOCS',
+          `${how} in the terminal: ${JSON.stringify(t.slice(-200))}`,
+        );
+      }
+      await at('after the terminal', 'Gamma QA', ['Test the discount code']);
+      /* a relay's result belongs where it was started, whoever is on show when it ends */
+      for (const [n, where] of [
+        [3, 'Zeta'],
+        [4, 'a list'],
+      ]) {
+        await pick('Alpha BE');
+        await page.evaluate('openRelayModal()');
+        await page.fill('#relayFeatureInput', `Relay ${n}`);
+        await page.click('#btnStartRelay');
+        await sent(n);
+        await page.keyboard.press('Escape');
+        if (where === 'Zeta') await pick('Zeta');
+        else await page.click(item('Storage Room'));
+        await answer(n - 1, `relay-${n}.py`);
+        const t = await chat(page);
+        ok(!/Relay finished/.test(t), `the relay's result stands in front of ${where}: ${JSON.stringify(t.slice(-200))}`);
+        if (where === 'Zeta') await pick('Alpha BE');
+        else await page.click('#navOffice');
+        await at(`the relay, after ${where}`, 'Alpha BE', ['Add a discount code', `relay-${n}.py`]);
+      }
+      await drawing(page, 2);
     },
   ],
   'the menu entry, and the keyboard alone': [
@@ -2473,6 +2553,36 @@ const INSIDE = {
       ok(t === '', t);
       await page.click('#navOffice');
       await drawing(page, 2);
+    },
+  ],
+  'the city comes while the graphics memory is away': [
+    {
+      size: SMALL,
+      /* the browser reports the loss three seconds late, so that there's time for the city to come in between */
+      on: async page => {
+        page.held = [];
+        await page.route(/\/models\/city\/city\.glb/, r => page.held.push(r));
+        await page.addInitScript(() => {
+          const late = e => {
+            if (!e.isTrusted) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            setTimeout(() => e.target.dispatchEvent(new Event('webglcontextlost', { cancelable: true })), 3000);
+          };
+          document.addEventListener('webglcontextlost', late, true);
+        });
+      },
+    },
+    async ({ page }, ok) => {
+      await drawing(page, 2);
+      await page.evaluate('navSwarm.click();navOffice.click()');
+      await wait(page, 300);
+      ok(await page.evaluate('office.isContextLost()&&!swarmOpen'), 'the memory is there');
+      for (const r of page.held) await r.continue();
+      await wait(page, 1500);
+      ok(await page.evaluate('office.isContextLost()'), 'the memory came back too early for this check');
+      await drawing(page, 3);
+      await bothAwake(page, ok);
     },
   ],
 };

@@ -111,6 +111,7 @@ class TestStudioPage(unittest.TestCase):
         # Both are played through in a real browser: tools/swarm/check.js inside
         chat = PAGE[PAGE.index("function selectAgent("):PAGE.index("function toggleMobileSidebar(")]
         self.assertNotIn("thread.innerHTML", chat)
+        self.assertEqual(len(re.findall(r"\bselectedAgentId\s*=(?!=)", PAGE)), 2)   # at the start and in selectAgent(), which brings the conversation along
         self.assertIn("setTimeout(checkDaemonConnection, 5000)", PAGE)
         self.assertEqual(PAGE.count("new EventSource("), 1)
 
