@@ -506,3 +506,36 @@ test("its record was deleted: the run that goes on is followed", async () => {
   w.down = false;
   assert.equal(show(await w.pass(6000)), "live b plan");
 });
+
+test("stop leaves a replay: back to idle, and a new run is still followed by itself", async () => {
+  const w = world(); w.run("old", "proven", "plan test");
+  await w.tick();
+  w.follower.replay("old");
+  assert.equal(show(await w.pass(1000)), "replay old plan");
+  w.follower.stop();
+  assert.equal(show(await w.tick()), "idle");
+  assert.equal(show(await w.pass(20000)), "idle");
+  w.run("a", "running", "plan");
+  assert.equal(show(await w.pass(3000)), "live a plan");
+});
+
+test("stop leaves an ending and a live run too. The live one goes on offer", async () => {
+  const w = world(); w.run("a", "running", "plan");
+  await w.tick();
+  w.follower.stop();
+  const v = await w.pass(20000);
+  assert.equal(show(v), "idle");
+  assert.deepEqual(ids(v.others), ["a"]);
+  w.follower.follow("a"); w.run("a", "proven", "plan");
+  assert.equal(show(await w.pass(9000)), "replay a end");
+  w.follower.stop();
+  assert.equal(show(await w.pass(9000)), "idle");
+});
+
+test("stop with nothing on show changes nothing", async () => {
+  const w = world();
+  w.follower.stop();
+  assert.equal(show(await w.tick()), "example");
+  w.follower.stop(); w.follower.stop();
+  assert.equal(show(await w.pass(5000)), "example");
+});

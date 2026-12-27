@@ -7,9 +7,10 @@
      node tools/swarm/check.js use    [PART PARTS] [part of a check's name]     odd recordings and rough use, on the public page
      node tools/swarm/check.js public [PART PARTS] FOLDER                       the public page is still the one in FOLDER: words, look and moves
 
-   It prints only what's wrong, then a count, and ends with 1 when something is wrong. PART counts from 0. Four parts of a kind can run at
-   once, and none takes much longer than a minute. A computer without a graphics card draws a few pictures a second, so the checks
-   move the film's own time with the page's `seek` and `still`, and draw only where a picture is needed. */
+   It prints only what's wrong, then a count, and ends with 1 when something is wrong. PART counts from 0. Up to four parts can run at
+   once. Four are enough for every kind, about a minute each, but layout for both kinds of page together needs eight. A computer without a
+   graphics card draws a few pictures a second, so the checks move the film's own time with the page's `seek` and `still`, and draw only
+   where a picture is needed. */
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '../../devsquad/web/swarm');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.css': 'text/css',
@@ -198,8 +199,12 @@ Object.assign(OWN, {
     /* the oldest is bottom left, so the second room is the second oldest */ const [x, y] = await p.evaluate(() => dashcam.scene.room(1)); await page.mouse.move(x, y);
       await wait(p, 200); s = await now(p); ok(!has(s, 'Task number 21', 'Proven').length, told(['hover'], s)); await page.mouse.click(x, y); await wait(p, 1200);
       s = await now(p); ok(s.line === LINE.plan && !has(s, 'Task number 21', 'Replay').length && s.buttons.includes('Stop'), told(['click', s.buttons], s)); }],
-  'a dark room does nothing': [{ runs: () => past(3) }, async (p, ok, page) => { await film(p, 7); const [x, y] = await p.evaluate(() => dashcam.scene.room(47));
-    await page.mouse.click(x, y); await wait(p, 900); const s = await now(p); ok(s.line === 'Give DevSquad a task, and watch it happen' && !s.panel, told([s.panel], s)); }],
+  'a dark room does nothing, and a run that begins clears the note about a lit one': [{ runs: () => past(3) }, async (p, ok, page) => { await film(p, 7);
+    const [x, y] = await p.evaluate(() => dashcam.scene.room(47));
+    await page.mouse.click(x, y); await wait(p, 900); const s = await now(p); ok(s.line === 'Give DevSquad a task, and watch it happen' && !s.panel, told([s.panel], s));
+    /* a run begins while the pointer rests on a lit room */ const lit = await p.evaluate(() => dashcam.scene.room(0)); await page.mouse.move(...lit); await wait(p, 200);
+    const tip = () => p.evaluate("!document.getElementById('tip').hidden"), before = await tip(); await show(p, view('live', run('plan')));
+      ok(before && !(await tip()), `the note about a room: ${before}, ${await tip()}`); }],
   'no run yet: the example': [{ tour: true, frame: true }, async (p, ok) => { await film(p, 8); let s = await now(p);
     ok(!has(s, EXAMPLE, 'Give DevSquad a task in the chat, and your own run plays here.').length && !(await p.evaluate("!document.getElementById('tour').hidden")),
     told(['start'], s)); const bad = [];
@@ -213,7 +218,8 @@ Object.assign(OWN, {
     site.runs = [run('plan', { goal: 'My first task' })]; await until(p, LINE.plan); await film(p); const s = await now(p);
     ok(s.line === LINE.plan && s.shape === 'sphere' && !s.off && !s.panel && !has(s, 'My first task', ACTS).length && !s.all.includes(EXAMPLE),
     told([s.shape, s.off, s.panel], s)); }],
-  'the four agents, with this run\'s steps': [{ size: [950, 420] }, async (p, ok, page) => { const r = run('plan test code', { state: 'running' }); await show(p, view('live', r)); await film(p);
+  'the four agents, with this run\'s steps': [{ size: [950, 420] }, async (p, ok, page) => { const r = run('plan test code', { state: 'running' });
+    await show(p, view('live', r)); await film(p);
     await openCrew(p, page); await film(p, 3); let s = await now(p);
     const list = () => p.evaluate(() => [...document.querySelectorAll('#team [data-b]')].map(b => [b.querySelector('b').textContent,
     b.querySelector('span').textContent].join(': ')));

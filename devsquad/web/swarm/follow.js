@@ -93,6 +93,7 @@ export function makeFollower(ask) {
   return {
     follow: choose,
     replay: choose,   // the same choice: the run's own state says whether there's something to follow or to replay
+    stop: () => choose(null),   // leaves whatever is on show. A run that's still going on stays on offer
     async tick(now) { clock = now; await askList(); decide(); await askStory(); advance(); return view(); },
   };
 }

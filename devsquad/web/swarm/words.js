@@ -20,3 +20,46 @@ export function spent(story, shown) {
   if (!stage) return 0;
   return Math.max(0, (story.stages[shown + 1]?.at ?? story.seconds) - stage.at) || 0;
 }
+
+export const TEXT = {
+  acts: "320 robots act out this one run.", example: "Example, not your runs",
+  give: "Give DevSquad a task in the chat, and your own run plays here.",
+  idle: "Give DevSquad a task, and watch it happen",
+  rooms: "Each lit room is one of your finished runs.", starting: "DevSquad is starting",
+  away: "DevSquad isn't answering. This goes on when it's back.", empty: "No runs yet. Give DevSquad a task in the chat." };
+const OUTCOMES = new Map([["proven", "Proven"], ["unproven", "Not proven"], ["stopped", "Stopped"], ["silent", "Silent"], ["running", "Going on"]]);
+export const outcome = state => OUTCOMES.get(state) ?? "";
+
+/* ---------- times of day, as the reader's own clock has them. `at` and `now` are seconds since 1970 ---------- */
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const date = at => { const d = new Date(typeof at === "number" ? at * 1000 : NaN); return isNaN(d) ? null : d; };
+const day = (at, now) => { const d = date(at), n = date(now); return n && d.toDateString() === n.toDateString() ? "today" : `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+export const clockTime = at => { const d = date(at); return d ? [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, "0")).join(":") : ""; };
+export const when = (at, now) => date(at) ? `${day(at, now)} ${clockTime(at)}` : "";
+export const dated = (at, now) => date(at) ? `Your run ${day(at, now).replace(/^(?=\d)/, "on ")} at ${clockTime(at)}` : "Your run";
+
+/* What the stage's agent said last in it. The words of someone else count only when that agent said nothing. -1 is the time before the first stage */
+const AGENT = new Map([["plan", "Apex"], ["test", "Gamma"], ["code", "Alpha"], ["check", "Gamma"], ["fix", "Alpha"], ["review", "Apex"], ["pack", "Delta"]]);
+export function said(story, shown) {
+  const stages = Array.isArray(story?.stages) ? story.stages : [], from = shown < 0 ? -Infinity : stages[shown]?.at, to = stages[shown + 1]?.at ?? Infinity;
+  const there = (Array.isArray(story?.steps) ? story.steps : [])
+    .filter(s => s && typeof s.text === "string" && s.text && s.at >= from && (s.at < to || s.at === from));   // two stages can begin in the same moment
+  return (there.findLast(s => s.agent === AGENT.get(stages[shown]?.stage)) ?? there.at(-1))?.text ?? "";
+}
+
+/* Why it ended like this, in the run's own words. The page says "Proven" already, so the reason needn't */
+export const why = story => String(story?.reason ?? "").replace(/^Proven: (.)/, (_, c) => c.toUpperCase());
+
+/* Everything the page says beside the picture: { line, note, time }. since: the seconds that passed since DevSquad's last answer */
+export function tell({ kind, story, shown }, since = 0) {
+  const say = (line, note = "", time = "") => ({ line, note, time });
+  if (kind === "offline") return say(TEXT.away);
+  if (kind === "example") return say("", TEXT.give);
+  if (!story) return say(TEXT.idle, TEXT.rooms);
+  const { state, stages } = story;
+  if (shown >= stages.length) return say(ending(state), state === "proven" ? `${why(story)} It took ${duration(story.seconds)}.`.trim() : why(story));
+  const line_ = shown < 0 ? TEXT.starting : line(stages[shown]?.stage, stages[shown]?.try);
+  if (kind === "live" && state === "silent") return say(line_, `No news since ${clockTime(story.at + story.seconds)}`);
+  const going = kind === "live" && state === "running" && shown === stages.length - 1, took = spent(story, shown) + (going ? since : 0);
+  return say(line_, said(story, shown), shown < 0 ? "" : going ? `${duration(took)} so far` : took >= 1 ? duration(took) : "");
+}
