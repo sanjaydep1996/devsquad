@@ -9,7 +9,13 @@ import tempfile
 import unittest
 from unittest import mock
 
+try:
+    import offline  # noqa: F401  (never talk to a real local model)
+except ImportError:
+    from tests import offline  # noqa: F401
 from devsquad.core.context import RepoContextEngine
+from devsquad.llm.providers import TemplateProvider
+from devsquad.runtime.relay import AutonomousRelay
 
 
 class DetectionTests(unittest.TestCase):
@@ -36,11 +42,12 @@ class DetectionTests(unittest.TestCase):
 
 
 class LanguageTests(unittest.TestCase):
-    def runners(self, *files):
+    def runners(self, *files, **texts):
+        """`texts` are files with something in them, their dot written as two underscores."""
         with tempfile.TemporaryDirectory() as tmp:
-            for name in files:
+            for name, text in {**{name: "{}" if name.endswith(".json") else "" for name in files}, **{name.replace("__", "."): text for name, text in texts.items()}}.items():
                 (pathlib.Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
-                (pathlib.Path(tmp) / name).write_text("{}" if name.endswith(".json") else "")
+                (pathlib.Path(tmp) / name).write_text(text)
             with mock.patch("devsquad.core.context.importlib.util.find_spec", return_value=object()):   # as if pytest were installed
                 return [r.name for r in RepoContextEngine(pathlib.Path(tmp)).analyze().test_runners]
 
@@ -62,7 +69,39 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(self.runners("app.py", "test/test_app.py"), ["pytest"])
         for config in ("pytest.ini", "pyproject.toml"):   # a project that has only just begun
             self.assertEqual(self.runners(config), ["pytest"])
-            self.assertEqual(self.runners(config, "package.json", "tests/cart.test.js"), ["pytest", "npm-test"])
+        self.assertEqual(self.runners("app.py", "tests/readme.txt"), ["pytest"])
+
+    def test_a_single_python_file_does_not_make_it_a_python_project(self):
+        # pytest came first and found nothing
+        for folder in ("test", "tests"):
+            self.assertEqual(self.runners("package.json", "src/cart.js", "scripts/build.py", f"{folder}/cart.test.js"), ["npm-test", "pytest"], folder)
+        self.assertEqual(self.runners("Cargo.toml", "src/lib.rs", "build.py", "tests/cart.rs"), ["cargo-test", "pytest"])
+        self.assertEqual(self.runners("go.mod", "main.go", "gen.py", "test/data.json"), ["go-test", "pytest"])
+        self.assertEqual(self.runners("package.json", "app.py", "tests/cart.test.js", "node_modules/node-gyp/test_gyp.py", "vendor/x/x_test.py", "env/lib/test_a.py"), ["npm-test", "pytest"],
+                         "the tests of installed packages aren't the project's")
+
+    def test_python_tests_or_a_pytest_config_put_it_first(self):
+        js = ("package.json", "src/cart.js", "tests/cart.test.js")
+        for test in ("tests/test_app.py", "server/api/app_test.py", "test_app.py"):
+            self.assertEqual(self.runners(*js, "app.py", test), ["pytest", "npm-test"], test)
+        self.assertEqual(self.runners(*js, "pytest.ini"), ["pytest", "npm-test"])
+        for name, text in {"pyproject__toml": "[tool.pytest.ini_options]\ntestpaths = ['checks']\n", "setup__cfg": "[metadata]\nname = x\n[tool:pytest]\n", "tox__ini": "[tox]\n\n[pytest]\naddopts = -q\n"}.items():
+            self.assertEqual(self.runners(*js, "app.py", **{name: text}), ["pytest", "npm-test"], name)
+        for name, text in {"pyproject__toml": "[tool.black]\n# [tool.pytest]\n", "setup__cfg": "[flake8]\n", "tox__ini": "[testenv]\ncommands = pytest\n"}.items():
+            self.assertEqual(self.runners(*js, "app.py", **{name: text}), ["npm-test", "pytest"], name)
+
+
+class DefaultFileTests(unittest.TestCase):
+    def test_a_task_without_a_file_goes_where_the_tests_run(self):
+        """npm never runs a test in Python, so in a JavaScript project the new file is JavaScript, also beside a Python script."""
+        for more, file, test in (((), "src/feature.js", "tests/feature.test.js"), (("tests/test_build.py",), "src/feature.py", "tests/test_feature.py")):
+            with self.subTest(file), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                for name, text in {"package.json": '{"scripts": {"test": "node --test"}}', "src/cart.js": "", "scripts/build.py": "", "tests/cart.test.js": "", **{name: "" for name in more}}.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(text)
+                task = AutonomousRelay(TemplateProvider(), root).run_task("Add a cart")
+                self.assertEqual([d.file_path for d in task.diffs], [file, test])
 
 
 if __name__ == "__main__":

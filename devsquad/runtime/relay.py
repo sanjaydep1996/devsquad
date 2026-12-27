@@ -310,8 +310,10 @@ class AutonomousRelay:
         rules = self.context_engine.read_rules_context()
 
         # Target defaults
-        t_file = target_file or ("src/feature.py" if "python" in meta.languages else "src/feature.js")
-        t_test = test_file or ("tests/test_feature.py" if "python" in meta.languages else "tests/feature.test.js")
+        # npm runs no test in Python, so where it comes first the new file is JavaScript, also beside a Python script
+        python = "python" in meta.languages and not (meta.test_runners and meta.test_runners[0].name == "npm-test")
+        t_file = target_file or ("src/feature.py" if python else "src/feature.js")
+        t_test = test_file or ("tests/test_feature.py" if python else "tests/feature.test.js")
 
         # Each agent looks up its field guides for this task and decides from them, naming the guide
         kb = KnowledgeBase(self.root)
