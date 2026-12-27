@@ -323,7 +323,7 @@ class Studio:
         self.server = start_studio_server(root, 0)
         test.addCleanup(self.server.server_close)
         test.addCleanup(self.server.shutdown)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 
     def ask(self, path, body=None):
         req = urllib.request.Request(f"http://127.0.0.1:{self.server.server_address[1]}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})

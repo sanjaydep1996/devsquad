@@ -52,7 +52,7 @@ def ollama(models, **env):
             self.say(*it.answer(json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()     # looks often whether it should stop
     clean = {k: v for k, v in os.environ.items() if k not in ("DEVSQUAD_MODEL", "DEVSQUAD_PROVIDER")}
     try:
         with mock.patch.dict(os.environ, {**clean, "DEVSQUAD_OLLAMA_URL": f"http://127.0.0.1:{server.server_port}", **env}, clear=True):
