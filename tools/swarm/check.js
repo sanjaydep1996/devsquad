@@ -9,7 +9,7 @@
      node tools/swarm/check.js inside [PART PARTS] [FOLDER] [part of a name]    the Studio with the Swarm in the office's place, from DevSquad's own server
 
    It prints only what's wrong, then a count, and ends with 1 when something is wrong. PART counts from 0. Up to four parts can run at
-   once. Four are enough for every kind, about a minute each (`inside` up to two), but layout for both kinds of page together needs eight. A computer without a
+   once. Four are enough for every kind, about a minute each, but `inside`, and layout for both kinds of page together, need eight. A computer without a
    graphics card draws a few pictures a second, so the checks move the film's own time with the page's `seek` and `still`, and draw only
    where a picture is needed. `inside` needs Python too. The Studio takes three.js for its office from cdn.jsdelivr.net: without the internet, FOLDER
    is an unpacked three@0.170.0 package from npm. */
@@ -1678,6 +1678,11 @@ const proven = (id, goal = TASK) =>
 const WATCH = real => `if(self===top){Object.assign(self,{office:null,both:[],drawn:0});const get=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(kind,...a){const g=get.call(this,kind,...a);if(!g||!/webgl/.test(kind)||self.office)return g;self.office=g;
     for(const n of['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){const d=g[n];g[n]=function(...b){self.drawn++;if(${real})d.apply(this,b);};}return g;};
+  /* how often the memory was asked for before it came back: more than once means that the first time was too early */
+  Object.assign(self,{asks:0,again:0,streams:[]});const ext=WebGL2RenderingContext.prototype.getExtension;
+  WebGL2RenderingContext.prototype.getExtension=function(n){const x=ext.call(this,n);if(n==='WEBGL_lose_context'&&x&&!x.counted){x.counted=1;const r=x.restoreContext.bind(x);x.restoreContext=()=>{self.asks++;r();};}return x;};
+  document.addEventListener('webglcontextrestored',()=>{if(self.asks>1)self.again++;self.asks=0;},true);
+  self.EventSource=class extends EventSource{constructor(...a){super(...a);self.streams.push(this);}};
   const look=()=>{if(document.querySelector('iframe')&&self.office&&!self.office.isContextLost())self.both.push(Math.round(performance.now()));};
   setInterval(look,4);document.addEventListener('DOMContentLoaded',()=>new MutationObserver(look).observe(document.body,{childList:true,subtree:true}));}`;
 async function studio({
@@ -1793,6 +1798,8 @@ const nav = page => page.evaluate("[...document.querySelectorAll('.nav-item.acti
 const bothAwake = async (page, ok) => {
   const b = await page.evaluate('both');
   ok(!b.length, `the office and the Swarm were awake together ${b.length} times, first at ${b[0]} ms`);
+  const n = await page.evaluate('again');
+  ok(!n, `the office needed a second try to wake, ${n} times: it asked for its memory too early`);
 };
 
 /* waits until this is so. Everything here is slower than on a computer with a graphics card */
@@ -1804,6 +1811,9 @@ const soon = async (p, js, ms = 6000) => {
 };
 /* what a person can read in its place while there is no page in it */
 const words = page => page.evaluate("[swarmLine.textContent,swarmRetry.getClientRects().length?`[${swarmRetry.textContent}]`:''].filter(Boolean).join(' ')");
+/* what a person can read in the chat */
+const chat = page =>
+  page.evaluate("[...document.querySelectorAll('#chat-panel .chat-thread')].filter(e=>e.getClientRects().length).map(e=>e.innerText).join(' || ')");
 const PROVEN = 'Proven. Your change is ready for you',
   READY = 'Give DevSquad a task, and watch it happen';
 
@@ -1839,7 +1849,219 @@ const THREE_TIMES = time => [
   },
 ];
 const INSIDE = {
-  /* in this order the slow ones, which look at the office's picture, land in different parts of four */
+  /* in this order, eight parts take about the same time */
+  'DevSquad stops and comes back, and nobody reloads': [
+    {
+      on: async page => {
+        page.looked = 0;
+        await page.route('**/api/status', async r => {
+          page.looked++;
+          await new Promise(f => setTimeout(f, 300));
+          await r.continue().catch(() => {});
+        });
+      },
+    },
+    async (s, ok) => {
+      const { page } = s;
+      await furnished(s);
+      const open = () => page.evaluate('streams.filter(s=>s.readyState<2).length');
+      ok((await soon(page, 'hasLiveDaemon')) && (await open()) === 1, 'not connected at the start');
+      await page.evaluate('self.stayed=true');
+      await wait(page, 5500);
+      ok(page.looked === 1, `it asks although it's connected, ${page.looked} times`);
+      await squad.stop();
+      ok(await soon(page, '!hasLiveDaemon'), "it didn't notice");
+      /* nobody can see the window: nothing is asked */
+      const hide = on =>
+        page.evaluate(on => {
+          if (on) Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+          else delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, on);
+      await hide(true);
+      await wait(page, 500);
+      let n = page.looked;
+      await wait(page, 6000);
+      ok(page.looked === n, `it asked ${page.looked - n} times unseen`);
+      await hide(false);
+      await wait(page, 700);
+      ok(page.looked === n + 1, `on return it asked ${page.looked - n} times`);
+      n = page.looked;
+      await squad.start();
+      ok(await soon(page, 'hasLiveDaemon', 9000), 'it never came back');
+      ok(page.looked - n <= 2 && (await page.evaluate("stayed&&daemonBadge.textContent==='Connected'")), `${page.looked - n} questions`);
+      /* the old way: two questions before the first answer */
+      await page.evaluate('checkDaemonConnection();checkDaemonConnection()');
+      await wait(page, 1500);
+      ok((await open()) === 1, `${await open()} streams are open`);
+      await page.fill('#taskInput', 'What is everyone working on?');
+      await page.press('#taskInput', 'Enter');
+      await page.waitForSelector('.status-answer');
+      await wait(page, 800);
+      const t = await chat(page);
+      ok((await page.locator('.status-answer').count()) === 1 && !/Nothing ran/.test(t), t.slice(-300));
+      await page.fill('#taskInput', 'Write a function that adds two numbers');
+      await page.press('#taskInput', 'Enter');
+      ok(await soon(page, "/Done|didn't work|Nothing ran/.test(chatThread.innerText)", 60000), 'no answer to a task');
+      await wait(page, 1000);
+      const end = (await chat(page)).split('adds two numbers')[1];
+      ok(/Done/.test(end) && end.split('Done').length === 2 && !/Nothing ran|working on it/.test(end), end);
+      await drawing(page, 2);
+    },
+  ],
+  'quick clicks': [
+    { moving: true },
+    async (s, ok) => {
+      const { page } = s;
+      await drawing(page, 2);
+      const click = async (name, ms) => {
+        await page.evaluate(id => document.getElementById(id).click(), name);
+        await wait(page, ms);
+      };
+      /* in one go, before the browser has even said that the memory is gone */
+      await page.evaluate('navSwarm.click();navOffice.click()');
+      await drawing(page, 2);
+      for (const gap of [0, 0, 5, 30, 90, 250, 700]) {
+        await click('navSwarm', gap);
+        await click('navOffice', gap);
+      }
+      await drawing(page, 3);
+      ok(!(await page.locator('iframe').count()) && (await nav(page)) === 'Office HQ', 'after the last click on Office HQ');
+      for (const gap of [0, 0, 5, 30, 90, 250, 700]) {
+        await click('navOffice', gap);
+        await click('navSwarm', gap);
+      }
+      await shown(page);
+      await wait(page, 500);
+      const past = await page.evaluate('drawn');
+      await wait(page, 600);
+      ok((await page.locator('iframe').count()) === 1 && (await page.evaluate('office.isContextLost()&&drawn')) === past, 'after the last click on Swarm');
+      await page.evaluate('for(let i=0;i<9;i++){navOffice.click();navSwarm.click();}navOffice.click()');
+      await drawing(page, 3);
+      ok(await page.evaluate('!office.isContextLost()&&swarmPlace.hidden'), 'many clicks at once');
+      await bothAwake(page, ok);
+    },
+  ],
+  'a stopped DevSquad': [
+    {},
+    async (s, ok) => {
+      const { page } = s;
+      await furnished(s);
+      await page.click('#navSwarm');
+      let f = await shown(page);
+      await until(f, READY);
+      await squad.stop();
+      let l = await until(f, AWAY, 15000);
+      ok(l === AWAY, l);
+      await page.click('#navOffice');
+      await drawing(page, 2);
+      await page.click('#navSwarm');
+      await page.waitForSelector('#swarmRetry', { state: 'visible' });
+      const t = await words(page);
+      ok(t === "DevSquad isn't answering. Start it again in your project with devsquad up, and this goes on by itself. [Try again]", t);
+      await page.click('#swarmRetry');
+      await wait(page, 600);
+      ok((await words(page)) === t && !(await page.locator('iframe').count()), 'a second try without DevSquad');
+      /* back again, and nobody presses anything */
+      await squad.start();
+      f = await shown(page);
+      l = await until(f, READY, 15000);
+      ok(l === READY && (await words(page)) === '', l);
+      ok(await page.evaluate('hasLiveDaemon'), "the rest of the window doesn't know that DevSquad is back");
+      await page.click('#navOffice');
+      await drawing(page, 2);
+      await bothAwake(page, ok);
+    },
+  ],
+  'from a live run to the Review Desk, and a decision there': [
+    {},
+    async (s, ok) => {
+      const { page } = s,
+        id = 'run-live';
+      await page.click('#navSwarm');
+      const f = await shown(page);
+      let l = await until(f, READY);
+      ok(l === READY, l);
+      await page.fill('#taskInput', '');
+      await page.click('#taskInput');
+      await page.keyboard.type('Then add ');
+      await record(id, 'plan', 0);
+      l = await until(f, LINE.plan);
+      await page.keyboard.type('a test');
+      ok(l === LINE.plan && (await page.evaluate('taskInput.value')) === 'Then add a test', `${l}, chat: ${await page.evaluate('taskInput.value')}`);
+      await record(id, 'test code check pack', 0);
+      await proven(id);
+      await press(f, 'Full screen');
+      l = await until(f, PROVEN, 25000);
+      ok(l === PROVEN, l);
+      await press(f, 'Open the Review Desk');
+      await page.waitForSelector('#reviewModal', { state: 'visible' });
+      await wait(page, 300);
+      ok(
+        await page.evaluate(
+          "!swarmPlace.classList.contains('full')&&reviewModal.contains(document.activeElement)&&!!document.querySelector('#swarmPlace iframe')",
+        ),
+        'the desk is open, but the rest is wrong',
+      );
+      await page.keyboard.press('Escape');
+      ok(
+        (await soon(f, "document.hasFocus()&&document.activeElement.id==='desk'")) && !(await page.locator('#reviewModal').isVisible()),
+        'Escape, and the keyboard goes back',
+      );
+      await press(f, 'Open the Review Desk');
+      await page.click(`#reviewTaskList :text("${TASK}")`);
+      page.on('dialog', d => d.accept());
+      await page.locator('#reviewTaskDetail').getByRole('button', { name: /Apply/ }).first().click();
+      l = await until(f, 'Proven, and applied', 5000);
+      ok(l === 'Proven, and applied', `after Apply: ${l}`);
+      ok(/off=0/.test(fs.readFileSync(path.join(squad.folder, 'shop.py'), 'utf8')), 'nothing was applied');
+      ok(!(await f.getByRole('button', { name: 'Open the Review Desk' }).isVisible()), 'the button is still there');
+    },
+  ],
+  'what lies over it, and what takes its place': [
+    { toured: false },
+    async ({ page }, ok) => {
+      await started(page);
+      await page.click('#navSwarm');
+      await shown(page);
+      await wait(page, 4200);
+      const open = () => page.evaluate("swarmOpen&&!!document.querySelector('#swarmPlace iframe')");
+      ok((await open()) && !(await page.locator('#tourCard').isVisible()), 'the first tour pushed the Swarm away');
+      for (const [name, close] of [
+        ['Session Replay', '#replayModal'],
+        ['Whiteboard', '#blastRadiusModal'],
+        ['Bug fixer', '#bugSwarmModal'],
+        ['Memory Lake', '#memoryModal'],
+        ['Settings', '#settingsModal'],
+      ]) {
+        await page.click(item(name));
+        await wait(page, 100);
+        const top = await page.evaluate("document.elementFromPoint(innerWidth/2,innerHeight/2).closest('.modal-overlay')?.id");
+        await page.keyboard.press('Escape');
+        ok((await open()) && `#${top}` === close && !(await page.locator(close).isVisible()), `${name}: on top is ${top}`);
+      }
+      await page.click(item('Coffee Break'));
+      await page.click(item('AI Agents'));
+      ok((await open()) && (await nav(page)) === 'AI Agents' && /Roster/.test(await chat(page)), 'a list in the chat');
+      await page.click('#navSwarm');
+      let t = await chat(page);
+      ok((await open()) && (await nav(page)) === 'Swarm' && !/Roster/.test(t) && /What should I work on[^]*Coffee break/.test(t), `back from a list: ${t}`);
+      await page.click(item('All-Hands'));
+      await drawing(page, 2);
+      ok(!(await open()) && (await nav(page)) === 'Office HQ', 'the All-Hands is in the office');
+      await page.click('#navSwarm');
+      await shown(page);
+      await page.evaluate('startTour()');
+      await drawing(page, 2);
+      ok(!(await open()) && (await page.locator('#tourCard').isVisible()), 'the tour goes through the office');
+      await page.click('#navSwarm');
+      await shown(page);
+      ok((await open()) && !(await page.locator('#tourCard').isVisible()), "the tour's card stands over the Swarm");
+      await page.click('#navOffice');
+      await drawing(page, 2);
+      await bothAwake(page, ok);
+    },
+  ],
   'three times to and fro': THREE_TIMES('night'),
   'three times to and fro, by day': THREE_TIMES('day'),
   'opened while the furniture and the city are still on their way': [
@@ -1877,71 +2099,54 @@ const INSIDE = {
       await other.c.close();
     },
   ],
-  'quick clicks': [
-    { moving: true },
-    async (s, ok) => {
-      const { page } = s;
-      await drawing(page, 2);
-      const click = async (name, ms) => {
-        await page.evaluate(id => document.getElementById(id).click(), name);
-        await wait(page, ms);
-      };
-      for (const gap of [0, 0, 5, 30, 90, 250, 700]) {
-        await click('navSwarm', gap);
-        await click('navOffice', gap);
-      }
-      await drawing(page, 3);
-      ok(!(await page.locator('iframe').count()) && (await nav(page)) === 'Office HQ', 'after the last click on Office HQ');
-      for (const gap of [0, 0, 5, 30, 90, 250, 700]) {
-        await click('navOffice', gap);
-        await click('navSwarm', gap);
-      }
-      await shown(page);
-      await wait(page, 500);
-      const past = await page.evaluate('drawn');
-      await wait(page, 600);
-      ok((await page.locator('iframe').count()) === 1 && (await page.evaluate('office.isContextLost()&&drawn')) === past, 'after the last click on Swarm');
-      await page.evaluate('for(let i=0;i<9;i++){navOffice.click();navSwarm.click();}navOffice.click()');
-      await drawing(page, 3);
-      ok(await page.evaluate('!office.isContextLost()&&swarmPlace.hidden'), 'many clicks at once');
-      await bothAwake(page, ok);
-    },
-  ],
-  'while it loads': [
+  "a browser that can't give its graphics memory back": [
     {
       on: page =>
-        page.route('**/swarm/', async r => {
-          await new Promise(f => setTimeout(f, 1500));
-          await r.continue();
-        }),
+        page.addInitScript(
+          '{const g=WebGL2RenderingContext.prototype.getExtension;WebGL2RenderingContext.prototype.getExtension=function(n){return n==="WEBGL_lose_context"?null:g.call(this,n);};}',
+        ),
     },
     async ({ page }, ok) => {
-      await started(page);
+      await drawing(page, 2);
       await page.click('#navSwarm');
-      await wait(page, 600);
-      let t = await words(page);
-      ok(t === 'Opening the Swarm…', t);
       await shown(page);
-      t = await words(page);
-      ok(t === '', t);
+      const n = await page.evaluate('drawn');
+      await wait(page, 500);
+      ok((await page.evaluate('drawn')) === n, 'it goes on drawing');
+      await page.evaluate("document.documentElement.setAttribute('data-theme','light')");
       await page.click('#navOffice');
       await drawing(page, 2);
+      const t = await page.evaluate("document.getElementById('office3dTime').innerText");
+      ok(/Day/.test(t), `it's day, but the office has the light of the ${t}`);
     },
   ],
-  'without 3D': [
-    { only2d: true },
+  'on a phone': [
+    { size: [390, 844], touch: true },
     async ({ page }, ok) => {
-      await wait(page, 1000);
-      const flat = () => page.evaluate('(r=>[r.x,r.y,r.width,r.height].join())(officeCanvas.getBoundingClientRect())'),
-        was = await flat();
-      for (let i = 0; i < 2; i++) {
-        await page.click('#navSwarm');
-        const f = await shown(page);
-        ok((await until(f, READY)) === READY, await f.evaluate('line.textContent'));
-        await page.click('#navOffice');
-        await wait(page, 300);
-      }
-      ok(was === (await flat()) && Number(was.split(',')[2]) > 100, `the 2D office: ${was} is now ${await flat()}`);
+      await drawing(page, 2);
+      ok(await page.evaluate('chatThread.scrollHeight>chatThread.clientHeight&&!chatThread.scrollTop'), "the chat doesn't begin at its beginning");
+      await page.tap('.mobile-menu-btn');
+      await wait(page, 400);
+      await page.tap('#navSwarm');
+      const f = await shown(page);
+      await wait(page, 400);
+      ok(await page.evaluate("!sidebar.classList.contains('open')&&!sidebarOverlay.classList.contains('active')"), 'the menu is still open');
+      const r = await page.evaluate(
+        "(r=>[r.x,r.width,Math.round(r.bottom),document.documentElement.scrollWidth])(document.querySelector('#swarmPlace iframe').getBoundingClientRect())",
+      );
+      ok(r[0] === 0 && r[1] === 390 && r[2] <= 457 && r[3] <= 390, `its place: ${r}`);
+      await press(f, 'Full screen');
+      await wait(page, 300);
+      ok(
+        await page.evaluate("document.elementFromPoint(195,830).tagName==='IFRAME'&&document.elementFromPoint(20,20).tagName==='IFRAME'"),
+        'something lies over the full screen',
+      );
+      await press(f, 'Full screen');
+      await page.tap('.mobile-menu-btn');
+      await wait(page, 400);
+      await page.tap('#navOffice');
+      await drawing(page, 2);
+      await bothAwake(page, ok);
     },
   ],
   'full screen': [
@@ -1999,6 +2204,88 @@ const INSIDE = {
       ok(!(await page.locator('#reviewModal').isVisible()), 'another frame opened the Review Desk');
     },
   ],
+  'the chat keeps every question and its answer': [
+    {
+      on: async page => {
+        page.asked = [];
+        await page.route('**/api/spawn', r => page.asked.push(r));
+      },
+    },
+    async ({ page }, ok) => {
+      await started(page);
+      await soon(page, 'hasLiveDaemon');
+      const ask = async (agent, task) => {
+        const n = page.asked.length;
+        await page.click(item('AI Agents'));
+        await page.click(`#chat-panel :text-is("${agent}")`);
+        await page.fill('#taskInput', task);
+        await page.press('#taskInput', 'Enter');
+        while (page.asked.length === n) await wait(page, 50);
+      };
+      const answer = async (n, file) => {
+        await page.asked[n].fulfill({ json: { success: true, artifacts: { [file]: 'x' } } });
+        await wait(page, 1100);
+      };
+      const times = (t, x) => t.split(x).length - 1;
+      const holds = async (what, there, gone = []) => {
+        const t = await chat(page);
+        ok(there.every(x => times(t, x) === 1) && gone.every(x => !t.includes(x)), `${what}: ${JSON.stringify(t.slice(-300))}`);
+      };
+      /* from the office, over a list, into the Swarm, and back */
+      await ask('Alpha BE', 'Add a discount code');
+      const open = ['Add a discount code', 'Alpha BE is working on it…'];
+      await holds('asked', open, ['Roster']);
+      await page.click('#navSwarm');
+      await holds('in the Swarm', open);
+      await page.click('#navOffice');
+      await holds('back in the office', open);
+      await page.click('#navOffice');
+      await holds('Office HQ once more', open);
+      /* an answer that comes while a list is on show belongs behind the list */
+      await page.click(item('Projects'));
+      await answer(0, 'discount.py');
+      await holds('Projects', ['Tracked Projects'], ['discount.py', 'Add a discount code']);
+      await page.click('#navSwarm');
+      const done = ['Add a discount code', 'discount.py'];
+      await holds('the answer is there', done, ['working on it', 'Tracked Projects']);
+      ok(
+        await page.evaluate('chatThread.scrollHeight>chatThread.clientHeight&&chatThread.scrollHeight-chatThread.scrollTop-chatThread.clientHeight<2'),
+        'the newest message is out of view',
+      );
+      await page.evaluate('chatThread.scrollTop=5');
+      await page.click('#navOffice');
+      ok((await page.evaluate('chatThread.scrollTop')) === 5, "somebody was reading further up, and it didn't stay there");
+      /* with the Swarm open, somebody else is asked. Everyone has a conversation of their own */
+      await ask('Zeta', 'Write the release notes');
+      await page.click('#navOffice');
+      await holds('the other one, in the office', ['Write the release notes', 'Zeta is working on it…'], ['discount']);
+      await page.click(item('AI Agents'));
+      await page.click('#chat-panel :text-is("Alpha BE")');
+      await answer(1, 'notes.md');
+      await holds('Alpha again', done, ['notes.md']);
+      await page.click(item('AI Agents'));
+      await page.click('#chat-panel :text-is("Zeta")');
+      await holds('Zeta again', ['Write the release notes', 'notes.md'], ['working on it']);
+      /* and a question asked while a list is on show brings the conversation forward */
+      await page.click(item('Storage Room'));
+      await page.fill('#taskInput', 'And a summary');
+      await page.press('#taskInput', 'Enter');
+      while (page.asked.length < 3) await wait(page, 50);
+      await holds('asked over a list', ['Write the release notes', 'notes.md', 'And a summary'], ['Storage Room & Context']);
+      /* somebody else is picked before DevSquad has taken the task: it still goes to the one it was typed to */
+      await page.route('**/api/ask', async r => {
+        await new Promise(f => setTimeout(f, 600));
+        await r.continue();
+      });
+      await page.fill('#taskInput', 'One more page');
+      await page.press('#taskInput', 'Enter');
+      await page.evaluate("selectAgent('gamma_qa')");
+      while (page.asked.length < 4) await wait(page, 50);
+      const to = page.asked[3].request().postDataJSON().agent;
+      ok(to === 'zeta_docs' && !(await chat(page)).includes('One more page'), `it went to ${to}`);
+      await drawing(page, 2);
+    },
+  ],
   'the tenth time costs no more than the third': [
     {},
     async (s, ok) => {
@@ -2020,120 +2307,6 @@ const INSIDE = {
       ok(b[0] - a[0] < 4 && b[1] <= a[1] + 20 && b[2] <= a[2], `MB, nodes and listeners: ${a} | ${b}`);
     },
   ],
-  'the demo without the Swarm': [
-    { on: page => page.route(/\/(swarm|api)\//, r => r.fulfill({ status: 404, body: 'Not found' })) },
-    async ({ page }, ok) => {
-      await page.click('#navSwarm');
-      await wait(page, 1500);
-      const t = await words(page);
-      ok(t === "The Swarm isn't in this demo. It comes with DevSquad on your computer.", t);
-      await page.click('#navOffice');
-      await drawing(page, 2);
-    },
-  ],
-  'on a phone': [
-    { size: [390, 844], touch: true },
-    async ({ page }, ok) => {
-      await drawing(page, 2);
-      await page.tap('.mobile-menu-btn');
-      await wait(page, 400);
-      await page.tap('#navSwarm');
-      const f = await shown(page);
-      await wait(page, 400);
-      ok(await page.evaluate("!sidebar.classList.contains('open')&&!sidebarOverlay.classList.contains('active')"), 'the menu is still open');
-      const r = await page.evaluate(
-        "(r=>[r.x,r.width,Math.round(r.bottom),document.documentElement.scrollWidth])(document.querySelector('#swarmPlace iframe').getBoundingClientRect())",
-      );
-      ok(r[0] === 0 && r[1] === 390 && r[2] <= 457 && r[3] <= 390, `its place: ${r}`);
-      await press(f, 'Full screen');
-      await wait(page, 300);
-      ok(
-        await page.evaluate("document.elementFromPoint(195,830).tagName==='IFRAME'&&document.elementFromPoint(20,20).tagName==='IFRAME'"),
-        'something lies over the full screen',
-      );
-      await press(f, 'Full screen');
-      await page.tap('.mobile-menu-btn');
-      await wait(page, 400);
-      await page.tap('#navOffice');
-      await drawing(page, 2);
-      await bothAwake(page, ok);
-    },
-  ],
-  'a stopped DevSquad': [
-    {},
-    async (s, ok) => {
-      const { page } = s;
-      await page.click('#navSwarm');
-      let f = await shown(page);
-      await until(f, READY);
-      await squad.stop();
-      let l = await until(f, AWAY, 15000);
-      ok(l === AWAY, l);
-      await page.click('#navOffice');
-      await drawing(page, 2);
-      await page.click('#navSwarm');
-      await page.waitForSelector('#swarmRetry', { state: 'visible' });
-      const t = await words(page);
-      ok(t === "DevSquad isn't answering. Start it again in your project with devsquad up, then try again. [Try again]", t);
-      await page.click('#swarmRetry');
-      await wait(page, 600);
-      ok((await words(page)) === t && !(await page.locator('iframe').count()), 'a second try without DevSquad');
-      await squad.start();
-      await page.click('#swarmRetry');
-      f = await shown(page);
-      l = await until(f, READY, 15000);
-      ok(l === READY && (await words(page)) === '', l);
-      ok(await page.evaluate('hasLiveDaemon'), "the rest of the window doesn't know that DevSquad is back");
-      await page.click('#navOffice');
-      await drawing(page, 2);
-      await bothAwake(page, ok);
-    },
-  ],
-  'from a live run to the Review Desk, and a decision there': [
-    {},
-    async (s, ok) => {
-      const { page } = s,
-        id = 'run-live';
-      await page.click('#navSwarm');
-      const f = await shown(page);
-      let l = await until(f, READY);
-      ok(l === READY, l);
-      await page.fill('#taskInput', '');
-      await page.click('#taskInput');
-      await page.keyboard.type('Then add ');
-      await record(id, 'plan', 0);
-      l = await until(f, LINE.plan);
-      await page.keyboard.type('a test');
-      ok(l === LINE.plan && (await page.evaluate('taskInput.value')) === 'Then add a test', `${l}, chat: ${await page.evaluate('taskInput.value')}`);
-      await record(id, 'test code check pack', 0);
-      await proven(id);
-      await press(f, 'Full screen');
-      l = await until(f, PROVEN, 25000);
-      ok(l === PROVEN, l);
-      await press(f, 'Open the Review Desk');
-      await page.waitForSelector('#reviewModal', { state: 'visible' });
-      await wait(page, 300);
-      ok(
-        await page.evaluate(
-          "!swarmPlace.classList.contains('full')&&reviewModal.contains(document.activeElement)&&!!document.querySelector('#swarmPlace iframe')",
-        ),
-        'the desk is open, but the rest is wrong',
-      );
-      await page.keyboard.press('Escape');
-      ok(
-        (await soon(f, "document.hasFocus()&&document.activeElement.id==='desk'")) && !(await page.locator('#reviewModal').isVisible()),
-        'Escape, and the keyboard goes back',
-      );
-      await press(f, 'Open the Review Desk');
-      await page.click(`#reviewTaskList :text("${TASK}")`);
-      page.on('dialog', d => d.accept());
-      await page.locator('#reviewTaskDetail').getByRole('button', { name: /Apply/ }).first().click();
-      l = await until(f, 'Proven, and applied', 5000);
-      ok(l === 'Proven, and applied', `after Apply: ${l}`);
-      ok(/off=0/.test(fs.readFileSync(path.join(squad.folder, 'shop.py'), 'utf8')), 'nothing was applied');
-      ok(!(await f.getByRole('button', { name: 'Open the Review Desk' }).isVisible()), 'the button is still there');
-    },
-  ],
   'a site that answers everything with its home page': [
     {
       on: page =>
@@ -2143,6 +2316,64 @@ const INSIDE = {
       await page.click('#navSwarm');
       await wait(page, 1500);
       ok(!(await page.locator('iframe').count()) && /Swarm/.test(await words(page)), await words(page));
+    },
+  ],
+  'a browser without WebGL': [
+    { no3d: true },
+    async ({ page }, ok) => {
+      await wait(page, 2000);
+      await page.click('#navSwarm');
+      const f = await shown(page);
+      ok((await until(f, READY)) === READY, await f.evaluate('line.textContent'));
+      await page.click('#navOffice');
+      await wait(page, 300);
+      ok(await page.locator('#officeCanvas').isVisible(), 'no 2D office');
+    },
+  ],
+  'without 3D': [
+    { only2d: true },
+    async ({ page }, ok) => {
+      await wait(page, 1000);
+      const flat = () => page.evaluate('(r=>[r.x,r.y,r.width,r.height].join())(officeCanvas.getBoundingClientRect())'),
+        was = await flat();
+      for (let i = 0; i < 2; i++) {
+        await page.click('#navSwarm');
+        const f = await shown(page);
+        ok((await until(f, READY)) === READY, await f.evaluate('line.textContent'));
+        await page.click('#navOffice');
+        await wait(page, 300);
+      }
+      ok(was === (await flat()) && Number(was.split(',')[2]) > 100, `the 2D office: ${was} is now ${await flat()}`);
+    },
+  ],
+  'the city comes while the graphics memory is away': [
+    {
+      size: SMALL,
+      /* the browser reports the loss three seconds late, so that there's time for the city to come in between */
+      on: async page => {
+        page.held = [];
+        await page.route(/\/models\/city\/city\.glb/, r => page.held.push(r));
+        await page.addInitScript(() => {
+          const late = e => {
+            if (!e.isTrusted) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            setTimeout(() => e.target.dispatchEvent(new Event('webglcontextlost', { cancelable: true })), 3000);
+          };
+          document.addEventListener('webglcontextlost', late, true);
+        });
+      },
+    },
+    async ({ page }, ok) => {
+      await drawing(page, 2);
+      await page.evaluate('navSwarm.click();navOffice.click()');
+      await wait(page, 300);
+      ok(await page.evaluate('office.isContextLost()&&!swarmOpen'), 'the memory is there');
+      for (const r of page.held) await r.continue();
+      await wait(page, 1500);
+      ok(await page.evaluate('office.isContextLost()'), 'the memory came back too early for this check');
+      await drawing(page, 3);
+      await bothAwake(page, ok);
     },
   ],
   'the menu entry, and the keyboard alone': [
@@ -2189,6 +2420,20 @@ const INSIDE = {
       );
     },
   ],
+  'the demo without the Swarm': [
+    { on: page => page.route(/\/(swarm|api)\//, r => r.fulfill({ status: 404, body: 'Not found' })) },
+    async ({ page }, ok) => {
+      let looked = 0;
+      page.on('request', q => /api\/status/.test(q.url()) && looked++);
+      await page.click('#navSwarm');
+      await wait(page, 6000);
+      ok(looked < 2, `the demo looks for DevSquad, ${looked} times`);
+      const t = await words(page);
+      ok(t === "The Swarm isn't in this demo. It comes with DevSquad on your computer.", t);
+      await page.click('#navOffice');
+      await drawing(page, 2);
+    },
+  ],
   'opened before the office has started': [
     { slow: 1500 },
     async (s, ok) => {
@@ -2209,54 +2454,25 @@ const INSIDE = {
       await bothAwake(page, ok);
     },
   ],
-  'what lies over it, and what takes its place': [
-    { toured: false },
+  'while it loads': [
+    {
+      on: page =>
+        page.route('**/swarm/', async r => {
+          await new Promise(f => setTimeout(f, 1500));
+          await r.continue();
+        }),
+    },
     async ({ page }, ok) => {
       await started(page);
       await page.click('#navSwarm');
+      await wait(page, 600);
+      let t = await words(page);
+      ok(t === 'Opening the Swarm…', t);
       await shown(page);
-      await wait(page, 4200);
-      const open = () => page.evaluate("swarmOpen&&!!document.querySelector('#swarmPlace iframe')");
-      ok((await open()) && !(await page.locator('#tourCard').isVisible()), 'the first tour pushed the Swarm away');
-      for (const [name, close] of [
-        ['Session Replay', '#replayModal'],
-        ['Whiteboard', '#blastRadiusModal'],
-        ['Bug fixer', '#bugSwarmModal'],
-        ['Memory Lake', '#memoryModal'],
-        ['Settings', '#settingsModal'],
-      ]) {
-        await page.click(item(name));
-        await wait(page, 100);
-        const top = await page.evaluate("document.elementFromPoint(innerWidth/2,innerHeight/2).closest('.modal-overlay')?.id");
-        await page.keyboard.press('Escape');
-        ok((await open()) && `#${top}` === close && !(await page.locator(close).isVisible()), `${name}: on top is ${top}`);
-      }
-      await page.click(item('Coffee Break'));
-      await page.click(item('AI Agents'));
-      ok((await open()) && (await nav(page)) === 'AI Agents' && /Roster/.test(await page.evaluate('chatThread.innerText')), 'a list in the chat');
-      await page.click('#navSwarm');
-      ok((await open()) && (await nav(page)) === 'Swarm' && /What should I work on/.test(await page.evaluate('chatThread.innerText')), 'back from a list');
-      await page.click(item('All-Hands'));
-      await drawing(page, 2);
-      ok(!(await open()) && (await nav(page)) === 'Office HQ', 'the All-Hands is in the office');
-      await page.click('#navSwarm');
-      await shown(page);
-      await page.evaluate('startTour()');
-      await drawing(page, 2);
-      ok(!(await open()) && (await page.locator('#tourCard').isVisible()), 'the tour goes through the office');
-      await bothAwake(page, ok);
-    },
-  ],
-  'a browser without WebGL': [
-    { no3d: true },
-    async ({ page }, ok) => {
-      await wait(page, 2000);
-      await page.click('#navSwarm');
-      const f = await shown(page);
-      ok((await until(f, READY)) === READY, await f.evaluate('line.textContent'));
+      t = await words(page);
+      ok(t === '', t);
       await page.click('#navOffice');
-      await wait(page, 300);
-      ok(await page.locator('#officeCanvas').isVisible(), 'no 2D office');
+      await drawing(page, 2);
     },
   ],
 };

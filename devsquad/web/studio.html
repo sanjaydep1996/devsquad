@@ -230,6 +230,8 @@
     .chat-agent-info h4 { font-family: var(--f-display); font-size: 17px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
     .chat-agent-info span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--dim); }
     .chat-thread { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .chat-thread[hidden] { display: none; }
+    .chat-about { display: contents; }
     .msg-bubble { font-size: 12.5px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; max-width: 94%; overflow-wrap: anywhere; }
     .msg-agent { background: var(--lot); border: 1px solid var(--line); align-self: flex-start; }
     .msg-user { background: var(--accent); color: var(--accent-ink); align-self: flex-end; }
@@ -567,6 +569,8 @@
         </button>
       </div>
     </div>
+    <!-- AI Agents, Projects and Storage Room show their list here, in front of the conversation -->
+    <div class="chat-thread" id="chatList" hidden></div>
 
     <div class="chat-input-area">
       <div class="input-row">
@@ -997,7 +1001,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           <span id="chaosIncidentSeverity" style="background:var(--bad);color:#fff;padding:2px 6px;border-radius:4px;font-size:10px;font-weight:700;">HIGH</span>
         </div>
         <div id="chaosIncidentDesc" style="font-size:11px;color:var(--ink);margin-bottom:8px;font-family:var(--f-mono);">[DevSquad Core Relay] HTTP 503 Service Unavailable (intermittent failure rate 34%)</div>
-        <button class="action-pill-btn primary" onclick="healActiveIncident()" style="font-size:11px;padding:5px 14px;">🛡️ Dispatch Auto-Healing Swarm</button>
+        <button class="action-pill-btn primary" onclick="healActiveIncident()" style="font-size:11px;padding:5px 14px;">🛡️ Dispatch auto-healing</button>
       </div>
       <div id="chaosHealingReport" style="flex:1;overflow-y:auto;border:1px solid var(--line);border-radius:8px;background:var(--solid);padding:12px;display:none;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -2381,6 +2385,24 @@ def fetch_user_profile(user_id: str, db_pool=None):
       }
     });
 
+    // Everyone has a conversation of their own, and nothing in it is ever deleted. #chatThread is the one with the chosen agent. An answer lands
+    // where its question was asked, whatever is on show by then
+    const talks = {};
+    function talkWith(id) { return talks[id] ||= Object.assign(document.createElement("div"), { className: "chat-thread", innerHTML: '<div class="chat-about"></div>' }); }
+    // Brings a conversation forward, from behind a list or in place of another one, at its newest message. The one that's on show stays where it is
+    function showTalk(thread = document.getElementById("chatThread")) {
+      const now = document.getElementById("chatThread"), comes = thread !== now || now.hidden;
+      document.getElementById("chatList").hidden = true;
+      if (thread !== now) { now.removeAttribute("id"); thread.id = "chatThread"; now.replaceWith(thread); }
+      thread.hidden = false;
+      if (comes && thread.children.length > 1) thread.scrollTop = thread.scrollHeight;
+      return thread;
+    }
+    function showList(html) {
+      const list = document.getElementById("chatList"); list.innerHTML = html; list.scrollTop = 0;
+      list.hidden = false; document.getElementById("chatThread").hidden = true;
+    }
+
     function selectAgent(id) {
       selectedAgentId = id;
       const ag = AGENTS[id];
@@ -2395,9 +2417,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
         return `<div class="fact"><span><code>${pName}</code></span><span>${formatMoney(p.costUSD || 0)}</span></div>`;
       }).join("") || "None yet";
 
-      // Update Chat Thread
-      const thread = document.getElementById("chatThread");
-      thread.innerHTML = `
+      // What there is to know about the agent stands above the conversation, and is brought up to date
+      const thread = talkWith(id);
+      thread.firstChild.innerHTML = `
         <div class="msg-bubble msg-agent">
           I'm <strong>${ag.name}</strong>, your ${ag.role}. What should I work on?
         </div>
@@ -2422,6 +2444,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           </button>
         </div>
       `;
+      showTalk(thread);
     }
 
     // ---------- Status answers ----------
@@ -2434,14 +2457,13 @@ def fetch_user_profile(user_id: str, db_pool=None):
         return data.answered ? data : null;
       } catch (e) { return null; }
     }
-    function showStatusAnswer(r) {
+    function showStatusAnswer(r, thread) {
       const STATE = { working: ["Working", "var(--ok)"], waiting: ["Waiting", "var(--warn)"], done: ["Stage done", "var(--info)"], idle: ["Idle", "var(--dim)"] };
       const list = (title, items) => `<div class="st-h">${title}</div>` + (items.length ? `<ul>${items.map(x => `<li>${escHtml(x)}</li>`).join("")}</ul>` : `<div class="st-none">None</div>`);
       const b = document.createElement("div");
       b.className = "msg-bubble msg-agent status-answer";
       b.innerHTML = r.agents.map(a => `<div class="st-agent"><b>${escHtml(a.name)}</b><span style="color:${STATE[a.state][1]}">${STATE[a.state][0]}</span></div><p>${escHtml(a.working_on)}${a.last_done ? " " + escHtml(a.last_done) : ""}</p>`).join("")
         + `<div class="st-h">ETA</div><p>${escHtml(r.eta)}</p>` + list("Blockers", r.blockers) + list("Decisions needed", r.decisions) + list("Suggestions", r.suggestions);
-      const thread = document.getElementById("chatThread");
       thread.appendChild(b); thread.scrollTop = thread.scrollHeight;
     }
 
@@ -2532,8 +2554,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const text = input.value.trim();
       if (!text) return;
 
-      const thread = document.getElementById("chatThread");
-      if (selectedAgentId === "you") {
+      const thread = showTalk(), to = selectedAgentId;   // whoever is picked while it's on its way, the task stays with this one
+      if (to === "you") {
         const note = document.createElement("div");
         note.className = "msg-bubble msg-agent";
         note.textContent = "That's you. Click one of the six agents first, then send this again.";
@@ -2554,10 +2576,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
       // A question about status gets an answer, not a new task
       if (hasLiveDaemon) {
         const report = await askStatus(text);
-        if (report) { showStatusAnswer(report); return; }
+        if (report) { showStatusAnswer(report, thread); return; }
       }
 
-      const ag = AGENTS[selectedAgentId];
+      const ag = AGENTS[to];
       if (ag) {
         ag.state = "writing";
         ag.speech = `Working on: ${text.substring(0, 24)}...`;
@@ -2576,7 +2598,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           const res = await fetch("/api/spawn", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ agent: selectedAgentId, task: text, files: [...attachedFiles] })
+            body: JSON.stringify({ agent: to, task: text, files: [...attachedFiles] })
           });
           waiting.remove();
           if (res.ok) {
@@ -2623,7 +2645,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       isMeetingMode = !isMeetingMode;
       const roomSel = document.getElementById("roomSelector");
       if (roomSel) roomSel.textContent = isMeetingMode ? "War Room" : "Work floor";
-      const thread = document.getElementById("chatThread");
+      const thread = showTalk();
       if (isMeetingMode) {
         Object.values(AGENTS).forEach(a => { if (!a.isUser) a.speech = "Standup Review"; });
         const b = document.createElement("div");
@@ -2637,7 +2659,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     function triggerCoffeeBreak() {
-      const thread = document.getElementById("chatThread");
+      const thread = showTalk();
       const b = document.createElement("div");
       b.className = "msg-bubble msg-agent";
       b.innerHTML = `
@@ -2651,7 +2673,6 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     function switchNav(el, mode) {
-      const from = document.querySelector(".nav-item.active")?.id;
       document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
       if (el) el.classList.add("active");
 
@@ -2664,12 +2685,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
       }
 
       if (mode === 'office') closeSwarm();
-      const thread = document.getElementById("chatThread");
-      if (!thread) return;
-
       if (mode === 'office' || mode === 'swarm') {
-        // To and fro between the office and the Swarm, the chat stays as it is. After one of the lists below it shows the agent again
-        if (from !== "navSwarm" && !(mode === 'swarm' && from === "navOffice")) selectAgent(selectedAgentId);
+        // The chat stays as it is, and only a list gives way to the conversation behind it
+        if (!document.getElementById("chatList").hidden) selectAgent(selectedAgentId);
       } else if (mode === 'agents') {
         const rosterHtml = Object.values(AGENTS).map(a => `
           <div style="background:var(--lot);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;" onclick="selectAgent('${a.id}')">
@@ -2687,14 +2705,14 @@ def fetch_user_profile(user_id: str, db_pool=None):
           </div>
         `).join('');
 
-        thread.innerHTML = `
+        showList(`
           <div class="msg-bubble msg-agent">
             <strong>AI Agents Roster</strong> (${Object.keys(AGENTS).length} Characters Active)
           </div>
           <div style="margin-top:8px;">
             ${rosterHtml}
           </div>
-        `;
+        `);
       } else if (mode === 'projects') {
         const projs = officeMetrics.projects || [];
         const isAnon = localStorage.getItem("devcity_anonymize") === "true";
@@ -2716,18 +2734,18 @@ def fetch_user_profile(user_id: str, db_pool=None):
           `;
         }).join('');
 
-        thread.innerHTML = `
+        showList(`
           <div class="msg-bubble msg-agent">
             <strong>Tracked Projects</strong> (${projs.length} Repositories ${isAnon ? '· Anonymized' : ''})
           </div>
           <div style="margin-top:8px;">
             ${projHtml || '<div style="color:var(--dim);font-size:11px;">No projects recorded yet.</div>'}
           </div>
-        `;
+        `);
       } else if (mode === 'storage') {
         const raw = officeMetrics.raw || {};
         const tk = raw.totals?.tokens || {};
-        thread.innerHTML = `
+        showList(`
           <div class="msg-bubble msg-agent">
             <strong>Storage Room & Context Cache Stats</strong>
           </div>
@@ -2745,7 +2763,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
               Restock Cache & Tips at Vending Break
             </button>
           </div>
-        `;
+        `);
       }
     }
 
@@ -2969,7 +2987,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     // Dynamic Connection & Live SSE Handling
     function setDaemonStatus(isLive) {
+      const back = isLive && !hasLiveDaemon;
       hasLiveDaemon = isLive; hadLiveDaemon ||= isLive;
+      lookForDaemon();
+      if (back) window.dispatchEvent(new Event("devsquad:back"));
       const badge = document.getElementById("daemonBadge");
       if (badge) {
         if (isLive) {
@@ -3020,7 +3041,17 @@ def fetch_user_profile(user_id: str, db_pool=None):
         : `<strong>Nothing ran.</strong> The office server isn't running. In the project folder, run <code>python3 -m devsquad.cli up</code>, then use the office at <code>http://localhost:8080</code>.`;
     }
 
-    async function checkDaemonConnection() {
+    // DevSquad was stopped: the window looks for it every five seconds, and goes on by itself when it's back. Nobody asks in the demo, which never
+    // had a DevSquad behind it, and nobody asks for a window that can't be seen
+    let nextLook = 0, looking = null;
+    function lookForDaemon() {
+      clearTimeout(nextLook);
+      if (hadLiveDaemon && !hasLiveDaemon && !document.hidden) nextLook = setTimeout(checkDaemonConnection, 5000);
+    }
+    document.addEventListener("visibilitychange", () => { if (hadLiveDaemon && !hasLiveDaemon && !document.hidden) checkDaemonConnection(); else lookForDaemon(); });
+    function checkDaemonConnection() { return looking ||= askDaemon().finally(() => { looking = null; }); }   // one question at a time
+
+    async function askDaemon() {
       try {
         const res = await fetch("/api/status", { method: "GET" });
         if (res.ok) {
@@ -4503,10 +4534,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
       `;
     }
 
+    let stream = null;   // one at a time, or every step of a relay would be told twice
     function connectSSE() {
       if (!hasLiveDaemon) return;
       try {
-        const es = new EventSource("/api/stream");
+        if (stream) stream.close();
+        const es = stream = new EventSource("/api/stream");
         es.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
@@ -4531,6 +4564,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           } catch (e) {}
         };
         es.onerror = () => {
+          if (es.readyState === EventSource.CLOSED) return;   // DevSquad has answered: it has no such stream (the FastAPI server), but it's there
           es.close();
           setDaemonStatus(false);
         };
@@ -5395,6 +5429,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function openSwarm() {
       switchNav(document.getElementById("navSwarm"), "swarm");
       if (swarmOpen) { if (!swarmRetry.hidden) loadSwarm(); return; }   // a click on "Swarm" is a second try as well
+      if (tourStep >= 0) endTour();   // it leads through the office
       swarmOpen = true; officePlace.hidden = true; swarmPlace.hidden = false;
       loadSwarm();
     }
@@ -5407,8 +5442,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (nav.classList.contains("active")) { nav.classList.remove("active"); document.getElementById("navOffice").classList.add("active"); }
       if (officeWaits) { officeWaits(); officeWaits = null; } else window.__office3dSleep?.(false);
     }
-    // The office asks before it starts. Is the Swarm open by then, the office starts when it's closed
-    function officeTurn() { return swarmOpen ? new Promise(go => { officeWaits = go; }) : undefined; }
+    // Is the Swarm open before the office has started, the office waits here until it's closed
+    function officeTurn() { return new Promise(go => { officeWaits = go; }); }
 
     async function loadSwarm() {
       const turn = ++swarmTurn, over = () => turn !== swarmTurn;   // closed, or tried again, while this one was waiting
@@ -5432,10 +5467,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function dropSwarmFrame() { if (swarmFrame) { swarmFrame.remove(); swarmFrame = null; } }
     function swarmSay(text, again = false) { clearTimeout(swarmLate); document.getElementById("swarmLine").textContent = text; swarmRetry.hidden = !again; }
     function swarmMissing(status) {
+      if (!status && hadLiveDaemon) setDaemonStatus(false);   // the window may not know it yet, and it looks for DevSquad from now on
       if (!hadLiveDaemon && status === 404) swarmSay("The Swarm isn't in this demo. It comes with DevSquad on your computer.");
-      else if (hadLiveDaemon && !status) swarmSay("DevSquad isn't answering. Start it again in your project with devsquad up, then try again.", true);
+      else if (hadLiveDaemon && !status) swarmSay("DevSquad isn't answering. Start it again in your project with devsquad up, and this goes on by itself.", true);
       else swarmSay("The Swarm couldn't be loaded.", true);
     }
+    window.addEventListener("devsquad:back", () => { if (swarmOpen && !swarmRetry.hidden) loadSwarm(); });
     swarmRetry.onclick = () => { swarmPlace.focus({ preventScroll: true }); loadSwarm(); };   // the button goes away, so the keyboard waits beside it
 
     function swarmFullScreen(on) {
@@ -5462,7 +5499,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
     import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
-    await officeTurn();   // the Swarm may be open already
+    while (swarmOpen) await officeTurn();   // opened before the office has started, the Swarm comes first
 
     const frame = document.querySelector(".office-canvas-frame");
     const host = document.createElement("div");
@@ -6302,7 +6339,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
         // Coated glass reflects the sky it faces, so the towers get reflections of this page's own sky, by day and by night
         let skyEnv = {};
         forgotten.push(() => { skyEnv = {}; });
-        const envFor = night => asleep ? null : skyEnv[night] ||= (() => {
+        // Nothing can be drawn without the graphics memory, and trying it would throw the whole city away. remake() does it later
+        const envFor = night => asleep || renderer.getContext().isContextLost() ? null : skyEnv[night] ||= (() => {
           const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.MeshBasicMaterial({ map: night ? SKY.night : SKY.day, side: THREE.BackSide })));
           return pmrem.fromScene(s, 0).texture;
         })();
@@ -7112,6 +7150,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         if (coming) return;
         if (canForget && !lost) { ours = true; told = false; giveBack(); renderer.forceContextLoss(); }
       } else if (!lost) {
+        if (!canForget) applyTheme();   // nothing was forgotten, but day may have turned to night, or the city have come, in the meantime
         if (!picture) { resize(); refreshWallBoard(); last = performance.now(); picture = requestAnimationFrame(loop); }
       } else {
         if (ours && told && !coming) { coming = setTimeout(() => { coming = 0; nextStep(); }, 5000); renderer.forceContextRestore(); }   // no answer in 5 seconds: once more

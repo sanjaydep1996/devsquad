@@ -90,6 +90,8 @@ class TestStudioPage(unittest.TestCase):
             self.assertIn("Bug fixer", text)
         self.assertIn('fetch("/api/bug-swarm"', PAGE)
         self.assertEqual(len(re.findall(r">Bug fixer</(?:span|b)>", PAGE)), 2)   # in both menus
+        self.assertIn("Dispatch auto-healing</button>", PAGE)
+        self.assertNotRegex(PAGE, r"(?i)healing swarm")   # in this window, Swarm means one thing
 
     def test_only_the_frame_itself_may_send_the_studio_a_message(self):
         # What the messages do is played through in js/inside.test.mjs
@@ -100,10 +102,17 @@ class TestStudioPage(unittest.TestCase):
 
     def test_the_office_can_sleep_and_makes_again_what_its_graphics_memory_forgets(self):
         self.assertIn("window.__office3dSleep = ", PAGE)
-        self.assertIn("await officeTurn();", PAGE)   # the Swarm may be open before the office has started
+        self.assertIn("while (swarmOpen) await officeTurn();", PAGE)   # the Swarm may be open before the office has started
         office = PAGE[PAGE.index("// 3D office. Replaces the pixel canvas"):]
         self.assertEqual(office.count("pmrem.fromScene("), 2)   # the room's light and the towers' reflections: a new one needs a place in remake() too
         self.assertRegex(office, r"function remake\(\) \{")
+
+    def test_a_conversation_is_never_emptied_and_the_window_reconnects_by_itself(self):
+        # Both are played through in a real browser: tools/swarm/check.js inside
+        chat = PAGE[PAGE.index("function selectAgent("):PAGE.index("function toggleMobileSidebar(")]
+        self.assertNotIn("thread.innerHTML", chat)
+        self.assertIn("setTimeout(checkDaemonConnection, 5000)", PAGE)
+        self.assertEqual(PAGE.count("new EventSource("), 1)
 
     def test_the_three_copies_of_the_page_match(self):
         for copy in ("index.html", "docs/index.html"):

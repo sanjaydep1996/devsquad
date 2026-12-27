@@ -29,17 +29,18 @@ function studio({ office = true, live = true, answer = () => 200, page = "ready"
     createElement: tag => Object.assign(make(tag), { contentWindow: { its: "window" }, contentDocument: page === null ? null : { body: { dataset: page ? { mode: page } : {} } } }),
   };
   const sleeps = [], w = {
-    document, location: { origin: "http://127.0.0.1:8080" }, hasLiveDaemon: live, hadLiveDaemon: live, console, clearTimeout, setTimeout: () => 0,
+    document, location: { origin: "http://127.0.0.1:8080" }, tourStep: -1, endTour: () => { log.push("tour over"); w.tourStep = -1; }, hasLiveDaemon: live, hadLiveDaemon: live, console, clearTimeout, setTimeout: () => 0,
     addEventListener: (what, f) => { (listeners[what] ??= []).push(f); }, fetch: async () => { const status = answer(); if (!status) throw new TypeError("Failed to fetch"); return { status, ok: status === 200 }; },
-    switchNav: (el, mode) => log.push(`nav ${mode}`), openReviewDesk: () => log.push("review desk"), checkDaemonConnection: () => log.push("look for DevSquad"),
+    switchNav: (el, mode) => log.push(`nav ${mode}`), setDaemonStatus: on => log.push(on ? "connected" : "gone"), openReviewDesk: () => log.push("review desk"), checkDaemonConnection: () => log.push("look for DevSquad"),
   };
   if (office) w.__office3dSleep = asleep => { log.push(asleep ? "sleep" : "wake"); return new Promise(done => sleeps.push(done)); };
-  w.window = w;
-  vm.runInNewContext(CODE + "\n;Object.assign(window, { openSwarm, closeSwarm, officeTurn });", w);
+  w.window = w; vm.createContext(w);
+  vm.runInContext(CODE + "\n;Object.assign(window, { openSwarm, closeSwarm, officeTurn });", w);
   const place = get("swarmPlace");
   return {
     w, log, place, frames, get, asleep: async () => { sleeps.splice(0).forEach(f => f()); await settle(); },
     say: async (data, how = {}) => { for (const f of listeners.message || []) f({ data, source: frames.at(-1)?.contentWindow, origin: w.location.origin, ...how }); await settle(); },
+    back: () => { for (const f of listeners["devsquad:back"] || []) f(); },
     full: () => place.classList.contains("full"), line: () => get("swarmLine").textContent,
     retry: () => get("swarmRetry").onclick(),
   };
@@ -68,10 +69,15 @@ test("an office without 3D is no hindrance", async () => {
   s.w.closeSwarm(); assert.equal(s.frames[0].gone, true); assert.equal(s.get(".office-canvas-frame").hidden, false);
 });
 test("an office that hasn't started yet waits until the Swarm is closed", async () => {
-  const s = studio({ office: false }); let started = 0;
-  assert.equal(await s.w.officeTurn(), undefined);
-  s.w.openSwarm(); Promise.resolve(s.w.officeTurn()).then(() => started++); await settle(); assert.equal(started, 0);
-  s.w.closeSwarm(); await settle(); assert.equal(started, 1);
+  const line = PAGE.match(/^ *(.*await officeTurn\(\);)/m)[1];   // the office's own line
+  const start = s => { s.w.started = 0; vm.runInContext(`(async () => { ${line} started++; })()`, s.w); return settle(); };
+  const s = studio({ office: false }); await start(s); assert.equal(s.w.started, 1);
+  s.w.openSwarm(); await start(s); assert.equal(s.w.started, 0);
+  s.w.closeSwarm(); s.w.openSwarm(); await settle(); assert.equal(s.w.started, 0, "closed and opened in one go");
+  s.w.closeSwarm(); await settle(); assert.equal(s.w.started, 1);
+});
+test("the tour's card doesn't stand over the Swarm", async () => {
+  const s = studio(); s.w.openSwarm(); assert.ok(!s.log.includes("tour over")); s.w.closeSwarm(); s.w.tourStep = 2; s.w.openSwarm(); assert.ok(s.log.includes("tour over"));
 });
 test("full screen goes on and off, and nothing behind it can be reached", async () => {
   const s = await opened();
@@ -101,6 +107,12 @@ test("a stopped DevSquad is told in words, and a second try can succeed", async 
   s.retry(); await s.asleep(); assert.equal(s.frames.length, 0); assert.match(s.line(), /isn't answering/);
   s.log.length = 0; s.w.openSwarm(); assert.deepEqual(steps(s), ["sleep"]); await s.asleep(); assert.match(s.line(), /isn't answering/);   // the menu entry tries again too
   up = true; s.retry(); await s.asleep(); assert.equal(s.frames.length, 1); s.frames[0].fire("load"); assert.equal(s.get("swarmRetry").hidden, true); assert.equal(s.line(), "");
+});
+test("when DevSquad is back, the Swarm goes on by itself, and only if it was waiting", async () => {
+  let up = false; const s = studio({ answer: () => up ? 200 : 0 }); s.back(); assert.deepEqual(s.log, []);
+  s.w.openSwarm(); await s.asleep(); assert.ok(s.log.includes("gone"), "the window learns it here too, so that it looks for DevSquad");
+  up = true; s.back(); await s.asleep(); assert.equal(s.frames.length, 1); s.frames[0].fire("load");
+  s.back(); await s.asleep(); assert.equal(s.frames.length, 1); s.w.closeSwarm(); s.back(); await s.asleep(); assert.equal(s.frames.length, 1);
 });
 test("it stopped between the look and the load: the browser's own error page is never shown", async () => {
   const s = studio({ page: null }); s.w.openSwarm(); await s.asleep(); s.frames[0].fire("load");
