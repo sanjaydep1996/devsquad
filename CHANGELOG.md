@@ -31,14 +31,28 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 - `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server can't take tasks.
 - A task went to the terminal's agent instead of the chat's, after the terminal had been opened.
 - A black block stood in the office's street when animations were off.
-- A JavaScript project with a folder called `test` or `tests` got pytest, which found no tests. It now runs its own `npm test`.
+- A JavaScript project with a folder called `test` or `tests` got pytest, which found no tests. It now runs its own `npm test`, also when there's a script in Python in it, and a task without a named file then writes JavaScript.
+- **Every task failed unless you had `qwen2.5-coder:7b`.** DevSquad now works with the models you have, a coding model first, and the bigger first. `DEVSQUAD_MODEL` or `--model` names one, and that is never swapped for another. When it isn't there, the error gives Ollama's own words and the command that downloads it.
+- **Ollama was looked for only once, when DevSquad started.** It's now asked at the start of every run, so you can start it, or give it a model, later. The card, the chat, the setup check and a replay name the model that was really used.
+- **A test run without a single test counted as passed** with Node, Jest, Vitest, Mocha, Go and Cargo, and a project without a test script counted as "the test failed first". Both now say that nothing ran, and nothing is repaired.
+- **A run looked alive for five minutes after DevSquad was killed.** It's now shown as stopped as soon as DevSquad is back, and the next task plays without waiting.
+- The chat's terminal took the codes of arrow keys, Home and Delete for text, "Clear" cleared a log that nobody saw, a button's result got mixed up with a second greeting under `--fastapi`, and in a narrower window the text was cut.
+- When DevSquad was stopped while the office was still loading, the missing furniture, city and people stayed away until you reloaded the page.
+- The Swarm said for a moment that DevSquad isn't answering when the whole browser had stood still.
+- A silent run that a newer one had replaced could take the show back. It's now offered with "Show the other run".
+- The four agents and the swarm hand over the same pages, and the eight stages at the bottom stay in their place.
+- The relay window marked Apex as failed when nothing had run.
+- A terminal code without its end made the rest of a message disappear.
+- Both servers answer HEAD like GET. The standard one said 200 for every address, and the FastAPI one 405.
+- The public page cut the owner's name beside an open list in windows 1100 to 1227 px wide, and on a small phone on its side a card of the tour covered the four robots.
 
 ### Known limits
 - **Tried with a stand-in for the AI model**, which has its answers ready, and in Chromium on Linux without a graphics card. It was also opened in Chrome on a Mac, but no run has been watched there yet, and nobody has measured there how smooth it is or how much it slows a run down. A real AI model, Safari, Firefox and Windows haven't been tried.
 - Without a graphics card the whole window is slow while the Swarm is open. In our tests, typing in the chat took about a second for each letter.
 - It shows the runs on this computer. What teammates' computers are doing isn't shown.
 - A run that begins and ends within a few seconds, or while the one before it is still being shown, only lights its room.
-- When DevSquad itself is stopped in the middle of a run, the page says after five minutes that there's no news. Until then the run counts as going on, and a new run waits behind the button "Show the other run".
+- A run that is only slow says after five minutes that there's no news. So does a run that was cut off in an older version, or on a disk that keeps no locks.
+- A task in the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file.
 - On a phone the Swarm's place is small. Full screen shows everything.
 - With `devsquad up --fastapi` no tasks can be given. The Swarm opens there and shows runs from the command line.
 

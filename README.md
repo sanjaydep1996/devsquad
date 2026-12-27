@@ -36,8 +36,9 @@
 </p>
 
 - **Nothing is made up.** Every shape stands for a step that DevSquad recorded. A shape stays for at least four seconds. When a run is faster than that, the show catches up, and it never leaves out a repair of the run on show. A run that begins and ends within a few seconds, or while the one before it is still being shown, only lights its room.
+- **A run that was cut off says so.** When DevSquad is stopped in the middle of a run, the page shows that the run stopped as soon as DevSquad is back, and the next task plays at once.
 - **Click a robot** to read what each of the four agents said. **My runs** lists your runs, and each finished one lights a room of the building. Click it to see the run again.
-- **You decide on the Review Desk, as before.** A button takes you there at the end.
+- **You decide on the Review Desk, as before.** A button takes you there at the end. A task from the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file; `devsquad task "..." --file path/to/file` does.
 - Runs from the command line show up too. Before your first run, it plays the 80 recordings of the [public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev), labelled "Example, not your runs".
 - **What it needs:** `devsquad up` and a browser with 3D graphics (WebGL). Without 3D, the same story is told in words. The page loads nothing from the internet, and the 3D office rests while it's open.
 - **Not tried yet:** a real AI model (the pictures show a real run with a stand-in for the model), Safari, Firefox and Windows. It was opened in Chrome on a Mac, but no run has been watched there yet, and its speed there hasn't been measured. More in [docs/STATUS.md](docs/STATUS.md).
@@ -270,7 +271,7 @@ DevSquad works on the folder you start it in. Its runs, plans and settings go in
 ollama pull qwen2.5-coder:7b     # https://ollama.com
 ```
 
-DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates. On a slow computer, `DEVSQUAD_MODEL_TIMEOUT` sets how many seconds to wait for one answer (default 300). A test run may take two minutes; `DEVSQUAD_TEST_TIMEOUT` (in seconds) allows more.
+DevSquad uses Ollama when it is running, with the model you have: `qwen2.5-coder:7b` if it's there, else another coding model, else another one that writes text, the bigger first. `DEVSQUAD_MODEL`, or `--model` on the command line, names one, and DevSquad never swaps that for another. It chooses again for every run, so you can start Ollama or download a model while DevSquad is running. Ollama's cloud models are never taken by themselves, because your code would leave your computer. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates. On a slow computer, `DEVSQUAD_MODEL_TIMEOUT` sets how many seconds to wait for one answer (default 300). A test run may take two minutes; `DEVSQUAD_TEST_TIMEOUT` (in seconds) allows more.
 
 | Works without a model | Needs a model to be useful |
 | --- | --- |
@@ -372,7 +373,7 @@ Click **Workshop** in the topbar. Everything below works in template mode and ge
 - Preview each file, tick the ones you want, and add them. Existing files are kept unless you choose to replace them.
 
 ### 5. ✅ Setup
-- Checks for Ollama, the recommended coding model (`qwen2.5-coder:7b`), an optional vision model, git and pytest, and says the next step for each gap. Models can be downloaded from the panel.
+- Says which model DevSquad uses, and checks for Ollama, a coding model (`qwen2.5-coder:7b` is recommended), an optional vision model, git and pytest, and says the next step for each gap. Models can be downloaded from the panel.
 
 ### 6. 🧭 Know-how: agents decide from field guides
 - Each teammate keeps field guides with fundamentals and a decision rule per entry: **Architecture**, **Backend**, **Frontend**, **Testing**, **DevOps**, **Security**, **Docs** and **Research** (which user-research method answers which question, interview guides, usability tests, synthesis, success metrics).
@@ -453,7 +454,7 @@ A check that ran nothing never reports a pass, and a failure never rolls up into
 - **The terminal runs real commands**: `test`, `git status`, `blast` and `audit` on your project, with their real output. Anything else is refused.
 - **The Bug fixer proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
 - **No made-up scores**: the Studio shows cost and token numbers only from your own `data/usage.json`, and "No usage data" without one. The security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
-- **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green.
+- **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green, whether it's pytest, npm, Jest, Vitest, Mocha, Go or Cargo.
 - **What works today, what's partial and what's a simulation**: [docs/STATUS.md](docs/STATUS.md).
 
 ## 🏙️ DevSquad v0.8.0: an office and city built in Blender
