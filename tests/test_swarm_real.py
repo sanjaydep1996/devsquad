@@ -1,72 +1,114 @@
 # Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.
 # Licensed under the MIT License. See LICENSE in the project root.
 
-"""tools/swarm/real.py watches real runs in a browser and is started by hand. Here is only its judge: it must notice every way in which a run can play wrongly."""
+"""tools/swarm/real.py watches real runs in a browser and is started by hand. Here is only its judge: it must notice every way in which a run can play wrongly,
+and every run that isn't the one it was made to be."""
 
 import importlib.util
+import os
 import pathlib
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("real", pathlib.Path(__file__).resolve().parent.parent / "tools" / "swarm" / "real.py")
 real = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(real)
-SLOW, QUICK, KILLED = real.JOBS["clean"], real.JOBS["repair"], real.JOBS["crash"]
-STAGES = ["PLANNING", "TEST_DESIGN", "CODING", "VERIFYING", "HEALING", "REVERIFYING", "FRESH_REVIEW", "GIT_PREP"]
+CLEAN, REPAIR, UNPROVEN, CRASH = (real.JOBS[name] for name in ("clean", "repair", "unproven", "crash"))
+PLAIN = ["PLANNING", "TEST_DESIGN", "CODING", "VERIFYING", "FRESH_REVIEW", "GIT_PREP"]
+FIXED = PLAIN[:4] + ["HEALING", "REVERIFYING"] + PLAIN[4:]
 
 
 class Judge(unittest.TestCase):
-    def judged(self, job=SLOW, stages=STAGES, change=lambda seen: None, status="tested_green", every=5.0, end=real.PROVEN, only=None, late=1.0):
+    def judged(self, job=CLEAN, stages=PLAIN, change=lambda seen: None, status="", every=5.0, end=real.PROVEN, only=None, late=1.0, **how):
         """A run whose steps came `every` seconds, and a page that showed them five seconds each, all or only these, the first one so many seconds late."""
         steps = [{"timestamp": 0.0, "action": "ANALYSIS"}] + [{"timestamp": n * every, "action": a} for n, a in enumerate(stages)]
+        steps += [{"timestamp": len(stages) * every, "action": "STAGED"}] if end else []
         lines = [line for n, (_, line) in enumerate(real.headlines(steps)) if only is None or n in only] + ([end] if end else [])
-        seen = [{"at": -9.0, "line": "Before", "note": "", "mine": "", "touched": 0}]
-        seen += [{"at": n * 5.0 + late, "line": line, "note": "", "mine": f"Your task: {job.goal} {real.ACTS}", "touched": 0} for n, line in enumerate(lines)]
+        there = {"note": "", "mine": f"Your task: {job.goal} {real.ACTS}", "touched": 0, "mode": "ready"}
+        seen = [{**there, "at": -9.0, "line": "Before", "mine": ""}] + [{**there, "at": n * 5.0 + late, "line": line} for n, line in enumerate(lines)]
         change(seen)
-        shown, wrong = real.judge(job, steps, seen, {"status": status}, seen[-1].get("at", 99) + 5)
-        return [line for line, _ in shown], wrong
+        how.setdefault("said", real.CHAT[job.ends])
+        shown, wrong = real.judge(job, steps, seen, {"status": status or job.ends}, seen[-1].get("at", 99) + 5, **how)
+        return [line for line, *_ in shown], wrong
 
-    def test_a_run_that_plays_as_it_should(self):
-        shown, wrong = self.judged()
-        self.assertEqual(wrong, [])
-        self.assertEqual((shown[0], shown[4], shown[-1]), ("Apex plans your task", "A test failed. Alpha fixes the code, try 1 of 3", "Proven. Your change is ready for you"))
+    def quick(self, **how):
+        """The repair with answers at once: its work is over in four seconds."""
+        return self.judged(REPAIR, FIXED, every=0.5, **{"late": 3, "only": [4, 7], **how})
 
-    def test_a_show_that_catches_up_may_leave_out_steps_but_never_a_repair(self):
-        self.assertEqual(self.judged(QUICK, every=0.5, late=3, only=[4, 7])[1], [])
-        self.assertEqual(self.judged(QUICK, every=0.5, late=3, only=[3, 7])[1], ['"A test failed. Alpha fixes the code, try 1 of 3" was left out'])
-        self.assertEqual(self.judged(SLOW, late=6, only=[0, 1, 2, 3, 4, 5, 7])[1], ['"Apex reads the change with fresh eyes" was left out'])
+    def test_runs_that_play_as_they_should(self):
+        self.assertEqual(self.judged(), ([line for _, line in real.headlines([{"timestamp": 0, "action": a} for a in PLAIN])] + ["Proven. Your change is ready for you"], []))
+        self.assertEqual(self.quick(), (["A test failed. Alpha fixes the code, try 1 of 3", "Delta packs it up for you", "Proven. Your change is ready for you"], []))
+        self.assertEqual(self.judged(UNPROVEN, end=real.UNPROVEN)[1], [])
 
-    def test_what_is_too_short_too_early_or_out_of_order(self):
+    def test_the_run_it_was_made_for(self):
+        self.assertEqual(self.judged(REPAIR, every=0.5, late=3, only=[3, 5])[1], ["this run was made for 1 repair, but DevSquad recorded 0", "this run was made for 1 repair, but the page showed 0"])
+        self.assertEqual(self.judged(stages=FIXED)[1], ["this run was made for 0 repairs, but DevSquad recorded 1", "this run was made for 0 repairs, but the page showed 1"])
+        self.assertEqual(self.judged(UNPROVEN, status="tested_green")[1], ["on the Review Desk it is tested_green, but this run was made to be unproven"])
+        self.assertEqual(self.judged(status="unproven", end=real.UNPROVEN)[1], ["on the Review Desk it is unproven, but this run was made to be tested_green"])
+        self.assertEqual(self.judged(status="nowhere", end=real.UNPROVEN)[1], ["it isn't on the Review Desk"])
+
+    def test_the_ending_is_the_review_desks(self):
+        self.assertEqual(self.judged(end=real.UNPROVEN)[1], ['it ended with "Not proven", but on the Review Desk it is tested_green'])
+        self.assertEqual(self.judged(end="")[1], ['it ended with "Delta packs it up for you", but on the Review Desk it is tested_green'])
+        self.assertEqual(self.judged(end=real.STOPPED)[1], ['it ended with "The run stopped before its end", but on the Review Desk it is tested_green'])
+
+    def test_only_a_show_that_catches_up_may_leave_out_steps_and_never_a_repair(self):
+        self.assertEqual(self.quick(only=[3, 7])[1], ["this run was made for 1 repair, but the page showed 0"])
+        self.assertEqual(self.judged(late=5, only=[0, 1, 2, 3, 5])[1], ['"Apex reads the change with fresh eyes" was left out'])
+
+    def test_what_is_too_short_too_early_too_late_or_out_of_order(self):
         def later(seen, n=3, by=1.2):
             seen[n]["at"] += by
         self.assertEqual(self.judged(change=later)[1], ['"Alpha writes the code" stayed for only 3.80 s'])
         self.assertIn('"Alpha writes the code" came 1.0 s before it happened', self.judged(change=lambda seen: later(seen, by=-2))[1])
+        minute = self.judged(late=61)[1]
+        self.assertEqual((len(minute), minute[0], minute[-1]), (7, '"Apex plans your task" came 61.0 s after it happened', '"Proven. Your change is ready for you" came 61.0 s after it happened'))
+        self.assertEqual(len(self.quick(late=60)[1]), 3)
 
         def swap(seen):
             seen[1]["line"], seen[2]["line"] = seen[2]["line"], seen[1]["line"]
         self.assertIn('"Apex plans your task" doesn\'t belong there', self.judged(change=swap)[1])
         self.assertIn('"Something else" doesn\'t belong there', self.judged(change=lambda seen: seen[3].update(line="Something else"))[1])
 
-    def test_the_ending_is_the_review_desks(self):
-        self.assertEqual(self.judged(status="tested_red")[1], ['it ended with "Proven. Your change is ready for you", but on the Review Desk it is tested_red'])
-        self.assertEqual(self.judged(status="unproven", end=real.UNPROVEN)[1], [])
-        self.assertIn("but on the Review Desk it is tested_green", " ".join(self.judged(end="")[1]))
-        self.assertIn("but on the Review Desk it is tested_green", " ".join(self.judged(end="The run stopped before its end")[1]))
-
-    def test_the_line_about_the_320_robots_is_there_all_the_time_and_nobody_helps(self):
-        self.assertIn('was missing at "Alpha writes the code"', self.judged(change=lambda seen: seen[3].update(mine=f"Your task: {SLOW.goal}"))[1][0])
+    def test_the_robots_are_there_and_nobody_helps(self):
+        self.assertIn('was missing at "Alpha writes the code"', self.judged(change=lambda seen: seen[3].update(mine=f"Your task: {CLEAN.goal}"))[1][0])
         self.assertEqual(self.judged(change=lambda seen: seen[-1].update(touched=1))[1], ["somebody touched the page"])
         self.assertEqual(self.judged(change=lambda seen: seen.append({"error": "x is undefined"}))[1], ["an error on the page: x is undefined"])
         self.assertEqual(self.judged(change=lambda seen: seen.__delitem__(slice(1, None)))[1], ["it was never shown"])
+        plain = lambda seen: [s.update(mode="plain") for s in seen]
+        self.assertEqual(self.judged(change=plain)[1], ["the page told it in words, without the robots"])
+        self.assertEqual(self.judged(change=plain, words=True)[1], [])
+        self.assertEqual(self.judged(words=True)[1], ["the page showed the robots, but this was about the words"])
+
+    def test_the_chat_says_how_it_ended(self):
+        self.assertEqual(self.judged(UNPROVEN, end=real.UNPROVEN, said="Done.")[1], ['the chat says "Done."'])
+        self.assertEqual(self.judged(said=real.CHAT["unproven"])[1], [f'the chat says "{real.CHAT["unproven"]}"'])
+        self.assertEqual(self.judged(said=None)[1], [])   # a run from the command line isn't in the chat
 
     def test_a_run_that_was_killed_has_no_ending(self):
-        def killed(seen, note="No news since 14:32"):
-            mine = seen[-1]["mine"]
+        def killed(seen, note="No news since 14:32", at=311.0):
             seen[-1]["at"] -= 3   # it had only just come up
-            seen += [{"at": 13.0, "line": real.AWAY, "note": "", "mine": mine, "touched": 0}, {"at": 20.0, "line": real.LINES["CODING"], "note": note, "mine": mine, "touched": 0}]
-        how = {"job": KILLED, "stages": STAGES[:3], "status": "staged", "end": "", "every": 3.0}
-        self.assertEqual(self.judged(change=killed, **how), (["Apex plans your task", "Gamma writes a test that has to fail first", "Alpha writes the code", real.AWAY, "Alpha writes the code"],
-                                                              ['"Gamma writes a test that has to fail first" stayed for only 2.00 s']))
-        self.assertIn('after a run without an ending the page says "Still going"', self.judged(change=lambda seen: killed(seen, "Still going"), **how)[1])
+            seen += [{**seen[-1], "at": 13.0, "line": real.AWAY}, {**seen[-1], "at": 20.0}, {**seen[-1], "at": at, "note": note}]
+        judged = lambda change=killed: self.judged(CRASH, PLAIN[:3], every=3.5, end="", change=change)
+        self.assertEqual(judged(), (["Apex plans your task", "Gamma writes a test that has to fail first", "Alpha writes the code", real.AWAY, "Alpha writes the code"],
+                                    ['"Gamma writes a test that has to fail first" stayed for only 2.00 s']))
+        self.assertIn('after a run without an ending the page says "Still going"', judged(lambda seen: killed(seen, "Still going"))[1])
+        self.assertIn('the page said that there\'s no news after 80 s, not after five minutes', judged(lambda seen: killed(seen, at=87.0))[1])
+
+
+class Programs(unittest.TestCase):
+    def test_pytest_beside_the_python_that_runs_this_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("pytest", "node"):
+                (pathlib.Path(tmp) / name).write_text("#!/bin/sh\n")
+                (pathlib.Path(tmp) / name).chmod(0o755)
+            with mock.patch.object(sys, "executable", os.path.join(tmp, "python")), mock.patch.dict(os.environ, {"PATH": "/nowhere"}):
+                self.assertEqual(real.missing(), [])
+                self.assertEqual(real.DevSquad(pathlib.Path(tmp), "").env["PATH"], os.pathsep.join([tmp, "/nowhere"]))
+            with mock.patch.object(sys, "executable", "/nowhere/python"), mock.patch.dict(os.environ, {"PATH": "/nowhere"}):
+                self.assertEqual(real.missing(), ["Node.js, for the browser", "pytest, for the project's tests"])
 
 
 if __name__ == "__main__":

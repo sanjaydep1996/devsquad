@@ -5,12 +5,14 @@
 an AI model, the project's tests really run, and a browser reads the Swarm's headlines and how long each one stays. Only the model is a stand-in: it speaks
 Ollama's protocol and has its answers ready.
 
-    python3 tools/swarm/real.py [clean] [repair] [unproven] [crash] [terminal] [--three FOLDER] [--pictures FOLDER]
+    python3 tools/swarm/real.py [clean] [repair] [unproven] [crash] [terminal] [--three FOLDER] [--words] [--pictures FOLDER]
 
 Without names it does all five, one after another in the same window, in about ten minutes. Alone, each takes less than one, but not `crash`: DevSquad is killed
 in the middle of that run and started again, and the page says after five minutes that there's no news.
 --three: an unpacked three@0.170.0 package from npm, for the 3D office that makes room for the Swarm. Nothing comes from the internet, so without it the office is flat.
---pictures: saves the two pictures for the README instead, 1440 x 900 at twice the pixels, from one real run with a repair and a slow model, in about six minutes.
+--words: a browser that can't draw 3D, where the page has to tell the same in words.
+--pictures: saves the two pictures for the README instead, 1440 x 900 at twice the pixels, from one real run with a repair and a slow model, in about seven minutes.
+Only then the window's fonts come from Google, as on a person's computer, and the page draws at its best while a picture is taken.
 It needs pytest, and Playwright for Node with Chromium. It ends with 1 when something is wrong, and with 2 when something it needs is missing.
 """
 
@@ -43,7 +45,11 @@ ENDINGS = PROVEN, UNPROVEN, STOPPED = "Proven. Your change is ready for you", "N
 STARTING = "DevSquad is starting"
 AWAY, NO_NEWS = "DevSquad isn't answering. This goes on when it's back.", "No news since"
 ACTS = "320 robots act out this one run."
-SHORTEST = 3.9   # seconds: a headline stays for four, and a tenth is forgiven
+HOLD, SHORTEST = 4, 3.9   # seconds: a headline stays for four, and a tenth is forgiven
+SILENT = 300              # seconds until the page says that there's no news
+# What the chat has to say, by how the Review Desk has the run
+CHAT = {"tested_green": "Done. 2 files staged for review. Proven: the test failed before", "unproven": "Not proven. 2 files staged for review. The test never failed",
+        "staged": "The connection broke before the answer came."}
 
 # ---------- the project, the tasks, and the model's answers ----------
 SHOP = "def total(prices):\n    return sum(prices)\n"
@@ -55,6 +61,8 @@ class Job(NamedTuple):
     name: str
     goal: str
     pace: float      # how many seconds the model thinks about each answer
+    ends: str        # what the run is made for: how the Review Desk has it in the end, and how many repairs it takes
+    repairs: int
     test: str        # Gamma's test
     code: str        # Alpha's code, added to the file
     wrong: str = ""  # Alpha's first try, when it takes two
@@ -66,14 +74,15 @@ def test_of(name: str, check: str) -> str:
 
 FREE = "def delivery(total):\n    return 0 if total {} 50 else 10\n"
 JOBS = {job.name: job for job in (
-    Job("clean", "Add a discount code to the checkout", 5, test_of("with_code", "with_code(200, 'TEN') == 180"),
+    Job("clean", "Add a discount code to the checkout", 5, "tested_green", 0, test_of("with_code", "with_code(200, 'TEN') == 180"),
         "def with_code(total, code):\n    return total * 0.9 if code == 'TEN' else total\n"),
     # the model answers at once, so the run is over long before the show, and the repair must still be seen
-    Job("repair", "Deliver for free from 50 dirhams on", 0, test_of("delivery", "delivery(50) == 0"), FREE.format(">="), FREE.format(">")),
+    Job("repair", "Add free delivery from 50 dirhams", 0, "tested_green", 1, test_of("delivery", "delivery(50) == 0"), FREE.format(">="), FREE.format(">")),
     # a test that already passes proves nothing, also after it was written again
-    Job("unproven", "Make sure that totals are added up right", 4, test_of("total", "total([1, 2]) == 3"), "def count(prices):\n    return len(prices)\n"),
-    Job("crash", "Thank the customer by name on the receipt", 8, test_of("thanks", "thanks('Mona') == 'Thank you, Mona'"), "def thanks(name):\n    return f'Thank you, {name}'\n"),
-    Job("terminal", "Show prices with two decimals", 5, test_of("price", "price(5) == '5.00'"), "def price(amount):\n    return f'{amount:.2f}'\n"),
+    Job("unproven", "Make sure that totals are added up right", 4, "unproven", 0, test_of("total", "total([1, 2]) == 3"), "def count(prices):\n    return len(prices)\n"),
+    # DevSquad is killed in the middle, so for the Review Desk it's a run that never ended
+    Job("crash", "Thank the customer by name on the receipt", 8, "staged", 0, test_of("thanks", "thanks('Mona') == 'Thank you, Mona'"), "def thanks(name):\n    return f'Thank you, {name}'\n"),
+    Job("terminal", "Show prices with two decimals", 5, "tested_green", 0, test_of("price", "price(5) == '5.00'"), "def price(amount):\n    return f'{amount:.2f}'\n"),
 )}
 
 
@@ -134,9 +143,18 @@ def headlines(steps: List[Dict[str, Any]]) -> List[Tuple[float, str]]:
     return out
 
 
-def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], desk: Dict[str, Any], now: float) -> Tuple[List[Tuple[str, float]], List[str]]:
-    """What a person read about this run, as headlines with the seconds each one stayed, and everything that's wrong with it.
-    desk is the task as the Review Desk has it. A run that was killed is still open there, and has no ending."""
+def patience(pace: float) -> float:
+    """How many seconds after its step a headline may come. The page notices a run within four: it asks for the list every three and for the run every one.
+    After that the show is only behind where a step was shorter than the four seconds its headline stays. With a slow model that's the test run, which takes two.
+    With answers at once the whole work is over in four seconds, while up to four more headlines have their time before the ending. Six are for a computer without
+    a graphics card, where the page stands still for up to two seconds at a time."""
+    return 4 + (2 if pace >= HOLD else 4 * HOLD) + 6
+
+
+def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], desk: Dict[str, Any], now: float, said: Optional[str] = None,
+          words: bool = False) -> Tuple[List[Tuple[str, float, Optional[float]]], List[str]]:
+    """What a person read about this run: each headline, the seconds it stayed, and the seconds it came after its step. And everything that's wrong with it.
+    desk is the task as the Review Desk has it, said the chat's last words. A run that was killed is still open on the desk, and has no ending."""
     wrong = [f"an error on the page: {s['error']}" for s in seen if "error" in s]
     seen = [s for s in seen if "error" not in s]
     start = next((i for i, s in enumerate(seen) if job.goal in s["mine"]), None)
@@ -147,10 +165,10 @@ def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], des
         if not shown or shown[-1][0] != s["line"]:
             shown.append((s["line"], s["at"]))
     ends = [at for _, at in shown[1:]] + [now]
-    stayed = [(line, end - at) for (line, at), end in zip(shown, ends)]
+    stayed, behind = [end - at for (_, at), end in zip(shown, ends)], [None] * len(shown)
 
-    told, i, had = headlines(steps), -1, set()
-    for n, (line, at) in enumerate(shown[:-1] if shown[-1][0] in ENDINGS else shown):
+    told, i, had, ended = headlines(steps), -1, set(), shown[-1][0] in ENDINGS
+    for n, (line, at) in enumerate(shown[:-1] if ended else shown):
         if line == AWAY or (line == STARTING and n == 0):
             continue
         back = n and shown[n - 1][0] == AWAY   # DevSquad was away: the run goes on where it was
@@ -160,25 +178,59 @@ def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], des
             continue
         i = found
         had.add(i)
-        if at < told[i][0] - .05:
-            wrong.append(f'"{line}" came {told[i][0] - at:.1f} s before it happened')
-        if stayed[n][1] < SHORTEST and not (n + 1 < len(shown) and shown[n + 1][0] == AWAY):   # DevSquad was killed just then
-            wrong.append(f'"{line}" stayed for only {stayed[n][1]:.2f} s')
+        if not back:
+            behind[n] = at - told[i][0]
+        if stayed[n] < SHORTEST and not (n + 1 < len(shown) and shown[n + 1][0] == AWAY):   # DevSquad was killed just then
+            wrong.append(f'"{line}" stayed for only {stayed[n]:.2f} s')
+    if ended:
+        behind[-1] = shown[-1][1] - steps[-1]["timestamp"]
+    for (line, _), late in zip(shown, behind):
+        if late is not None and late < -.05:
+            wrong.append(f'"{line}" came {-late:.1f} s before it happened')
+        elif late is not None and late > patience(job.pace):
+            wrong.append(f'"{line}" came {late:.1f} s after it happened')
     for k, (_, line) in enumerate(told):
-        if k not in had and (job.pace or "Alpha fixes" in line):   # with an answer at once the show catches up, but never without a repair
+        if k not in had and job.pace:   # with answers at once the show catches up
             wrong.append(f'"{line}" was left out')
-    if shown[-1][0] != {"tested_green": PROVEN, "staged": told[-1][1]}.get(desk["status"], UNPROVEN):
-        wrong.append(f'it ended with "{shown[-1][0]}", but on the Review Desk it is {desk["status"]}')
-    if desk["status"] == "staged" and not seen[-1]["note"].startswith(NO_NEWS):
-        wrong.append(f'after a run without an ending the page says "{seen[-1]["note"]}"')
+    # Was it the run it was made to be?
+    for who, repairs in (("DevSquad recorded", [line for _, line in told]), ("the page showed", [line for line, _ in shown])):
+        count = sum("Alpha fixes" in line for line in repairs)
+        if count != job.repairs:
+            wrong.append(f"this run was made for {job.repairs} repair{'' if job.repairs == 1 else 's'}, but {who} {count}")
+    if desk["status"] == "nowhere":
+        wrong.append("it isn't on the Review Desk")
+    else:
+        if desk["status"] != job.ends:
+            wrong.append(f"on the Review Desk it is {desk['status']}, but this run was made to be {job.ends}")
+        if shown[-1][0] != {"tested_green": PROVEN, "staged": told[-1][1]}.get(desk["status"], UNPROVEN):
+            wrong.append(f'it ended with "{shown[-1][0]}", but on the Review Desk it is {desk["status"]}')
+    if job.ends == "staged":
+        quiet = next((s["at"] - steps[-1]["timestamp"] for s in seen if s["note"].startswith(NO_NEWS)), None)
+        if quiet is None:
+            wrong.append(f'after a run without an ending the page says "{seen[-1]["note"]}"')
+        elif not SILENT - 1 <= quiet <= SILENT + patience(job.pace):
+            wrong.append(f"the page said that there's no news after {quiet:.0f} s, not after five minutes")
+    if said is not None and not said.startswith(CHAT[job.ends]):
+        wrong.append(f'the chat says "{said[:200]}"')
     if any(ACTS not in s["mine"] for s in seen):
         wrong.append(f'"{ACTS}" was missing at "{next(s["line"] for s in seen if ACTS not in s["mine"])}"')
+    if any(s["mode"] != ("plain" if words else "ready") for s in seen):
+        wrong.append("the page showed the robots, but this was about the words" if words else "the page told it in words, without the robots")
     if any(s["touched"] for s in seen):
         wrong.append("somebody touched the page")
-    return stayed, wrong
+    return list(zip([line for line, _ in shown], stayed, behind)), wrong
 
 
 # ---------- DevSquad, the window, and the runs ----------
+def path() -> str:
+    """Where programs are looked for, by this script and by DevSquad: beside the Python that runs this first, so that a virtual environment needn't be active."""
+    return os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ.get("PATH", "")])
+
+
+def missing() -> List[str]:
+    return [why for program, why in (("node", "Node.js, for the browser"), ("pytest", "pytest, for the project's tests")) if not shutil.which(program, path=path())]
+
+
 class DevSquad:
     def __init__(self, root: pathlib.Path, model: str):
         self.root = root
@@ -187,7 +239,7 @@ class DevSquad:
             self.port = s.getsockname()[1]
         # None of the settings of whoever runs this
         self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("DEVSQUAD_")}, "PYTHONPATH": str(REPO), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
-                    "DEVSQUAD_OLLAMA_URL": model, "DEVSQUAD_VLLM_URL": "http://127.0.0.1:9/v1", "PATH": os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ["PATH"]])}
+                    "DEVSQUAD_OLLAMA_URL": model, "DEVSQUAD_VLLM_URL": "http://127.0.0.1:9/v1", "PATH": path()}
         self.process: Optional[subprocess.Popen] = None
 
     def command(self, *args: str) -> subprocess.Popen:
@@ -213,21 +265,23 @@ class DevSquad:
             return json.load(r)
 
     def record(self, goal: str) -> List[Dict[str, Any]]:
-        """The steps that DevSquad wrote down for this run, straight from its file."""
+        """The steps that DevSquad wrote down for the newest run with this goal, straight from its file."""
+        found = []
         for log in (self.root / "shop/.devsquad/flight_recorder").glob("*.jsonl"):
-            steps = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            steps = [{**json.loads(line), "id": log.stem} for line in log.read_text(encoding="utf-8").splitlines()]
             if steps and steps[0]["payload"].get("goal") == goal:
-                return [{**s, "id": log.stem} for s in steps]
-        return []
+                found.append(steps)
+        return max(found, key=lambda steps: steps[0]["timestamp"], default=[])
 
 
 class Window:
     """A browser with DevSquad's window in it, and window.js as the person in front of it."""
 
-    def __init__(self, three: str):
+    def __init__(self, three: str, **how: Any):
         self.seen: List[Dict[str, Any]] = []
+        self.judged = 0   # so much of it belongs to earlier runs
         self.answers: "queue.Queue[Dict[str, Any]]" = queue.Queue()
-        self.process = subprocess.Popen(["node", str(HERE / "window.js"), three], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        self.process = subprocess.Popen([shutil.which("node", path=path()), str(HERE / "window.js"), json.dumps({"three": three, **how})], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         threading.Thread(target=self._listen, daemon=True).start()
 
     def _listen(self) -> None:
@@ -268,9 +322,9 @@ class Window:
             self.process.kill()
 
 
-def run(job: Job, squad: DevSquad, window: Window) -> bool:
+def run(job: Job, squad: DevSquad, window: Window, words: bool) -> bool:
     """One task, from the person's words to the ending. Nobody helps the page."""
-    since, wrong, shell = len(window.seen), [], None
+    wrong, shell = [], None
     if job.name == "terminal":
         shell = squad.command("task", job.goal)
     else:
@@ -283,10 +337,9 @@ def run(job: Job, squad: DevSquad, window: Window) -> bool:
                 wrong.append("the page didn't say that DevSquad is away")
             time.sleep(3)   # a person needs a moment to start it again
             squad.up()
-        over, patience = lambda s: s["note"].startswith(NO_NEWS), 400
+        window.wait(job, lambda s: s["note"].startswith(NO_NEWS), SILENT + 60)
     else:
-        over, patience = lambda s: s["line"] in (PROVEN, UNPROVEN), 100
-    window.wait(job, over, patience)
+        window.wait(job, lambda s: s["line"] in ENDINGS, 100)
     time.sleep(4.5)   # an ending stays too
     steps = squad.record(job.goal)
     if not headlines(steps):
@@ -295,16 +348,13 @@ def run(job: Job, squad: DevSquad, window: Window) -> bool:
     desk = next((t for t in squad.get("/api/tasks") if t["task_id"] == steps[0]["id"]), {"status": "nowhere"})
     if shell and shell.wait(timeout=20) != (0 if desk["status"] == "tested_green" else 1):
         wrong.append(f"the command ended with {shell.returncode}")
-    seen = window.seen[since:]
-    shown, found = judge(job, steps, seen, desk, time.time())
+    until = len(window.seen)
+    seen, window.judged = window.seen[window.judged:until], until
+    shown, found = judge(job, steps, seen, desk, time.time(), None if shell else window.ask("chat"), words)
     wrong += found
-    if job.name != "terminal":
-        said = window.ask("chat")
-        if not said.startswith("The connection broke before this was done" if job.name == "crash" else "Done."):
-            wrong.append(f'the chat says "{said[:200]}"')
-    took, last = steps[-1]["timestamp"] - steps[0]["timestamp"], seen[-1].get("note", "") if desk["status"] == "staged" else ""
-    print(f"{'WRONG' if wrong else 'right'}  {job.name}: {took:.1f} s of work, on the Review Desk {desk['status']}. "
-          + ", ".join(f"{line} ({s:.1f} s)" for line, s in shown) + (last and f". {last}"), flush=True)
+    took, late, last = steps[-1]["timestamp"] - steps[0]["timestamp"], max([late for *_, late in shown if late is not None], default=0), next((s["note"] for s in reversed(seen) if "note" in s), "")
+    print(f"{'WRONG' if wrong else 'right'}  {job.name}: {took:.1f} s of work, on the Review Desk {desk['status']}. " + ", ".join(f"{line} ({s:.1f} s)" for line, s, _ in shown)
+          + (f". {last}" if job.ends == "staged" else "") + f". At most {late:.1f} s behind", flush=True)
     for what in wrong:
         print(f"       {what}", flush=True)
     if wrong:
@@ -321,8 +371,11 @@ def pictures(folder: pathlib.Path, squad: DevSquad, window: Window) -> bool:
         if not window.wait(job, lambda s, line=line: s["line"] == line, 600):
             print(f'WRONG  "{line}" never came')
             return False
-        time.sleep(job.pace * .6)   # the robots need time to get there, and a computer without a graphics card draws slowly
+        time.sleep(job.pace * .4)   # the robots need time to get there, and a computer without a graphics card draws slowly
         window.ask("picture", str(folder / name))
+        if not window.wait(job, lambda s, line=line: s["line"] == line, 1):
+            print(f'WRONG  "{line}" was over before the picture was taken')
+            return False
         print(folder / name, flush=True)
     return True
 
@@ -331,21 +384,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("names", nargs="*", metavar="|".join(JOBS), help="which runs, in this order (default: all)")
     parser.add_argument("--three", default="", metavar="FOLDER")
+    parser.add_argument("--words", action="store_true")
     parser.add_argument("--pictures", type=pathlib.Path, metavar="FOLDER")
     args = parser.parse_args()
     unknown = [n for n in args.names if n not in JOBS]
     if unknown:
         parser.error(f"there's no run called {unknown[0]}")
-    for program, why in (("node", "Node.js, for the browser"), ("pytest", "pytest, for the project's tests")):
-        if not shutil.which(program):
-            print(f"This needs {why}.", file=sys.stderr)
-            return 2
+    if args.words and args.pictures:
+        parser.error("without 3D there's nothing to take pictures of")
+    for why in missing():
+        print(f"This needs {why}.", file=sys.stderr)
+        return 2
     if args.pictures:
-        Model.jobs = {**JOBS, "repair": JOBS["repair"]._replace(pace=40)}
+        Model.jobs = {**JOBS, "repair": JOBS["repair"]._replace(pace=50)}
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))   # so that DevSquad and the browser are stopped too
     model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
     threading.Thread(target=model.serve_forever, daemon=True).start()
-    window = Window(args.three)
+    window = Window(args.three, words=args.words, pixels=2 if args.pictures else 1, fonts=bool(args.pictures))
     window.ask("ready")   # it ends here when there's no Playwright
     root = pathlib.Path(tempfile.mkdtemp(prefix="swarm-real-"))
     for name, text in FILES.items():
@@ -354,8 +409,9 @@ def main() -> int:
     squad, good = DevSquad(root, f"http://127.0.0.1:{model.server_port}"), []
     try:
         squad.up()
-        window.ask("open", f"http://127.0.0.1:{squad.port}/", 2 if args.pictures else 1)
-        good = [pictures(args.pictures, squad, window)] if args.pictures else [run(JOBS[name], squad, window) for name in args.names or JOBS]
+        if window.ask("open", f"http://127.0.0.1:{squad.port}/") == "no fonts":
+            print("The window's own fonts couldn't be loaded, so the pictures show a stand-in.", flush=True)
+        good = [pictures(args.pictures, squad, window)] if args.pictures else [run(JOBS[name], squad, window, args.words) for name in args.names or JOBS]
     except RuntimeError as e:
         print(f"WRONG  {e}", flush=True)
     finally:
