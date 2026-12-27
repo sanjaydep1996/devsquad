@@ -9,7 +9,9 @@ import json
 import os
 import pathlib
 import tempfile
+import threading
 import unittest
+import urllib.request
 from unittest import mock
 
 try:
@@ -23,10 +25,12 @@ from devsquad.core.fresh_review import FreshReviewer
 from devsquad.core.planner import Planner
 from devsquad.core.replay import build_replay
 from devsquad.core.setup_check import SetupCheck
+from devsquad.core.staging import StagingDeck
 from devsquad.llm.factory import get_provider
 from devsquad.llm.hybrid_router import HybridModelRouter
 from devsquad.llm.providers import OllamaProvider, TemplateProvider
 from devsquad.runtime.relay import AutonomousRelay
+from devsquad.server.server import start_studio_server
 
 NOTHING_USABLE = "Ollama is running, but it has no model that can write code. Download one with: ollama pull qwen2.5-coder:7b"
 
@@ -133,7 +137,7 @@ class TestTheNamesAreTrue(unittest.TestCase):
     def test_a_replay_names_the_model_of_its_own_run(self):
         with ollama({"qwen2.5:3b": 1.9}):
             task = AutonomousRelay(get_provider(), self.root).run_task("Add a health check")
-        steps = build_replay(self.root, task.task_id, provider="template", model="template-offline")["steps"]
+        steps = build_replay(self.root, task.task_id, StagingDeck(self.root), provider="template", model="template-offline")["steps"]
         self.assertEqual({(s["provider"], s["model"]) for s in steps}, {("ollama", "qwen2.5:3b")})
 
     def test_the_setup_check_names_the_model_in_use(self):
@@ -170,6 +174,118 @@ class TestTheNamesAreTrue(unittest.TestCase):
         with ollama({"nomic-embed-text:latest": .3}), contextlib.redirect_stdout(said), mock.patch("devsquad.cli.pathlib.Path.cwd", return_value=self.root):
             main(["task", "Add a health check"])
         self.assertIn(NOTHING_USABLE, said.getvalue())
+
+
+class Studio:
+    """DevSquad's own server, or the one with FastAPI."""
+    def __init__(self, test, root):
+        self.server = start_studio_server(root, 0)
+        test.addCleanup(self.server.server_close)
+        test.addCleanup(self.server.shutdown)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def ask(self, path, body=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.server.server_address[1]}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read())
+
+    def task(self, goal):
+        return self.ask("/api/spawn", {"task": goal})
+
+
+class FastStudio(Studio):
+    def __init__(self, test, root):
+        try:
+            from fastapi.testclient import TestClient
+        except Exception:
+            test.skipTest("fastapi is not installed")
+        from devsquad.server.fastapi_app import create_app
+        self.client = TestClient(create_app(root), base_url="http://localhost:8080")
+
+    def ask(self, path, body=None):
+        return (self.client.get(path) if body is None else self.client.post(path, json=body)).json()
+
+    def task(self, goal):      # there's no /api/spawn here: a card on the board starts a run
+        return self.ask(f"/api/v5/board/{self.ask('/api/v5/board', {'title': goal})['id']}/assign", {})
+
+
+class TestChosenAgain(unittest.TestCase):
+    """Ollama may be started, stopped or given a model while DevSquad runs."""
+    server = Studio
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+
+    def test_the_next_run_and_the_status_use_what_is_there_now(self):
+        with ollama({}) as it:
+            studio = self.server(self, self.root)
+            self.assertEqual({k: studio.ask("/api/status").get(k) for k in ("provider", "note")}, {"provider": "template", "note": NOTHING_USABLE})
+            studio.task("Add a first thing")
+            self.assertEqual(it.asked, [])
+            it.models["qwen2.5:3b"] = 1.9
+            self.assertEqual({k: studio.ask("/api/status").get(k) for k in ("provider", "model", "note")}, {"provider": "ollama", "model": "qwen2.5:3b", "note": ""})
+            studio.task("Add a second thing")
+            self.assertEqual(set(it.asked), {"qwen2.5:3b"})
+            it.models.clear()
+            it.asked.clear()
+            self.assertEqual(studio.ask("/api/status")["provider"], "template")
+            studio.task("Add a third thing")
+            self.assertEqual(it.asked, [])
+
+    def test_a_plan_does_too(self):
+        with ollama({}) as it:
+            studio = self.server(self, self.root)
+            it.models["qwen2.5:3b"] = 1.9
+            studio.ask("/api/v5/plan", {"goal": "Add dark mode"})
+            self.assertEqual(it.asked, ["qwen2.5:3b"])
+
+    def test_a_run_keeps_the_model_it_began_with(self):
+        during = []
+        with ollama({"qwen2.5:3b": 1.9}) as it:
+            studio, answer = self.server(self, self.root), it.answer
+
+            def meanwhile(asked):
+                it.models["qwen2.5-coder:7b"] = 4.7      # downloaded in the middle of the run
+                during.append(studio.ask("/api/status")["model"])
+                return answer(asked)
+            with mock.patch.object(it, "answer", meanwhile):
+                studio.task("Add a health check")
+            self.assertEqual((set(it.asked), set(during)), ({"qwen2.5:3b"}, {"qwen2.5:3b"}))
+            self.assertEqual(studio.ask("/api/status")["model"], "qwen2.5-coder:7b")
+
+    def test_the_choice_of_a_person_stays(self):
+        with ollama({"llama3:8b": 4.7}, DEVSQUAD_MODEL="llama3:8b") as it:
+            studio = self.server(self, self.root)
+            it.models["qwen2.5-coder:7b"] = 4.7
+            self.assertEqual(studio.ask("/api/status")["model"], "llama3:8b")
+            del it.models["llama3:8b"]
+            status = studio.ask("/api/status")
+            self.assertEqual(status["model"], "llama3:8b")
+            self.assertIn("ollama pull llama3:8b", status.get("note", ""))
+
+
+class TestChosenAgainWithFastApi(TestChosenAgain):
+    server = FastStudio
+
+
+class TestTheWindowIsTold(unittest.TestCase):
+    def test_who_wrote_it_comes_with_the_answer_and_the_model_with_every_step(self):
+        with ollama({"qwen2.5:3b": 1.9}), tempfile.TemporaryDirectory() as t:
+            studio, told = Studio(self, pathlib.Path(t)), mock.Mock()
+            with mock.patch("devsquad.server.server.StudioHandler.clients", [told]):
+                answer = studio.task("Add a health check")
+        self.assertEqual(tuple(answer.get(k) for k in ("provider", "model", "note")), ("ollama", "qwen2.5:3b", ""))
+        steps = [json.loads(c.args[0].decode().removeprefix("data: ")) for c in told.write.call_args_list]
+        self.assertGreater(len(steps), 5)
+        self.assertEqual({(s.get("model"), s.get("note")) for s in steps}, {("qwen2.5:3b", "")})
+
+    def test_a_relay_made_with_one_ai_keeps_it(self):
+        with ollama({"qwen2.5:3b": 1.9}) as it, tempfile.TemporaryDirectory() as t:
+            relay = AutonomousRelay(TemplateProvider(), pathlib.Path(t))
+            relay.run_task("Add a health check")
+            self.assertEqual((it.asked, relay.current().provider_name), ([], "template"))
 
 
 if __name__ == "__main__":

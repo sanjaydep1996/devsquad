@@ -43,6 +43,9 @@ def build_replay(root: pathlib.Path, session_id: str, staging: Any = None, provi
     steps: List[Dict[str, Any]] = []
     goal = ""
     events = FlightRecorder(root).get_timeline(session_id)
+    task = staging.load_task(session_id) if staging is not None else None
+    if task and task.ai:   # the AI of this run, which may not be today's
+        provider, model = task.ai.get("provider", ""), task.ai.get("model", "")
     if events:
         for i, e in enumerate(events):
             after = events[i + 1]["timestamp"] if i + 1 < len(events) else e["timestamp"]
@@ -50,9 +53,8 @@ def build_replay(root: pathlib.Path, session_id: str, staging: Any = None, provi
             goal = goal or str(payload.get("goal", ""))
             steps.append(_step(i + 1, e.get("agent", ""), e.get("action", "action"), str(payload.get("message", "")),
                                float(e.get("timestamp", 0)), float(after) - float(e.get("timestamp", 0)),
-                               e.get("status", "ok"), str(payload.get("provider") or provider), str(payload.get("model") or model)))
+                               e.get("status", "ok"), provider, model))
     else:
-        task = staging.load_task(session_id) if staging is not None else None
         if not task:
             return None
         goal = task.goal

@@ -15,20 +15,20 @@ const own = name => {
 const text = html => html.replace(/<[^>]*>/g, "");
 
 /* The chat with Apex, and a server that answers /api/spawn like this */
-function studio({ live = true, spawn = () => ({ status: 200, body: {} }) } = {}) {
+function studio({ live = true, spawn = () => ({ status: 200, body: {} }), status = () => null, notes = false } = {}) {
   const said = [], nodes = [], log = [], rows = { ".chat-model": [{ textContent: "" }], ".chat-status": [{ textContent: "" }] }, statuses = [];
   const make = () => { const e = { style: {}, textContent: "", innerHTML: "", remove() { said.splice(said.indexOf(e), 1); } }; return e; };
   const thread = { appendChild: e => said.push(e) }, ids = { chatThread: thread, taskInput: make(), relayFeatureInput: make() };
   const w = {
     document: { getElementById: id => ids[id] ??= make(), createElement: make, querySelectorAll: which => rows[which] },
     window: { dispatchEvent() {} }, Event: class {}, setTimeout: f => { f(); return 0; }, clearTimeout() {}, console,
-    fetch: async url => { statuses.push(rows[".chat-status"][0].textContent); const a = url === "/api/spawn" ? spawn() : null; if (!a) throw new TypeError("Failed to fetch"); return { ok: a.status === 200, status: a.status, json: async () => { if (a.body === null) throw new SyntaxError("cut"); return a.body; } }; },
+    fetch: async url => { statuses.push(rows[".chat-status"][0].textContent); const a = url === "/api/spawn" ? spawn() : url === "/api/status" ? status() : null; if (!a) throw new TypeError("Failed to fetch"); return { ok: a.status === 200, status: a.status, json: async () => { if (a.body === null) throw new SyntaxError("cut"); return a.body; } }; },
     officeMetrics: { liveModel: "" }, hasLiveDaemon: live, hadLiveDaemon: live, selectedAgentId: "apex", AGENTS: { apex: { name: "Apex", state: "idle" } }, attachedFiles: new Set(),
     looks: 0, loadReviewTasks() { w.looks++; }, showTalk: () => thread, askStatus: async () => null, lookForDaemon() {}, escHtml: s => String(s), generatedFilesHtml: files => files ? ` [${Object.keys(files)}]` : "", runNoteHtml: () => "",
     RELAY_STAGES: ["apex"], relayStage: null, setRelayAgent: (id, state) => nodes.push(state), appendTermLog: (text, kind) => log.push(`${kind} ${text}`), OFFICE_SERVER_URL: "http://localhost:8088/", officeServerElsewhere: false,
   };
   vm.createContext(w);
-  vm.runInContext(["modelText", "STATES", "statusOf", "showFacts", "giveTask", "updateWorkingCount", "setDaemonStatus", "sendTaskPrompt", "startFeatureRelay", "findOfficeServer", "notConnectedNote"].map(own).join("\n"), w);
+  vm.runInContext(["modelText", "STATES", "statusOf", "showFacts", "giveTask", "updateWorkingCount", "askModel", "nameModel", "relayReady", ...(notes ? ["runNoteHtml"] : []), "setDaemonStatus", "sendTaskPrompt", "startFeatureRelay", "findOfficeServer", "notConnectedNote"].map(own).join("\n"), w);
   return {
     w, statuses, nodes, log, row: (which = "model") => rows[`.chat-${which}`][0].textContent, last: () => { const e = said.at(-1); return e.textContent || text(e.innerHTML).trim(); },
     ask: async () => { ids.taskInput.value = "Add a discount code"; await w.sendTaskPrompt(); },
@@ -85,4 +85,28 @@ test("when the connection breaks, nobody knows how the run ended, and nobody say
     await s.ask(); assert.equal(s.last(), said);
     assert.equal(await s.relay(), said); assert.equal(s.last(), said); assert.equal(s.nodes.at(-1), ""); assert.doesNotMatch(s.log.at(-1), /fail|error/i);
   }
+});
+
+/* DevSquad chooses its model again for every run, so what the window says about it has to follow */
+const NOTHING_USABLE = "Ollama is running, but it has no model that can write code. Download one with: ollama pull qwen2.5-coder:7b";
+test("the window follows the model that DevSquad has now", async () => {
+  let now = { status: "online", provider: "template", model: "template-offline", note: NOTHING_USABLE };
+  const s = studio({ status: () => now && { status: 200, body: now } }); s.w.setDaemonStatus(true);
+  assert.equal(await s.w.askModel(), true); assert.equal(s.row(), "template-offline");
+  assert.equal(s.w.relayReady(), `Connected in template mode. You'll get free example files, not AI. ${NOTHING_USABLE}`);
+  now = { ...now, provider: "ollama", model: "qwen2.5:3b", note: "" };
+  await s.w.askModel(); assert.equal(s.row(), "qwen2.5:3b"); assert.equal(s.w.relayReady(), "Connected. This runs qwen2.5:3b on your computer. It's free.");
+  now = { ...now, model: "llama3:8b", note: "Ollama doesn't have the model llama3:8b. Download it with: ollama pull llama3:8b" };
+  await s.w.askModel(); assert.equal(s.w.relayReady(), now.note, "a model that isn't there can't run anything");
+  now = null; assert.equal(await s.w.askModel(), false); assert.equal(s.row(), "llama3:8b");
+});
+test("without a note, template mode says what helps", async () => {
+  const s = studio({ status: () => ({ status: 200, body: { model: "template-offline", note: "" } }) }); s.w.setDaemonStatus(true); await s.w.askModel();
+  assert.equal(s.w.relayReady(), "Connected in template mode. You'll get free example files, not AI. For free real AI, install Ollama.");
+});
+test("the chat names the model that wrote it, or why there was none", async () => {
+  const run = ai => ({ status: 200, body: { success: true, proven: true, run_note: "", ...ai } });
+  let s = studio({ notes: true, spawn: () => run({ provider: "ollama", model: "qwen2.5:3b", note: "" }) }); await s.ask(); assert.match(s.last(), /Written by qwen2\.5:3b on your computer\. It's free\.$/);
+  s = studio({ notes: true, spawn: () => run({ provider: "template", model: "template-offline", note: NOTHING_USABLE }) }); await s.ask();
+  assert.ok(s.last().endsWith(`Template mode: this is example output, not AI. ${NOTHING_USABLE}`), s.last());
 });

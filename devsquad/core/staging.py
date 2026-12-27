@@ -32,6 +32,7 @@ class StagedTask:
     tdd: Dict[str, Any] = field(default_factory=dict)      # red and green test evidence (proven TDD)
     review: Dict[str, Any] = field(default_factory=dict)   # fresh-eyes review, pattern review and contract checks
     applied_files: List[Dict[str, Any]] = field(default_factory=list)   # what apply wrote: path, and if it existed before
+    ai: Dict[str, str] = field(default_factory=dict)       # who wrote it: provider, model, and a note when that needs one
 
 
 def is_proven(task: StagedTask) -> bool:
@@ -76,7 +77,7 @@ class StagingDeck:
             raise ValueError(f"Directory traversal detected in task ID: {task_id}")
         return cleaned
 
-    def create_task(self, task_id: str, goal: str) -> StagedTask:
+    def create_task(self, task_id: str, goal: str, ai: Optional[Dict[str, str]] = None) -> StagedTask:
         """Initializes a new staged task entry."""
         tid = self._sanitize_id(task_id)
         task = StagedTask(
@@ -84,6 +85,7 @@ class StagingDeck:
             goal=goal,
             status="staged",
             created_at=time.time(),
+            ai=ai or {},
         )
         self.save_task(task)
         return task
@@ -131,6 +133,7 @@ class StagingDeck:
                 tdd=data.get("tdd") or {},
                 review=data.get("review") or {},
                 applied_files=data.get("applied_files") or [],
+                ai=data.get("ai") or {},
             )
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None

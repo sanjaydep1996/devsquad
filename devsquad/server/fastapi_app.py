@@ -45,7 +45,6 @@ from ..core.git_bisect import AutonomousBisect
 from ..llm.factory import get_provider
 from ..llm.hybrid_router import HybridModelRouter
 from ..runtime.relay import AutonomousRelay
-from ..runtime.swarm import BugSwarm
 from .v5_api import V5Api
 from .v6_api import V6Api
 from .v7_api import V7Api
@@ -84,7 +83,6 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     staging = StagingDeck(root)
     memory_lake = MemoryLake(root)
     worktree_mgr = WorktreeManager(root)
-    swarm = BugSwarm(get_provider(), root)
     mcp_hub = MCPHub(root)
     roadmap_projector = SpecRoadmapProjector()
     flaky_detector = FlakyTestDetector()
@@ -106,7 +104,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     @app.get("/api/status")
     async def get_status():
         # The same answer as the standard server's: the page is the same too
-        ctx, provider = RepoContextEngine(root).analyze(), get_provider()
+        ctx, provider = RepoContextEngine(root).analyze(), relay.current()
         return {
             "status": "online",
             "repo_name": root.name,
@@ -114,6 +112,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
             "test_runners": [tr.name for tr in ctx.test_runners],
             "provider": provider.provider_name,
             "model": provider.model,
+            "note": provider.note,
         }
 
     # --- Conflict Arena Endpoints ---
@@ -287,30 +286,20 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     status_board = StatusBoard()
 
     # --- v0.5: setup, task board, plans, DevOps desk, new apps, real flaky runs ---
-    relay_box: Dict[str, AutonomousRelay] = {}
+    relay = AutonomousRelay(provider=get_provider(), root=root, choose=get_provider, event_callback=lambda agent, event, data: status_board.record(agent, event, data))
 
     def run_task(goal: str, reference: str, **files: str):
-        if "relay" not in relay_box:
-            relay_box["relay"] = AutonomousRelay(provider=get_provider(), root=root,
-                                                 event_callback=lambda agent, event, data: status_board.record(agent, event, data))
         try:
-            return relay_box["relay"].run_task(goal, reference=reference, **files)
+            return relay.run_task(goal, reference=reference, **files)
         finally:
             status_board.finish()
 
     def status_reporter():
-        provider = get_provider()
-        return StatusReporter(staging, status_board, provider_name=provider.provider_name, model=provider.model)
+        provider = relay.current()
+        return StatusReporter(staging, status_board, provider_name=provider.provider_name, model=provider.model, note=provider.note)
 
-    v5 = V5Api(root, get_provider, run_task, staging=staging, status=status_reporter)
-
-    def relay():
-        if "relay" not in relay_box:
-            relay_box["relay"] = AutonomousRelay(provider=get_provider(), root=root,
-                                                 event_callback=lambda agent, event, data: status_board.record(agent, event, data))
-        return relay_box["relay"]
-
-    v6 = V6Api(root, get_provider, relay=relay, staging=staging, finish=status_board.finish)
+    v5 = V5Api(root, relay.current, run_task, staging=staging, status=status_reporter)
+    v6 = V6Api(root, relay.current, relay=lambda: relay, staging=staging, finish=status_board.finish)
 
     def v5_response(status: int, body: Any):
         if isinstance(body, Download):
@@ -351,7 +340,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
 
     @app.get("/api/replay")
     def get_replay(session_id: str = ""):
-        provider = get_provider()
+        provider = relay.current()
         replay = build_replay(root, session_id, staging, provider.provider_name, provider.model)
         return replay if replay else JSONResponse({"error": "No recorded run with that id."}, status_code=404)
 
@@ -393,10 +382,8 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
 
     @app.post("/api/ask")
     async def ask(payload: Dict[str, Any]):
-        provider = get_provider()
         names = payload.get("names") if isinstance(payload.get("names"), dict) else {}
-        reporter = StatusReporter(staging, status_board, provider_name=provider.provider_name, model=provider.model)
-        report = reporter.answer(str(payload.get("question", "")), selected=payload.get("selected"), names={k: str(v) for k, v in names.items()})
+        report = status_reporter().answer(str(payload.get("question", "")), selected=payload.get("selected"), names={k: str(v) for k, v in names.items()})
         return report or {"answered": False}
 
     # --- Project files: planning material people upload for the team ---

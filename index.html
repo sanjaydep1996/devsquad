@@ -2951,7 +2951,13 @@ def fetch_user_profile(user_id: str, db_pool=None):
         const node = document.getElementById(`node-${id}`);
         if (node) { node.className = "relay-node"; }
       });
-      document.getElementById("relayStatusText").textContent = hasLiveDaemon ? (/template/i.test(officeMetrics.liveModel || "") ? "Connected in template mode. You'll get free example files, not AI. For free real AI, install Ollama." : `Connected. This runs ${officeMetrics.liveModel || "a local model"} on your computer. It's free.`) : "Not connected, so this runs as a preview. Nothing will be built. For real runs, use the office at localhost:8088.";
+      document.getElementById("relayStatusText").textContent = relayReady();
+    }
+    function relayReady() {
+      if (!hasLiveDaemon) return "Not connected, so this runs as a preview. Nothing will be built. For real runs, use the office at localhost:8088.";
+      const { liveModel: model, liveNote: note } = officeMetrics;
+      if (/template/i.test(model || "")) return `Connected in template mode. You'll get free example files, not AI. ${note || "For free real AI, install Ollama."}`;
+      return note || `Connected. This runs ${model || "a local model"} on your computer. It's free.`;
     }
 
     function closeRelayModal() {
@@ -3020,7 +3026,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function runNoteHtml(results) {
       const first = results[0] || {};
       const notes = [];
-      if (/template/i.test(first.provider || "")) notes.push("Template mode: this is example output, not AI. For free real AI, install Ollama.");
+      if (/template/i.test(first.provider || "")) notes.push(`Template mode: this is example output, not AI. ${escHtml(first.note || "For free real AI, install Ollama.")}`);
       else if (first.model) notes.push(`Written by ${escHtml(first.model)} on your computer. It's free.`);
       if (first.saved_to) notes.push(`Saved in <code>${escHtml(first.saved_to)}</code>.`);
       return notes.length ? `<div class="gen-note">${notes.join(" ")}</div>` : "";
@@ -3052,21 +3058,27 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function checkDaemonConnection() { return looking ||= askDaemon().finally(() => { looking = null; }); }   // one question at a time
 
     async function askDaemon() {
+      if (!await askModel()) return setDaemonStatus(false);   // a static host, or offline
+      setDaemonStatus(true);
+      connectSSE();
+      loadReviewTasks();
+    }
+
+    // DevSquad chooses its model again for every run, because Ollama may have been started, stopped or given a model since. So the window asks again
+    // when somebody comes back to it, and every step of a run says which one it uses. False when nobody answers
+    async function askModel() {
       try {
         const res = await fetch("/api/status", { method: "GET" });
-        if (res.ok) {
-          const status = await res.json();
-          if (status.model) officeMetrics.liveModel = status.model;
-          setDaemonStatus(true);
-          connectSSE();
-          loadReviewTasks();
-          return;
-        }
-      } catch (e) {
-        // Quiet fallback - static host or offline
-      }
-      setDaemonStatus(false);
+        if (!res.ok) return false;
+        nameModel(await res.json());
+        return true;
+      } catch (e) { return false; }
     }
+    function nameModel(status) {
+      if (status.model) { officeMetrics.liveModel = status.model; officeMetrics.liveNote = status.note || ""; }
+      showFacts();
+    }
+    window.addEventListener("focus", () => { if (hasLiveDaemon) askModel(); });
 
     // --- The Review Desk ---
     function openReviewDesk() {
@@ -4543,7 +4555,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         es.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
-            if (data.model) { officeMetrics.liveModel = data.model; showFacts(); }
+            if (data.model) nameModel(data);
             if (data.agents) {
               Object.entries(data.agents).forEach(([name, agData]) => {
                 if (AGENTS[name]) {

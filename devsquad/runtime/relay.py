@@ -69,6 +69,8 @@ def _one_at_a_time(run):
             turn.acquire()
         self._open_task = None
         try:
+            self._use(self.current())
+            self._running = True
             return run(self, *args, **kwargs)
         except BaseException as e:
             task = self._open_task
@@ -79,7 +81,7 @@ def _one_at_a_time(run):
                 self.staging.save_task(task)
             raise
         finally:
-            self._open_task = None
+            self._open_task, self._running = None, False
             turn.release()
     return wrapper
 
@@ -94,9 +96,11 @@ class AutonomousRelay:
         event_callback: Optional[Callable[[str, str, Dict], None]] = None,
         max_heal_retries: int = 3,
         test_command: Optional[List[str]] = None,
+        choose: Optional[Callable[[], BaseProvider]] = None,
     ):
+        """`choose` picks the AI again at the start of every run. Without it, every run uses `provider`."""
         self.root = (root or pathlib.Path.cwd()).resolve()
-        self.provider = provider
+        self.provider, self.choose, self._running = provider, choose, False
         self.event_cb = event_callback or (lambda agent, event, data: None)
         self.max_heal_retries = max_heal_retries
         self.test_command = test_command
@@ -111,6 +115,18 @@ class AutonomousRelay:
         self.delta = DeltaDevOps(provider)
         self.recorder = FlightRecorder(self.root)
 
+    def current(self) -> BaseProvider:
+        """The AI as of now. Ollama may have been started, stopped or given a model since the last run, but a run keeps the one it began with."""
+        return self.provider if self._running or self.choose is None else self.choose()
+
+    def _use(self, provider: BaseProvider) -> None:
+        self.provider = provider
+        for agent in (self.apex, self.alpha, self.gamma, self.delta):
+            agent.provider = provider
+
+    def _ai(self) -> Dict[str, str]:
+        return {key: str(getattr(self.provider, name, "")) for key, name in (("provider", "provider_name"), ("model", "model"), ("note", "note"))}
+
     def _log(self, task: StagedTask, agent: str, event: str, message: str, data: Optional[Dict] = None):
         payload = data or {}
         entry = f"[{time.strftime('%H:%M:%S')}] [{agent}] {event}: {message}"
@@ -123,7 +139,7 @@ class AutonomousRelay:
                 agent=agent,
                 action=event,
                 status="error" if event.endswith("_RED") or "FAIL" in event else "ok",
-                payload={"message": message, "goal": task.goal, "provider": str(getattr(self.provider, "provider_name", "")), "model": str(getattr(self.provider, "model", ""))},
+                payload={"message": message, "goal": task.goal},
                 diff=str(payload.get("diff", ""))[:20000],
                 file_path=payload.get("file_path"),
             )
@@ -228,7 +244,7 @@ class AutonomousRelay:
             first = next((l.strip() for l in red.output.splitlines() if "Error" in l or "assert" in l.lower()), "the failing tests")
             goal = f"Fix failing tests: {first[:120]}"
             tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-            task = self._open_task = self.staging.create_task(tid, goal)
+            task = self._open_task = self.staging.create_task(tid, goal, ai=self._ai())
             target = files[0]
             original = self._read(target)
             self._log(task, "Gamma", "RED_PROVEN", f"The tests fail today ({' '.join(cmd)}): {first[:160]}")
@@ -281,7 +297,7 @@ class AutonomousRelay:
         `reference` is the text of any files the person attached; the architect plans from it.
         """
         tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-        task = self._open_task = self.staging.create_task(tid, goal)
+        task = self._open_task = self.staging.create_task(tid, goal, ai=self._ai())
 
         # 1. Repo Context Analysis
         self._log(task, "System", "ANALYSIS", f"Analyzing repository context at {self.root.name}...")
