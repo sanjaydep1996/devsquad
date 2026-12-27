@@ -66,7 +66,7 @@ def _proven(task: StagedTask, events: List[Dict[str, Any]]) -> bool:
 
 
 def _summary(run_id: str, events: List[Dict[str, Any]], deck: StagingDeck) -> Dict[str, Any]:
-    """The run's id, goal, state, start, length and reason."""
+    """The run's id, goal, state, start, length, reason, and what a person decided about its change."""
     task = deck.load_task(run_id)
     if task is not None and not isinstance(task.tdd, dict):
         task.tdd = {}
@@ -83,7 +83,8 @@ def _summary(run_id: str, events: List[Dict[str, Any]], deck: StagingDeck) -> Di
         reason = task.tdd.get("verdict")
     start = events[0]["timestamp"]
     goal = next((e["payload"]["goal"] for e in events if e["payload"].get("goal")), task.goal if task else "")
-    return {"id": run_id, "goal": _clean(goal, 140), "state": state, "at": start,
+    decision = status if status in ("applied", "rejected") else ""   # a change that was rolled back is saved as rejected
+    return {"id": run_id, "goal": _clean(goal, 140), "state": state, "decision": decision, "at": start,
             "seconds": max(0.0, (time.time() if state == "running" else events[-1]["timestamp"]) - start), "reason": _clean(reason, 400)}
 
 

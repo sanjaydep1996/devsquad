@@ -93,6 +93,25 @@ class StoryTests(unittest.TestCase):
                 self.assertEqual((s["state"], s["reason"]), (state, "The verdict."))
                 self.assertAlmostEqual(s["seconds"], 1, delta=0.1)   # a finished run stops counting
 
+    def test_what_was_decided_about_the_change_is_told_in_the_list_and_in_the_story(self):
+        self.record("task-1", "PLANNING", "STAGED")
+        for status, decision in (("tested_green", ""), ("applied", "applied"), ("rejected", "rejected"), ("unproven", ""), ("tested_red", ""), ("failed", ""), (["odd"], "")):
+            with self.subTest(status):   # one after another: the list remembers finished runs, and a decision changes them
+                self.outcome("task-1", status)
+                self.assertEqual((story(self.root, "task-1")["decision"], runs(self.root)[0]["decision"]), (decision, decision))
+
+    def test_a_change_that_was_rolled_back_counts_as_rejected(self):
+        self.record("task-1", "PLANNING", "STAGED")
+        self.outcome("task-1", "applied", applied_from="tested_green")
+        StagingDeck(self.root).rollback_task("task-1")
+        s = story(self.root, "task-1")
+        self.assertEqual((s["state"], s["decision"]), ("proven", "rejected"))
+
+    def test_nothing_is_decided_while_a_run_is_going_on_or_after_a_crash(self):
+        self.record("task-1", "PLANNING")
+        self.record("task-2", "PLANNING", "RUN_FAILED")
+        self.assertEqual([r["decision"] for r in runs(self.root)], ["", ""])
+
     def test_forcing_a_run_onto_the_project_proves_nothing(self):
         cases = {"red": dict(passed=False, applied_from="tested_red"), "never-failed": dict(proven=False, applied_from="unproven"),
                  "no-tests": dict(output="Ran 0 tests\n\nOK", applied_from="unproven"), "changed-packages": dict(applied_from="unproven"),
@@ -206,7 +225,7 @@ class StoryTests(unittest.TestCase):
             found = runs(self.root)
             self.assertLess(time.perf_counter() - began, 0.5)
             self.assertEqual([r["id"] for r in found], [f"task-{i:03}" for i in range(499, 399, -1)])
-        self.assertEqual(sorted(found[0]), ["at", "goal", "id", "seconds", "state"])
+        self.assertEqual(sorted(found[0]), ["at", "decision", "goal", "id", "seconds", "state"])
         self.assertEqual(len(runs(self.root, limit=3)), 3)
 
 
