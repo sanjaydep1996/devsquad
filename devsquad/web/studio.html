@@ -7086,6 +7086,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       renderer.render(scene, camera);
       updateLabels();
     }
+    updateStreets(0, isDark());   // the cars and walkers start in the middle of the office, and with animations off nothing else takes them to the street
     buildSolids();
     picture = requestAnimationFrame(loop);
 

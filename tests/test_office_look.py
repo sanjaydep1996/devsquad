@@ -190,6 +190,10 @@ class PageUsesThemAndKeepsItsOwnLook(unittest.TestCase):
             self.assertIn(f'.catch(keepLook("{part}"))', PAGE)
         self.assertIn("the built-in look stays", PAGE)
 
+    def test_the_street_is_in_its_place_when_nothing_moves(self):
+        # With animations off, or for people who ask for less motion, 170 cars and their headlights stood in the middle of the office
+        self.assertRegex(PAGE, r"\n    updateStreets\(0, isDark\(\)\);[^\n]*\n    buildSolids\(\);\n    picture = requestAnimationFrame\(loop\);")
+
     def test_the_camera_never_goes_inside_solid_things(self):
         # The camera used to fly into the reef tank (and could pass through the rack, furniture and walls)
         self.assertIn("function keepCameraOut()", PAGE)
