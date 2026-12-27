@@ -232,12 +232,12 @@ class AutonomousRelay:
         cmd = list(command or self.test_command or (meta.test_runners[0].command if meta.test_runners else ["python3", "-m", "unittest", "discover"]))
         with Sandbox(self.root) as box:
             red = box.run(cmd)
-            if red.passed:
-                raise ValueError("The tests already pass, so there's nothing to fix.")
             if red.exit_code == 126:
                 raise ValueError(red.output)
             if red_outcome(red) == "not_run":
                 raise ValueError("The tests couldn't run: " + (red.failure_summary or red.output)[:300])
+            if red.passed:
+                raise ValueError("The tests already pass, so there's nothing to fix.")
             files = suspects(box.path, red.output)
             if not files:
                 raise ValueError("Couldn't tell which code file the failure comes from. Run the task with the file named instead.")
@@ -379,8 +379,8 @@ class AutonomousRelay:
             self._log(task, "Gamma", "VERIFYING", f"Running the whole test suite in a sandbox copy ({tdd['green_command']})...")
             test_res = box.run(test_cmd)
             heal_attempt = 0
-            # Changing the code can't fix a blocked or missing test command, so don't try
-            while not test_res.passed and test_res.exit_code not in (126, 127) and heal_attempt < self.max_heal_retries:
+            # Changing the code can't fix a blocked or missing test command, or a project without tests, so don't try
+            while not test_res.passed and (test_res.exit_code == 124 or not ran_nothing(test_res)) and heal_attempt < self.max_heal_retries:
                 heal_attempt += 1
                 self._log(task, "Gamma", "TEST_FAILED",
                           f"Tests failed (attempt {heal_attempt}/{self.max_heal_retries}). Sending the failure to Alpha...",

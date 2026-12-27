@@ -39,14 +39,33 @@ NOT_RUN = (124, 126, 127, 5)   # timed out, blocked by the command guard, comman
 # Not "collected 0 items": pytest prints that before a collection error, which is a real red
 # (the new test imports code that doesn't exist yet).
 NOTHING_RAN = ("NO TESTS RAN", "no tests ran")
+# The other languages' tools say it in a line of their own, some with exit code 0 and some with 1
+NO_TESTS = re.compile(r"""^[^\S\n]* (?:
+      (?:\#|ℹ)\ tests\ 0\b                                                  # node
+    | No\ tests?(?:\ files?)?\ found,\ exiting\ with                       # jest, vitest
+    | Error:\ No\ test\ files\ found | 0\ passing\b                       # mocha
+    | \?\s+\S+\s+\[no\ test\ files\] | ok\s+\S+\s.*\[no\ tests\ to\ run\]  # go
+    | running\ 0\ tests\b                                                  # cargo
+    | (?:npm\ (?:ERR!|error)|×)\ missing\ script:\ "?test\b | error\ Command\ "test"\ not\ found   # npm and pnpm, yarn
+    | "?Error:\ no\ test\ specified                                       # what npm writes into a new project
+    )""", re.MULTILINE | re.VERBOSE | re.IGNORECASE)
+# Several of them print such lines beside real tests: one package of many has none, or another tool ran them
+SOME_TESTS = re.compile(r"""^[^\S\n]* (?:
+      (?:\#|ℹ)\ tests\ [1-9]
+    | Tests:?\s.*\b[1-9]\d*\ (?:passed|failed)\b | (?:=+\ )?[1-9]\d*\ (?:passed|failed|passing|failing)\b      # jest and vitest, pytest and mocha
+    | ok\s+\S+\s+(?:[\d.]+s|\(cached\))(?!.*\[no\ tests\ to\ run\]) | (?:---\ )?FAIL\b
+    | (?:running|Ran)\ [1-9]\d*\ tests?\b
+    )""", re.MULTILINE | re.VERBOSE)
+COLOURS = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def ran_nothing(result: "TestRunResult") -> bool:
     """True when the run didn't execute a single test. Python 3.10 and 3.11 report 'Ran 0 tests ... OK'
     with exit code 0, so an empty run would otherwise count as a pass."""
-    out = result.output or ""
+    out = COLOURS.sub("", result.output or "")
     return (result.exit_code in NOT_RUN or any(m in out for m in NOTHING_RAN)
-            or re.search(r"^Ran 0 tests\b", out, re.MULTILINE) is not None)
+            or re.search(r"^Ran 0 tests\b", out, re.MULTILINE) is not None
+            or (NO_TESTS.search(out) is not None and SOME_TESTS.search(out) is None))
 
 
 def green(result: "TestRunResult") -> bool:
