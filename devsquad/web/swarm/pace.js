@@ -4,7 +4,7 @@
 export const HOLD = 4000;   // how long a shape stays, in milliseconds
 
 /* stages: the names so far. shown: the one on show, -1 before the first. since: when it came up. Gives the one to show now.
-   begun: the run began while the page was open, and the page only noticed it a little late */
+   begun: the run began just now, and the page noticed it a few seconds late */
 export function next(stages, shown, since, now, begun = false) {
   const last = stages.length - 1;
   if (shown < 0 && !begun) return last;   // just opened: the current step, not the run from its start

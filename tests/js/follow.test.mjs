@@ -83,6 +83,35 @@ test("one that was going on when the page opened shows its current step, also wi
   assert.equal(show(w.view), "live b review", "the person opens it in the middle");
 });
 
+/* A run that nobody was told about for a while: the page slept, DevSquad was away, or its answer took long. What's over by now isn't shown as if it happened now */
+const AWAY = {
+  "a sleep": async (w, ms) => { w.now += ms; },
+  "an outage": async (w, ms) => { w.down = true; await w.pass(ms); w.down = false; await w.pass(3000); },
+  "a slow answer": async (w, ms) => { w.hold(path => path === "runs"); await w.glance(3000); w.now += ms; w.free(); await w.answer(); await w.pass(3250); },
+};
+for (const [what, passes] of Object.entries(AWAY)) test(`after ${what}, a run that began meanwhile shows its current step at once`, async () => {
+  for (const [stages, step] of [["plan test", "test"], ["plan test code check fix check fix check review", "review"]]) {
+    const w = world(); await w.tick(); await w.pass(3000);
+    w.now += 100; w.run("a", "running", stages);   // just after the last look at the list
+    await passes(w, 60000); const v = await w.pass(500);
+    assert.equal(show(v), `live a ${step}`);
+  }
+});
+test("a look at the list that's ten seconds old is still good enough, an older one isn't", async () => {
+  for (const [ms, step] of [[10000, "plan"], [10001, "test"]]) {
+    const w = world(); await w.tick(); w.run("a", "running", "plan test"); w.now += ms; assert.equal(show(await w.tick()), `live a ${step}`, `${ms} ms`);
+  }
+});
+test("whether a run began just now is settled when it's first seen, and holds while it waits behind an ending", async () => {
+  const w = world(); w.run("a", "running", "plan"); await w.tick(); await w.pass(4000); w.run("a", "proven", "plan test code"); await w.pass(1000);
+  w.run("b", "running", "plan test code check fix check review");   // the show of a isn't over yet, and it takes longer than ten seconds
+  const seen = await w.watch(20000); assert.deepEqual(seen.slice(seen.indexOf("ended a end"), seen.indexOf("ended a end") + 3), ["ended a end", "live b fix", "live b check"]);
+});
+test("a run that came back into the list didn't begin just now", async () => {
+  const w = world(); w.run("old", "silent", "plan test code check fix check review"); await w.tick(); w.forget("old"); await w.pass(3000);
+  w.run("old", "running", "plan test code check fix check review"); assert.equal(show(await w.pass(3000)), "live old review");
+});
+
 test("two runs going on when the page opens: the newest is followed, the other is offered", async () => {
   const w = world(); w.run("a", "running", "plan"); w.run("b", "running", "plan test");
   const v = await w.tick();
