@@ -67,7 +67,7 @@ def _one_at_a_time(run):
         if not turn.acquire(blocking=False):
             self.event_cb("System", "QUEUED", {"message": "Another run is using this project. This one starts when it finishes."})
             turn.acquire()
-        self._open_task = None
+        self._open_task, self._let_go = None, lambda: None
         try:
             self._use(self.current())
             self._running = True
@@ -82,6 +82,7 @@ def _one_at_a_time(run):
             raise
         finally:
             self._open_task, self._running = None, False
+            self._let_go()      # only now, when the outcome is saved: a run that nobody holds and that has none was stopped
             turn.release()
     return wrapper
 
@@ -124,8 +125,11 @@ class AutonomousRelay:
         for agent in (self.apex, self.alpha, self.gamma, self.delta):
             agent.provider = provider
 
-    def _ai(self) -> Dict[str, str]:
-        return {key: str(getattr(self.provider, name, "")) for key, name in (("provider", "provider_name"), ("model", "model"), ("note", "note"))}
+    def _begin(self, tid: str, goal: str) -> StagedTask:
+        self._let_go = self.recorder.hold(tid)      # before there's a record of it
+        ai = {key: str(getattr(self.provider, name, "")) for key, name in (("provider", "provider_name"), ("model", "model"), ("note", "note"))}
+        self._open_task = self.staging.create_task(tid, goal, ai=ai)
+        return self._open_task
 
     def _log(self, task: StagedTask, agent: str, event: str, message: str, data: Optional[Dict] = None):
         payload = data or {}
@@ -244,7 +248,7 @@ class AutonomousRelay:
             first = next((l.strip() for l in red.output.splitlines() if "Error" in l or "assert" in l.lower()), "the failing tests")
             goal = f"Fix failing tests: {first[:120]}"
             tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-            task = self._open_task = self.staging.create_task(tid, goal, ai=self._ai())
+            task = self._begin(tid, goal)
             target = files[0]
             original = self._read(target)
             self._log(task, "Gamma", "RED_PROVEN", f"The tests fail today ({' '.join(cmd)}): {first[:160]}")
@@ -297,7 +301,7 @@ class AutonomousRelay:
         `reference` is the text of any files the person attached; the architect plans from it.
         """
         tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-        task = self._open_task = self.staging.create_task(tid, goal, ai=self._ai())
+        task = self._begin(tid, goal)
 
         # 1. Repo Context Analysis
         self._log(task, "System", "ANALYSIS", f"Analyzing repository context at {self.root.name}...")

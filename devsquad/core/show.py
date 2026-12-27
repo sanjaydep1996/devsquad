@@ -11,11 +11,13 @@ import time
 import unicodedata
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
+from . import alive
 from .flight_recorder import FlightRecorder
 from .runner import ran_nothing
 from .staging import StagedTask, StagingDeck, is_proven
 
 SILENT_AFTER = 300.0   # seconds without a new step before an unfinished run counts as silent
+KILLED = "DevSquad was stopped in the middle of this run."
 STAGES = {"PLANNING": "plan", "TEST_DESIGN": "test", "CODING": "code", "VERIFYING": "check", "REVERIFYING": "check",
           "HEALING": "fix", "FRESH_REVIEW": "review", "GIT_PREP": "pack"}
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -65,8 +67,11 @@ def _proven(task: StagedTask, events: List[Dict[str, Any]]) -> bool:
     return not ran_nothing(result) and all(e["action"] != "DEPENDENCIES_CHANGED" for e in events)
 
 
-def _summary(run_id: str, events: List[Dict[str, Any]], deck: StagingDeck) -> Dict[str, Any]:
-    """The run's id, goal, state, start, length, reason, and what a person decided about its change."""
+def _summary(run_id: str, held: Optional[bool], events: List[Dict[str, Any]], deck: StagingDeck) -> Dict[str, Any]:
+    """The run's id, goal, state, start, length, reason, and what a person decided about its change.
+
+    `held` says whether the run's process is there, asked before anything about the run was read: it saves its outcome before it goes,
+    so a run without a process and without an outcome was stopped, and one that ended a moment ago never looks like it."""
     task = deck.load_task(run_id)
     if task is not None and not isinstance(task.tdd, dict):
         task.tdd = {}
@@ -76,6 +81,8 @@ def _summary(run_id: str, events: List[Dict[str, Any]], deck: StagingDeck) -> Di
     if crash or status == "failed":
         state = "stopped"
         reason = crash["payload"].get("message") if crash else task.tdd.get("verdict")
+    elif status == "staged" and held is False:
+        state, reason = "stopped", KILLED
     elif status == "staged":
         state = "silent" if time.time() - events[-1]["timestamp"] > SILENT_AFTER else "running"
     else:
@@ -114,10 +121,10 @@ def runs(root: pathlib.Path, limit: int = 100) -> List[Dict[str, Any]]:
         if done and done[0] == stamp:
             summary = done[1]
         else:
-            events = list(_events(log))
+            held, events = alive.held(log.with_suffix(".lock")), list(_events(log))   # in this order
             if not events:
                 continue
-            summary = _summary(run_id, events, deck)
+            summary = _summary(run_id, held, events, deck)
             if summary["state"] not in ("running", "silent"):
                 _DONE[log] = (stamp, summary)
         out.append({key: value for key, value in summary.items() if key != "reason"})
@@ -128,10 +135,11 @@ def story(root: pathlib.Path, run_id: str) -> Optional[Dict[str, Any]]:
     """One run with its stages and steps, or None when there's no such run."""
     if not RUN_ID.fullmatch(run_id or ""):
         return None
-    events = list(_events(FlightRecorder(root).logs_dir / f"{run_id}.jsonl"))
+    log = FlightRecorder(root).logs_dir / f"{run_id}.jsonl"
+    held, events = alive.held(log.with_suffix(".lock")), list(_events(log))   # in this order
     if not events:
         return None
-    out = _summary(run_id, events, StagingDeck(root))
+    out = _summary(run_id, held, events, StagingDeck(root))
     stages, steps, tries = [], [], 0
     for e in events:
         at = max(0.0, e["timestamp"] - out["at"])
