@@ -10,6 +10,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 from ..agents.personas import AlphaCoder, ApexLead, DeltaDevOps, GammaQA
+from ..core.claims import beside
 from ..core.context import RepoContextEngine
 from ..core.diff import DiffEngine, FileDiff
 from ..core.runner import NOT_RUN, SandboxRunner, TestRunResult, green, ran_nothing  # noqa: F401  (NOT_RUN: re-exported for older imports)
@@ -314,6 +315,9 @@ class AutonomousRelay:
 
         # 3. Proven TDD: Gamma writes the test first, and it has to fail before any code is written
         existing_code = self._read(t_file)
+        older, t_test = t_test, beside(self.root, t_test)
+        if t_test != older:
+            self._log(task, "Gamma", "TESTS_KEPT", f"{older} already has tests. They stay as they are, and the new one goes into {t_test}.")
         existing_test = self._read(t_test)
         test_cmd = self.test_command or (meta.test_runners[0].command if meta.test_runners else ["python3", "-m", "unittest", "discover"])
         red_cmd = focused_command(test_cmd, t_test)
@@ -373,6 +377,15 @@ class AutonomousRelay:
                 test_res = box.run(test_cmd)
             tdd["heals"] = heal_attempt
             tdd["green"] = evidence(test_res)
+            if not test_res.passed and test_res.exit_code not in (126, 127):
+                # Is it this change at all? The same suite, without the change and without its test
+                box.remove(t_test)
+                if (self.root / t_file).is_file():
+                    box.write(t_file, existing_code)
+                else:
+                    box.remove(t_file)
+                tdd["already_red"] = not box.run(test_cmd).passed
+                tdd["too_slow"] = tdd["already_red"] and test_res.exit_code == 124
             self._say_if_lock_was_hit(task, red, test_res)
             changed = box.changed_dependencies()
 
@@ -398,7 +411,11 @@ class AutonomousRelay:
         else:
             task.status = "tested_red"
             tdd["verdict"] = "The test failed before the change, but the suite still fails after it."
-            self._log(task, "Gamma", "VERIFIED_RED", "The suite still fails. Kept in the Review Desk for you to look at.")
+            if tdd.get("already_red"):
+                tdd["verdict"] = "The project's tests already failed before this change, so nothing can be proven until they pass. `devsquad fix` can help with that."
+            if tdd.get("too_slow"):
+                tdd["verdict"] = f"The project's tests take longer than {box.timeout_s:.0f} seconds, also without this change. Set DEVSQUAD_TEST_TIMEOUT to more seconds."
+            self._log(task, "Gamma", "VERIFIED_RED", (tdd["verdict"] if tdd.get("already_red") else "The suite still fails.") + " Kept in the Review Desk for you to look at.")
 
         self.after_tests(task)
 

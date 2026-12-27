@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devsquad"
-version = "0.9.0"
+version = "0.9.1"
 description = "Local-first autonomous AI engineering studio and multi-agent development team for real-world codebases."
 readme = "README.md"
 license = "MIT"
@@ -55,3 +55,6 @@ python_version = "3.10"
 warn_return_any = false
 warn_unused_configs = true
 ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]   # the tests share helpers, so pytest finds them like `python -m unittest discover tests` does

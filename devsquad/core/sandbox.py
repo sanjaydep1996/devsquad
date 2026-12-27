@@ -12,6 +12,8 @@ Runs are locked in where the computer can do it (see `lock`): they write only in
 still read your files. On Windows, and on Linux older than 5.13, nothing holds them, and the run's log says so.
 """
 
+import contextlib
+import math
 import os
 import pathlib
 import shutil
@@ -29,6 +31,15 @@ DEPENDENCIES = {"node_modules", ".venv", "venv", "env", "vendor"}
 CACHES = {"__pycache__", ".cache", ".vite"}   # tools write these in the real folders all the time
 SPARE = 500 * 1024 * 1024                      # disk space a copy must leave free
 SKIP = {".git", ".devsquad", "__pycache__", ".pytest_cache", ".mypy_cache", ".tox", ".idea", "dist", "build", "target", ".gradle"}
+
+
+def time_limit() -> float:
+    """How long a test run may take, in seconds: DEVSQUAD_TEST_TIMEOUT, or two minutes."""
+    try:
+        seconds = float(os.getenv("DEVSQUAD_TEST_TIMEOUT", ""))
+    except ValueError:
+        return 120.0
+    return seconds if math.isfinite(seconds) and seconds > 0 else 120.0
 
 
 def copy_folder(src: pathlib.Path, dst: pathlib.Path) -> None:
@@ -58,9 +69,9 @@ def snapshot(folder: pathlib.Path) -> Dict[str, Tuple[int, int]]:
 
 
 class Sandbox:
-    def __init__(self, root: pathlib.Path, timeout_s: float = 120.0):
+    def __init__(self, root: pathlib.Path, timeout_s: Optional[float] = None):
         self.root = pathlib.Path(root).resolve()
-        self.timeout_s = timeout_s
+        self.timeout_s = timeout_s or time_limit()
         self.path: Optional[pathlib.Path] = None
         self._tmp: Optional[str] = None
         self._short: Optional[str] = None
@@ -112,9 +123,12 @@ class Sandbox:
         except OSError:
             return
         self.secrets = {**secrets, **self.secrets}
-        if real_env:
-            return
         rel = path.relative_to(self.root)
+        if real_env:
+            if (self.path / rel).is_symlink():              # never a way back to the real file
+                (self.path / rel).unlink()
+                (self.path / rel).write_bytes(path.read_bytes())
+            return
         (self.path / rel).write_bytes(text.encode("utf-8", "surrogateescape"))
         if secrets:
             self.hidden_env.append(rel.as_posix())
@@ -150,10 +164,15 @@ class Sandbox:
         # fix the same length as the code it replaces, written in the same second, would run the old code
         temp = self._temp_folder()
         env = {"PYTHONDONTWRITEBYTECODE": "1", **{name: str(temp) for name in ("TMPDIR", "TEMP", "TMP")}}
+        # Test runs can't reach your signing key, so commits that tests make are never signed
+        for i, name in enumerate(("commit.gpgsign", "tag.gpgsign")):
+            env.update({"GIT_CONFIG_COUNT": str(i + 1), f"GIT_CONFIG_KEY_{i}": name, f"GIT_CONFIG_VALUE_{i}": "false"})
         if self.lock.kind:
             env["GOCACHE"] = str(temp / "go-build")         # Go can't run tests without a cache it may write in
         result = SandboxRunner(self.path, timeout_s=self.timeout_s, guard=CommandGuard(self.root), env=env, secrets=self.secrets,
                                writable=[self._tmp, str(temp)]).run_tests(command)
+        if result.exit_code == 124:
+            result.failure_summary = f"{result.failure_summary} If your tests need longer, set DEVSQUAD_TEST_TIMEOUT to more seconds."
         if self.lock.kind and not result.passed and REFUSED.search(result.output or ""):
             result.hit_lock = True
             result.failure_summary = f"{result.failure_summary or ''}\n{LOCK_HINT}".strip()
@@ -164,8 +183,9 @@ class Sandbox:
         characters, and a Mac's temporary folder is so long that a folder in the copy would leave no room."""
         temp = pathlib.Path(self._tmp) / "tmp"
         if len(str(temp)) > 70 and os.path.isdir("/tmp"):
-            self._short = self._short or tempfile.mkdtemp(prefix="ds-", dir="/tmp")
-            return pathlib.Path(self._short)
+            with contextlib.suppress(OSError):              # refused when DevSquad itself runs inside a locked test run
+                self._short = self._short or tempfile.mkdtemp(prefix="ds-", dir="/tmp")
+                return pathlib.Path(self._short)
         temp.mkdir(exist_ok=True)
         return temp
 

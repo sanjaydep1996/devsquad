@@ -79,7 +79,8 @@ class Shipper:
                 "files": files, "commit_message": message, "pr_title": title, "pr_body": "\n".join(body),
                 "tests_passed": bool(tests and tests.passed), "can_open_pr": gh_ok, "problems": problems, "ready": not blocking}
 
-    def ship(self, task: Any, confirm: bool) -> Dict[str, Any]:
+    def ship(self, task: Any, confirm: bool, start: str = "HEAD", push: Optional[Callable[[str, str], None]] = None) -> Dict[str, Any]:
+        """`start` is the commit the work builds on, and `push(branch, commit)` sends it another way than `git push`."""
         if confirm is not True:
             raise ShipError("Nothing was shipped: confirm the preview first.")
         plan = self.preview(task)
@@ -87,12 +88,14 @@ class Shipper:
             raise ShipError(" ".join(p for p in plan["problems"] if "GitHub CLI" not in p))
         branch, work = plan["branch"], pathlib.Path(tempfile.mkdtemp(prefix="devsquad-ship-"))
         shutil.rmtree(work)
-        added = self._git("worktree", "add", "-b", branch, str(work), "HEAD")
+        added = self._git("worktree", "add", "-b", branch, str(work), start)
         if added.returncode != 0:
             raise ShipError("Couldn't create the branch: " + (added.stderr or added.stdout).strip()[:300])
         try:
             for d in task.diffs:
                 target = work / self._safe_path(d.file_path)
+                if not target.resolve().is_relative_to(work.resolve()):
+                    raise ShipError(f"Refusing a file that leads outside the project: {d.file_path}")
                 if d.is_deleted:
                     target.unlink(missing_ok=True)
                 else:
@@ -103,9 +106,12 @@ class Shipper:
             if committed.returncode != 0:
                 raise ShipError("Couldn't commit: " + (committed.stderr or committed.stdout).strip()[:300])
             sha = self._git("rev-parse", "--short", "HEAD", cwd=work).stdout.strip()
-            pushed = self._git("push", "-u", "origin", branch, cwd=work)
-            if pushed.returncode != 0:
-                raise ShipError(f"Committed {sha} on {branch}, but the push failed: " + (pushed.stderr or pushed.stdout).strip()[:300])
+            if push:
+                push(branch, self._git("rev-parse", "HEAD", cwd=work).stdout.strip())
+            else:
+                pushed = self._git("push", "-u", "origin", branch, cwd=work)
+                if pushed.returncode != 0:
+                    raise ShipError(f"Committed {sha} on {branch}, but the push failed: " + (pushed.stderr or pushed.stdout).strip()[:300])
             result = {"ok": True, "branch": branch, "commit": sha, "pushed": True, "pr_url": None, "note": ""}
             if plan["can_open_pr"]:
                 body = work.parent / f"{work.name}-pr.md"

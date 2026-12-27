@@ -91,6 +91,10 @@ class LockedRunTests(unittest.TestCase):
 
     def test_a_long_temporary_folder_does_not_break_local_sockets(self):
         """As on every Mac: the path of a socket file may have about 100 characters."""
+        try:
+            os.rmdir(tempfile.mkdtemp(dir="/tmp"))
+        except OSError:
+            self.skipTest("this test itself runs in a locked copy, so it can't use /tmp")
         long = self.top / ("t" * 60) / ("u" * 40)
         long.mkdir(parents=True)
         with mock.patch.object(tempfile, "tempdir", str(long)):

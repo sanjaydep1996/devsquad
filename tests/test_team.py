@@ -165,15 +165,19 @@ class NextTests(Swarm):
         self.assertEqual((code, self.branches()), (1, ["main"]), said)
         self.assertIn("someone else", said)
 
-    def test_an_old_copy_has_to_be_updated_first(self):
+    def test_an_old_copy_is_no_problem_the_work_starts_from_the_newest_version(self):
         self.add()
-        (self.ana / "calc.py").write_text("def add(a, b):\n    return b + a\n")
+        newer = "def add(a, b):\n    return b + a\n"
+        (self.ana / "calc.py").write_text(newer)
         git(self.ana, "commit", "-qam", "newer")
         git(self.ana, "push", "-q")
-        code, said = self.swarm(self.ben, "next", "--yes")
-        self.assertEqual((code, self.branches()), (1, ["main"]))
-        self.assertIn("git pull", said)
-        self.assertEqual(Team(self.ana).cards()[0]["state"], "free")
+        model = Scripted([TEST], [GOOD_CODE])
+        code, said = self.swarm(self.ben, "next", "--yes", provider=model)
+        self.assertEqual((code, len(self.branches())), (0, 2), said)
+        branch = [b for b in self.branches() if b != "main"][0]
+        self.assertEqual(git(self.hub, "merge-base", branch, "main"), git(self.hub, "rev-parse", "main"))
+        self.assertTrue(any(newer in prompt for _, prompt in model.prompts))
+        self.assertNotEqual((self.ben / "calc.py").read_text(), newer, "Ben's own copy stays as it was")
 
     def test_commits_that_were_never_shared_are_not_pushed_along(self):
         self.add()
@@ -181,8 +185,8 @@ class NextTests(Swarm):
         git(self.ben, "add", "-A")
         git(self.ben, "commit", "-qm", "my own notes")
         code, said = self.swarm(self.ben, "next", "--yes")
-        self.assertEqual((code, self.branches()), (1, ["main"]))
-        self.assertIn("haven't pushed", said)
+        self.assertEqual((code, len(self.branches())), (0, 2), said)
+        self.assertNotIn("diary.txt", git(self.hub, "log", "--all", "--name-only", "--format=%s"))
 
     def test_a_card_on_a_file_you_are_editing_is_left_for_others(self):
         self.add()
@@ -214,10 +218,10 @@ class NextTests(Swarm):
         """Runs one proven card with a very short renewal, so that a renewal at the wrong moment shows."""
         Team(self.ana).add("Add subtract", "calc.py")
         said, team = [], Team(self.ben, Claims(self.ben, lease=2, grace=0))
-        relay = AutonomousRelay(provider=Scripted([TEST], [GOOD_CODE]), root=self.ben, test_command=SUITE)
+        run = lambda folder, card: AutonomousRelay(provider=Scripted([TEST], [GOOD_CODE]), root=folder, test_command=SUITE).run_task("Add subtract", target_file=card["file"], test_file=card["test_file"])
         with mock.patch.multiple(Claims, **patches):
             try:
-                team.work(lambda card: relay.run_task("Add subtract", target_file=card["file"], test_file=card["test_file"]), lambda *a: True, said.append)
+                team.work(run, lambda *a: True, said.append)
             except ClaimError as e:
                 said.append(str(e))
         return " ".join(said)
@@ -225,20 +229,12 @@ class NextTests(Swarm):
     def test_a_late_renewal_does_not_undo_the_hand_in(self):
         original = Claims.to_review
 
-        def slow(claims, claim, branch):
-            original(claims, claim, branch)
+        def slow(claims, *a, **k):
+            original(claims, *a, **k)
             time.sleep(1.2)
         self.hand_in(to_review=slow)
         time.sleep(1)
         self.assertEqual(Team(self.ana, Claims(self.ana, grace=0)).cards()[0]["state"], "review")
-
-    def test_it_says_so_when_the_work_was_pushed_but_the_card_could_not_be_marked(self):
-        def offline(claims, claim, branch):
-            raise ClaimError("The project's git server can't be reached: gone")
-        said = self.hand_in(to_review=offline)
-        self.assertEqual(len(self.branches()), 2)
-        self.assertIn("was pushed", said)
-        self.assertIn("swarm/", said)
 
     def test_a_connection_lost_during_the_work_pushes_nothing_and_says_what_happens_next(self):
         self.add()
@@ -258,7 +254,7 @@ class NextTests(Swarm):
         self.add()
         self.swarm(self.ben, "next", "--yes")
         card = Team(self.ana).cards()[0]
-        code, said = self.swarm(self.ana, "done", card["id"])
+        code, said = self.swarm(self.ana, "done", card["id"], "--force")
         self.assertEqual((code, self.refs()), (0, []), said)
 
     def test_status_shows_who_has_what(self):

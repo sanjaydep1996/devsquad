@@ -9,16 +9,16 @@ import json
 import os
 import pathlib
 import sys
-import time
 import webbrowser
 from typing import List, Optional
 
 from . import __version__
-from .core.claims import ClaimError, Claims
+from .core.claims import ClaimError, Claims, when
 from .core.context import RepoContextEngine
 from .core.diff import DiffEngine
 from .core.staging import StagingDeck
 from .llm.factory import get_provider
+from .llm.providers import TemplateProvider
 from .runtime.relay import AutonomousRelay
 from .runtime.team import Team
 from .server.server import start_studio_server
@@ -98,8 +98,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_next.add_argument("--model", type=str, default=None, help="Model override")
     p_status = swarm.add_parser("status", help="Who is working on what")
     p_status.add_argument("--json", action="store_true", help="The same for programs")
-    p_done = swarm.add_parser("done", help="After the merge (or if it isn't wanted): remove a card and free its files")
+    p_done = swarm.add_parser("done", help="After the merge: remove a card and free its files")
     p_done.add_argument("card", help="The card's name, from `devsquad swarm status`")
+    p_done.add_argument("--force", action="store_true", help="Also if it isn't merged (the work isn't wanted), or if someone seems to be working on it (that computer is gone)")
     p_standup = sub.add_parser("standup", help="Each agent's 30-second standup from commits, cards and test runs")
     p_standup.add_argument("--hours", type=int, default=36, help="Look back this many hours (default: 36)")
     p_data = sub.add_parser("testdata", help="Seed data from SQL CREATE TABLEs or Pydantic models, saved to .devsquad/synthetic/")
@@ -438,12 +439,15 @@ def run_swarm(args: argparse.Namespace) -> int:
             print(f"\n\033[1;32m✓ On the shared board:\033[0m {card['id']}\n  Changes {card['file']} and {card['test_file']}\n")
             return 0
         if args.swarm_command == "done":
-            team.done(args.card)
+            team.done(args.card, args.force)
             print(f"\n\033[1;32m✓ {args.card} is done.\033[0m Its files are free again.\n")
             return 0
         if args.swarm_command == "status":
             return _swarm_status(team, args.json)
-        return 0 if team.work(lambda card: _swarm_run(root, card, args), lambda card, task, plan: _swarm_agree(task, plan, args.yes), lambda text: print(f"  {text}")) else 1
+        provider = get_provider(provider_type=args.provider, model=args.model)
+        if isinstance(provider, TemplateProvider) or not provider.is_available():
+            raise ClaimError("No AI model is running on this computer, so no card was taken. Start Ollama, or name another one with --provider.")
+        return 0 if team.work(lambda folder, card: _swarm_run(folder, card, provider), lambda card, task, plan: _swarm_agree(task, plan, args.yes), lambda text: print(f"  {text}")) else 1
     except ClaimError as e:
         return fail(str(e))
     except KeyboardInterrupt:
@@ -452,8 +456,7 @@ def run_swarm(args: argparse.Namespace) -> int:
         return fail(f"The run failed, and the card is free again: {e}")
 
 
-def _swarm_run(root: pathlib.Path, card: dict, args: argparse.Namespace):
-    provider = get_provider(provider_type=args.provider, model=args.model)
+def _swarm_run(root: pathlib.Path, card: dict, provider):
     relay = AutonomousRelay(provider=provider, root=root, event_callback=lambda agent, event, data: print(f"  [{agent}] {data.get('message', event)}"))
     return relay.run_task(goal=card["title"] + (f"\n\n{card['body']}" if card["body"] else ""), target_file=card["file"], test_file=card["test_file"])
 
@@ -483,8 +486,7 @@ def _swarm_status(team: Team, as_json: bool = False) -> int:
         return 0
     print()
     for c in cards:
-        clock = f" until {time.strftime('%H:%M', time.localtime(c['until']))}" if isinstance(c.get("until"), (int, float)) else ""
-        say = {"free": "free", "working": f"{c.get('holder')} is working on it{clock}", "review": f"waiting for review: {c.get('holder')} pushed {c.get('branch')}",
+        say = {"free": "free", "working": f"{c.get('holder')} is working on it{when(c.get('until'))}", "damaged": "held by an entry on the git server that is damaged. `devsquad swarm done` clears it with this card", "review": f"waiting for review: {c.get('holder')} pushed {c.get('branch')}",
                "waiting": f"waits for {c.get('holder_card')}, which changes the same file", "stuck": f"needs a person: {c['tries']} tries weren't proven", "unreadable": "can't be read, so nobody will take it"}[c["state"]]
         print(f"  \033[1m{c['id']}\033[0m  {c['title']}\n    {c.get('file', '')}  [{say}]" + (f"\n    Last time: {c['note']}" if c["note"] else ""))
     print()
