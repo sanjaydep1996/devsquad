@@ -61,14 +61,21 @@ export function decided({ story, runs }) {
   return [listed, story?.decision].find(d => DECISIONS.includes(d)) ?? "";
 }
 
-/* What the four agents said, one after another: { agent, text, from }. from: whose work comes before, where a stage begins and another agent had the last one */
+/* What the four agents said, one after another: { agent, text, begins }. begins: which of the run's stages began with this step, or -1 */
 export function script(story) {
   const stages = (Array.isArray(story?.stages) ? story.stages : []).filter(Boolean).map(s => ({ at: s.at, agent: AGENT.get(s.stage) })); let next = 0;
   return (Array.isArray(story?.steps) ? story.steps : []).filter(Boolean).map(({ at, agent, text }) => {
     while (stages[next]?.at < at) next++;   // a stage whose own step is missing
-    const stage = stages[next], begins = !!stage && stage.at === at && stage.agent === agent, before = begins ? stages[next++ - 1]?.agent : "";
-    return { agent: String(agent ?? ""), text: typeof text === "string" ? text : "", from: before && before !== agent ? before : "" };
+    const stage = stages[next], begins = !!stage && stage.at === at && stage.agent === agent ? next++ : -1;
+    return { agent: String(agent ?? ""), text: typeof text === "string" ? text : "", begins };
   });
+}
+
+/* Who hands a page to whom when stage i of this run begins: [[from, to], ...]. The swarm and the four agents in front take it from the same table, the
+   page's own list of stages. A page only comes from an agent whose work was recorded before */
+export function handed(story, i, table) {
+  const stages = Array.isArray(story?.stages) ? story.stages : [], of = s => table.find(x => x.id === s?.stage), worked = new Set(stages.slice(0, Math.max(0, i)).map(s => of(s)?.lit));
+  return (of(stages[i])?.pass ?? []).filter(([from]) => worked.has(from));
 }
 
 /* Why it ended like this, in the run's own words. The page says "Proven" already, so the reason needn't */

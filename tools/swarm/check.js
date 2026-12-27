@@ -623,6 +623,21 @@ Object.assign(OWN, {
       ok(flew === want, `${flew}, not ${want}`);
     },
   ],
+  'the four hand over the same pages as the swarm': [
+    {},
+    async (p, ok) => {
+      const names = FULL.split(' ');
+      await p.evaluate(() => {
+        const S = dashcam.scene, { act, beat } = S, name = k => ['Apex', 'Gamma', 'Alpha', 'Delta'][k]; self.pages = { swarm: [], four: [] };
+        S.act = (i, how) => { if (i >= 0) self.pages.swarm.push(how.pass.map(([a, b]) => `${name(a)} to ${name(b)}`)); act(i, how); };
+        S.beat = (L, j, moved) => { if (moved && L[j].page) self.pages.four.push(`${name(L[j].page.from)} to ${name(L[j].page.to)}`); beat(L, j, moved); };
+      });
+      for (let i = 1; i <= names.length; i++) await show(p, view('live', run(names.slice(0, i).join(' '))));
+      await p.evaluate(() => { dashcam.crew(); self.pages.four = []; document.querySelectorAll('#team [data-b]').forEach(b => b.click()); });
+      const { swarm, four } = await p.evaluate('self.pages'), first = swarm.map(x => x[0]).filter(Boolean);
+      ok(swarm.length === names.length && four.join() === first.join(), `four: ${four.join(', ')} | swarm: ${first.join(', ')}`);
+    },
+  ],
   "the time a hidden page slept isn't counted": [
     { frame: true, no3d: true, runs: () => [run('plan')] },
     async (p, ok, page) => {

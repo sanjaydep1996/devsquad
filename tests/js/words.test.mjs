@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { load } from "./load.mjs";
 
 process.env.TZ = "Asia/Dubai";   // the times on the page are the reader's own
-const { line, ending, duration, spent, said, clockTime, when, dated, outcome, decided, script, tell, TEXT } = await load("words");
+const { line, ending, duration, spent, said, clockTime, when, dated, outcome, decided, script, handed, tell, TEXT } = await load("words");
 
 test("the headlines are the design's", () => {
   assert.equal(line("plan", 0), "Apex plans your task");
@@ -107,16 +107,24 @@ test("the newest word about the decision counts: the list's, and the story's whe
   assert.deepEqual([end("").line, end("applied").line, end("rejected").line], ["Proven. Your change is ready for you", "Proven, and applied", "Proven, and rejected"]);
   assert.equal(end("applied").note, end("").note);
 });
-test("the four agents' script: who said what, and paper only where a stage of another agent begins", () => {
+test("who hands a page to whom is the table's word, and only somebody who has worked has a page", () => {
+  /* the table of the public page: STAGES in app.js */
+  const app = readFileSync(new URL("../../devsquad/web/swarm/app.js", import.meta.url), "utf8"), table = [...app.matchAll(/\{ id: "(\w+)".*?lit: (-?\d)(?:, pass: (\[\[.*?\]\]))?/g)].map(([, id, lit, pass]) => ({ id, lit: +lit, pass: pass && JSON.parse(pass) }));
+  assert.equal(table.length, 8);
+  const pages = names => { const story = { stages: names.split(" ").map(stage => ({ stage })) }; return story.stages.map((_, i) => handed(story, i, table).map(([a, b]) => "AGLD"[a] + "AGLD"[b]).join("+")); };
+  assert.deepEqual(pages("plan test code check fix check review pack"), ["", "AG", "GL+AL", "LG", "GL", "LG", "LA", ""]);   // Apex, Gamma, aLpha, Delta
+  assert.deepEqual(pages("code check review"), ["", "LG", "LA"]); assert.deepEqual(pages("plan review"), ["", ""]);
+  for (const [story, i] of [[null, 0], [{}, 0], [{ stages: [null, { stage: "odd" }] }, 1], [{ stages: [{ stage: "plan" }] }, -1], [{ stages: [{ stage: "plan" }] }, 1]]) assert.deepEqual(handed(story, i, table), []);
+});
+test("the four agents' script: who said what, and which stage began with it", () => {
   const at = (at, agent, text) => ({ at, agent, text }), stage = (stage, at) => ({ stage, at });
   const told = { stages: [stage("plan", 1), stage("test", 5), stage("code", 9), stage("check", 9), stage("fix", 12), stage("check", 14), stage("test", 15)],
     steps: [at(0, "System", "Hello"), at(1, "Apex", "Plan"), at(3, "Gamma", "I listen"), at(5, "Gamma", "Test"), at(6, "Apex", "Reading"),
       at(9, "Alpha", "Code"), at(9, "Gamma", "Check"), at(12, "Alpha", "Fix"), at(13, "System", "Locked"), at(14, "Gamma", "Again"), at(15, "Gamma", "Once more")] };
-  assert.deepEqual(script(told).map(b => b.from), ["", "", "", "Apex", "", "Gamma", "Alpha", "Gamma", "", "Alpha", ""]);
-  assert.deepEqual(script({ ...told, steps: told.steps.filter(s => s.text !== "Check") }).map(b => b.from),
-    ["", "", "", "Apex", "", "Gamma", "Gamma", "", "Alpha", ""]);   // a stage's own step is missing
-  assert.deepEqual(script(told)[0], { agent: "System", text: "Hello", from: "" });
-  assert.deepEqual(script({ steps: [null, {}, { agent: 7, text: null }] }), [{ agent: "", text: "", from: "" }, { agent: "7", text: "", from: "" }]);
+  assert.deepEqual(script(told).map(b => b.begins), [-1, 0, -1, 1, -1, 2, 3, 4, -1, 5, 6]);
+  assert.deepEqual(script({ ...told, steps: told.steps.filter(s => s.text !== "Check") }).map(b => b.begins), [-1, 0, -1, 1, -1, 2, 4, -1, 5, 6]);   // a stage's own step is missing
+  assert.deepEqual(script(told)[0], { agent: "System", text: "Hello", begins: -1 });
+  assert.deepEqual(script({ steps: [null, {}, { agent: 7, text: null }] }), [{ agent: "", text: "", begins: -1 }, { agent: "7", text: "", begins: -1 }]);
   for (const odd of [null, {}, { steps: 3 }, { stages: [null], steps: [] }]) assert.deepEqual(script(odd), []);
 });
 test("own.js holds no text of its own: whatever a person reads comes from here", () => {

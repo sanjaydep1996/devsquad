@@ -6,7 +6,7 @@
 import { makeAsk } from "./ask.js";
 import { makeFollower } from "./follow.js";
 import { HOLD } from "./pace.js";
-import { TEXT, dated, decided, duration, outcome, script, tell, when, why } from "./words.js";
+import { TEXT, dated, decided, duration, handed, outcome, script, tell, when, why } from "./words.js";
 
 const PICTURE = 1000 / 30;   // milliseconds: the least time between two pictures while DevSquad works
 const LIGHT = { proven: [255, 208, 150], other: [150, 184, 222], none: [27, 32, 39] };   // a room is warm for a proven run, cool for any other that ended, dark for none
@@ -161,9 +161,7 @@ export function makeOwn(app) {
     const i = STAGES.findIndex(s => s.id === id), key = i < 0 ? "home" : `${story.id} ${shown} ${id}`, news = key !== scene;
     if (news) { scene = key; app.stage = i; }
     app.words(); if (!news || !app.S3) return;
-    /* a page only flies from an agent whose work was recorded before */
-    const worked = new Set(i < 0 ? [] : story.stages.slice(0, shown).map(s => STAGES.find(x => x.id === s?.stage)?.lit));
-    app.S3.act(i, { cheer: !!out && end && story.state === "proven", pass: (STAGES[i]?.pass || []).filter(([a]) => worked.has(a)) });
+    app.S3.act(i, { cheer: !!out && end && story.state === "proven", pass: handed(story, shown, STAGES) });
   }
   async function beat() {
     if (asleep()) { slept = true; return; }
@@ -207,8 +205,10 @@ export function makeOwn(app) {
 
   /* ---------- the four agents, with what each one said ---------- */
   const who = name => TEAM.findIndex(t => t[0] === name);
-  /* as the scene and the panel's own buttons in app.js want it: a step, who said it, and the page that was handed over just before */
-  const beats = s => script(s).map(({ agent, text, from }) => ({ s: ["", agent, text], k: who(agent), page: from ? { from: who(from), to: who(agent) } : null }));
+  /* as the scene and the panel's own buttons in app.js want it: a step, who said it, and the page that was handed over just before. The four have room for one */
+  const beats = s => script(s).map(({ agent, text, begins }) => {
+    const [page] = handed(s, begins, STAGES); return { s: ["", agent, text], k: who(agent), page: page ? { from: page[0], to: page[1] } : null };
+  });
   function said(b, j, L) {   // the name stands once for everything an agent said in a row
     const e = el("button", { type: "button", className: L[j - 1]?.s[1] === b.s[1] ? "beat same" : "beat" }, el("b", { textContent: b.s[1] }),
       el("span", { textContent: app.tidy(b.s[2]) || TEXT.nothing }));
