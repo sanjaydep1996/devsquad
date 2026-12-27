@@ -32,11 +32,13 @@ class SwarmJsTests(unittest.TestCase):
         # Every test file, named one by one: Node 22 doesn't take a folder
         files = sorted(str(p) for p in (HERE / "js").glob("*.test.mjs"))
         self.assertTrue(files, "no *.test.mjs in tests/js")   # without names, Node would look elsewhere and pass
-        done = subprocess.run(["node", "--test", "--test-reporter=tap", *files], capture_output=True, encoding="utf-8", errors="replace", timeout=90)
-        output = "\n" + done.stdout + done.stderr
-        self.assertEqual(done.returncode, 0, output)
-        ran = re.search(r"^# tests (\d+)", done.stdout, re.M)
-        self.assertTrue(ran and int(ran[1]) > 0, "Node ran no test" + output)
+        for file in files:
+            with self.subTest(pathlib.Path(file).name):
+                done = subprocess.run(["node", "--test", "--test-reporter=tap", file], capture_output=True, encoding="utf-8", errors="replace", timeout=90)
+                output = "\n" + done.stdout + done.stderr
+                self.assertEqual(done.returncode, 0, output)
+                ran = re.search(r"^# tests (\d+)", done.stdout, re.M)
+                self.assertTrue(ran and int(ran[1]) > 1, "Node found no test in it" + output)   # it counts a file without tests as one that passed
 
 
 if __name__ == "__main__":

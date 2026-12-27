@@ -485,3 +485,24 @@ test("whatever ask does or answers, nothing throws", async () => {
     for (const id of ["a", "b", {}]) { follower.follow(id); follower.replay(id); await follower.tick(9000); }
   }
 });
+
+test("the followed run was pushed out of the list by newer ones: the next run is followed, not offered for good", async () => {
+  const w = world(); w.run("a", "running", "plan test");
+  await w.tick();
+  const answer = w.ask;
+  w.ask = async path => { const got = await answer(path); return path === "runs" ? { runs: got.runs.filter(r => r.id !== "a") } : got; };
+  w.run("a", "proven", "plan test");
+  await w.pass(5000);
+  assert.equal(show(w.view), "ended a end");
+  w.run("b", "running", "plan");
+  assert.equal(show(await w.pass(8000)), "live b plan");
+});
+
+test("its record was deleted: the run that goes on is followed", async () => {
+  const w = world(); w.run("a", "running", "plan test");
+  await w.tick(); await w.pass(2500);
+  w.down = true; await w.pass(1000);
+  w.forget("a"); w.run("b", "running", "plan");
+  w.down = false;
+  assert.equal(show(await w.pass(6000)), "live b plan");
+});

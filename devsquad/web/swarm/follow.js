@@ -16,8 +16,9 @@ export function makeFollower(ask) {
   const offered = new Set();   // going on, but the person decides whether to see them: they're never followed by themselves
 
   const offer = (which = () => true) => runs.forEach(r => { if (r.state === "running" && r.id !== id && which(r)) offered.add(r.id); });
-  /* What started before the last news of the live run on show is on offer, both as one list has them. Without times, everything is. */
-  const offerOlder = () => { const a = runs.find(r => r.id === id), end = a?.at + a?.seconds; offer(r => !(r.at > end)); };
+  /* What started before the last news of the live run on show is on offer, both as one list has them. Without times, everything is.
+     When the list doesn't have that run any more (its record is gone, or 100 newer ones pushed it out), nothing can be compared, so nothing is. */
+  const offerOlder = () => { const a = runs.find(r => r.id === id); if (a) offer(r => !(r.at > a.at + a.seconds)); };
   const put = (to, as) => { pick++; id = to; mode = as; story = null; shown = -1; storyDue = 0; };
 
   async function question(path) {   // { answer }, or null when nobody answers
