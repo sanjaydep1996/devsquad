@@ -161,6 +161,24 @@ class TheTerminalOnlyReportsRealRuns(unittest.TestCase):
         self.assertIn("FAILED:", plain)
         self.assertNotIn("100% PASS", plain)
 
+    def test_keys_that_are_not_letters_never_get_into_the_command(self):
+        """What the real xterm sends for arrow keys, Home, Delete and Ctrl+C."""
+        try:
+            from fastapi.testclient import TestClient
+        except Exception:
+            self.skipTest("fastapi is not installed")
+        from devsquad.server.fastapi_app import create_app
+        client = TestClient(create_app(project()), base_url="http://localhost:8080")
+        with client.websocket_connect("ws://localhost:8080/ws/terminal/apex", headers={"Origin": "http://localhost:8080"}) as ws:
+            ws.receive_text()
+            for key in ("devsquad bl", "\x03", "\x1b[D", "wh", "\x1b[A", "\x1bOH", "o", "\x1b[3~", "\x1bb", "am", "\t", "i", "\r"):
+                ws.send_text(key)
+            seen = ""
+            while "isn't one of" not in seen:
+                seen += ws.receive_text()
+        self.assertIn("Not run: 'whoami'", seen)
+        self.assertIn("devsquad bl^C\r\n", seen)
+
 
 class ApplyingNeedsEvidence(unittest.TestCase):
     def staged(self, status):

@@ -2467,6 +2467,8 @@ const INSIDE = {
             onData(f) {
               self.type = f;
             }
+            focus() {}
+            clear() {}
           };
         });
       },

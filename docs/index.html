@@ -2841,13 +2841,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
       isTermOpen = !isTermOpen;
       const drawer = document.getElementById("terminalDrawer");
       drawer.style.display = isTermOpen ? "flex" : "none";
-      if (isTermOpen) {
-        document.getElementById("termInput").focus();
-      }
+      if (isTermOpen) (xtermInstance || document.getElementById("termInput")).focus();
     }
 
     function clearTermLogs() {
       document.getElementById("termLogs").innerHTML = "";
+      if (xtermInstance) xtermInstance.clear();
     }
 
     function appendTermLog(text, level = "info") {
@@ -3527,7 +3526,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
     // --- 1. Retro CRT Terminal Sidecar (xterm.js & WebSockets) ---
     let xtermInstance = null;
     let xtermFitAddon = null;
-    let termSocket = null;
+    let termSocket = null;                    // only the FastAPI server has one. The standard server runs each command by itself
+    let termReady = Promise.resolve();        // settled once it's known whether there's a socket, and somebody has greeted
+    let termWith = "";                        // whose session is on show
     let activeTermCmdBuffer = "";
     let termAgentId = "apex";   // the terminal's own agent. The chat may be with somebody else
 
@@ -3548,7 +3549,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function initXtermTerminal(agentId) {
       const aid = agentId || "apex";
       const container = document.getElementById("xtermContainer");
-      if (!window.Terminal) {
+      if (!xtermInstance && !window.Terminal) {
         // Fallback to DOM log view if xterm is not loaded
         if (container) container.style.display = "none";
         document.getElementById("termLogs").style.display = "block";
@@ -3588,55 +3589,66 @@ def fetch_user_profile(user_id: str, db_pool=None):
           }
 
           xtermInstance.open(container);
-          if (xtermFitAddon) xtermFitAddon.fit();
+          // The text follows the window's width, and it can only be measured while it's on show
+          new ResizeObserver(() => { if (container.offsetWidth && xtermFitAddon) xtermFitAddon.fit(); }).observe(container);
+          document.getElementById("termInputRow").style.display = "none";   // it's for the plain log, and typing in it would be seen nowhere
 
-          xtermInstance.writeln("\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m");
-          xtermInstance.writeln("\x1b[1;36m  DEVSQUAD TERMINAL  ─  " + aid.toUpperCase() + "\x1b[0m");
-          xtermInstance.writeln("\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m");
-          xtermInstance.writeln("\x1b[90mRuns a few real commands on this project (type 'help'). It is not a shell.\x1b[0m\r\n");
-          xtermInstance.write("\x1b[1;33m" + aid + "@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ ");
-
-          xtermInstance.onData(data => {
-            if (termSocket && termSocket.readyState === WebSocket.OPEN) {
-              termSocket.send(data);
-            } else {
-              handleLocalTerminalInput(data, termAgentId);
-            }
+          xtermInstance.onData(async data => {
+            await termReady;
+            if (termSocket) termSocket.send(data); else handleLocalTerminalInput(data, termAgentId);
           });
         } catch (e) {
           console.warn("xterm init error, falling back to DOM logs:", e);
+          xtermInstance = null;
           container.style.display = "none";
           document.getElementById("termLogs").style.display = "block";
+          return;
         }
-      } else if (xtermInstance) {
-        xtermInstance.writeln("\r\n\x1b[36m[Switched active session to agent: " + aid.toUpperCase() + "]\x1b[0m");
-        xtermInstance.write("\x1b[1;33m" + aid + "@devsquad-office\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ ");
       }
-
-      // Connect real WebSocket if server is running
-      connectTerminalWebSocket(aid);
+      xtermInstance.focus();
+      if (termWith !== aid) {
+        if (termWith) xtermInstance.writeln("\r\n\x1b[36m[Now with " + aid.toUpperCase() + "]\x1b[0m");
+        termWith = aid; activeTermCmdBuffer = "";
+        termReady = connectTerminalWebSocket(aid);
+      }
     }
 
+    function greetTerminal(aid) {
+      const rule = "\x1b[1;32m══════════════════════════════════════════════════════════════════════\x1b[0m";
+      xtermInstance.writeln(rule);
+      xtermInstance.writeln("\x1b[1;36m  DEVSQUAD TERMINAL  ─  " + aid.toUpperCase() + "\x1b[0m");
+      xtermInstance.writeln(rule);
+      xtermInstance.writeln("\x1b[90mRuns a few real commands on this project (type 'help'). It is not a shell.\x1b[0m\r\n");
+      writeTermPrompt(aid);
+    }
+
+    // Settles when the server has taken the connection, and greets by itself, or when there's none to have
     function connectTerminalWebSocket(aid) {
-      if (termSocket && termSocket.readyState === WebSocket.OPEN) {
-        try { termSocket.close(); } catch(e){}
-      }
-      try {
-        const proto = location.protocol === "https:" ? "wss:" : "ws:";
-        const wsUrl = `${proto}//${location.host}/ws/terminal/${aid}`;
-        termSocket = new WebSocket(wsUrl);
-        termSocket.onmessage = (event) => {
-          if (xtermInstance) xtermInstance.write(event.data);
-        };
-      } catch(e) {
-        // Static preview demo - simulation mode active
-      }
+      if (termSocket) termSocket.close();
+      termSocket = null;
+      return new Promise(done => {
+        const alone = () => { if (termWith === aid) greetTerminal(aid); done(); };
+        try {
+          const socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/terminal/${aid}`);
+          let open = false;
+          socket.onopen = () => { open = true; if (termWith === aid) termSocket = socket; else socket.close(); done(); };
+          socket.onmessage = event => { if (termSocket === socket) xtermInstance.write(event.data); };
+          // A connection that broke is made again with the next command or the next opening
+          socket.onclose = () => { if (!open) return alone(); if (termSocket === socket) { termSocket = null; termWith = ""; } };
+        } catch (e) { alone(); }   // the static preview
+      });
     }
 
+    // What a key sends that isn't a letter: arrows, Home, Delete, Alt with a letter
+    const KEY_CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|O[^]|[^\[O])?/g;
     function handleLocalTerminalInput(chars, aid) {
       if (!xtermInstance) return;
-      for (const ch of chars) {
-        if (ch === "\r" || ch === "\n") {
+      for (const ch of chars.replace(KEY_CODES, "")) {
+        if (ch === "\u0003") { // Ctrl+C
+          activeTermCmdBuffer = "";
+          xtermInstance.writeln("^C");
+          writeTermPrompt(aid);
+        } else if (ch === "\r" || ch === "\n") {
           xtermInstance.writeln("");
           const cmd = activeTermCmdBuffer.trim();
           activeTermCmdBuffer = "";
@@ -3653,11 +3665,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
       }
     }
 
-    function sendTerminalCommand(cmd) {
+    async function sendTerminalCommand(cmd) {
       const aid = termAgentId;
       openTerminalSidecar(aid);
       if (xtermInstance) {
-        if (termSocket && termSocket.readyState === WebSocket.OPEN) {
+        await termReady;
+        if (termSocket) {
           termSocket.send(cmd + "\r");   // the server echoes it and runs it
         } else {
           xtermInstance.writeln(cmd);

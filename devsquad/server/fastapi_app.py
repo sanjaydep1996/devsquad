@@ -51,6 +51,10 @@ from .v7_api import V7Api
 from ..core.replay import build_replay
 
 
+# What a key in the terminal sends that isn't a letter: arrows, Home, Delete, Alt with a letter
+KEY_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|[^\[O])?", re.DOTALL)
+
+
 class HeadLikeGet:
     """HEAD gets the answer to GET, as from the standard server. FastAPI alone would say 405. The server underneath leaves the body out."""
     def __init__(self, app: Any):
@@ -514,8 +518,12 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         line, after_cr = "", False
         try:
             while True:
-                data = await websocket.receive_text()
+                data = KEY_CODES.sub("", await websocket.receive_text())
                 for ch in data:
+                    if ch == "\x03":                # Ctrl+C
+                        line = ""
+                        await websocket.send_text("^C\r\n" + prompt)
+                        continue
                     if ch == "\n" and after_cr:     # \r\n is one Enter
                         after_cr = False
                         continue

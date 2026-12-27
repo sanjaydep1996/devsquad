@@ -110,3 +110,53 @@ test("the chat names the model that wrote it, or why there was none", async () =
   s = studio({ notes: true, spawn: () => run({ provider: "template", model: "template-offline", note: NOTHING_USABLE }) }); await s.ask();
   assert.ok(s.last().endsWith(`Template mode: this is example output, not AI. ${NOTHING_USABLE}`), s.last());
 });
+
+/* The terminal. The real xterm was tried by hand; this is what it writes, whom it's connected to, and which keys it sends */
+const PROMPT = "$ ", keys = { left: "\x1b[D", up: "\x1b[A", home: "\x1bOH", remove: "\x1b[3~", altB: "\x1bb", tab: "\t" };
+function terminal({ socket = false } = {}) {
+  const t = { out: "", asked: [], sockets: [], focus: 0, cleared: 0, watched: null, ids: {} }, el = () => ({ style: {}, textContent: "", value: "", focus() {}, offsetWidth: 800, innerHTML: "" });
+  const w = {
+    window: {}, console, isTermOpen: false, selectedAgentId: "apex", hasLiveDaemon: true, location: { protocol: "http:", host: "localhost:8080" }, document: { getElementById: id => t.ids[id] ??= el() }, appendTermLog() {},
+    ResizeObserver: class { constructor(f) { t.watched = f; } observe() {} }, fetch: async (url, how) => { const { command } = JSON.parse(how.body); t.asked.push(command); return { ok: true, json: async () => ({ ok: true, output: `ran ${command}` }) }; },
+    WebSocket: class { static OPEN = 1; constructor(url) { this.readyState = 0; this.sent = []; this.url = url; t.sockets.push(this); setTimeout(() => { if (this.gone) return; if (socket) { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: `hello from the server\r\n${PROMPT}` }); } else { this.readyState = 3; this.onclose?.(); } }, 5); }
+      send(x) { this.sent.push(x); } close() { this.gone = true; this.readyState = 3; } },
+  };
+  w.window.Terminal = class { loadAddon() {} open() {} write(x) { t.out += x; } writeln(x) { t.out += `${x}\n`; } onData(f) { t.type = f; } focus() { t.focus++; } clear() { t.cleared++; } };
+  w.window.FitAddon = { FitAddon: class { fit() { t.fits = (t.fits || 0) + 1; } } };
+  vm.createContext(w);
+  vm.runInContext("let xtermInstance = null, xtermFitAddon = null, termSocket = null, termReady = Promise.resolve(), termWith = '', activeTermCmdBuffer = '', termAgentId = 'apex';" +
+    ["toggleTerminal", "clearTermLogs", "openTerminalSidecar", "initXtermTerminal", "greetTerminal", "connectTerminalWebSocket", "KEY_CODES", "handleLocalTerminalInput", "sendTerminalCommand", "writeTermPrompt", "runTerminalCommandExecution"].map(own).join("\n"), w);
+  t.w = w; t.later = (ms = 25) => new Promise(f => setTimeout(f, ms)); t.plain = () => t.out.replace(/\x1b\[[0-9;]*m/g, ""); return t;
+}
+test("keys that aren't letters never get into the command", async () => {
+  const t = terminal(); t.w.openTerminalSidecar("apex"); await t.later();
+  for (const k of ["g", "i", keys.left, "t", keys.up, keys.home, " sta", keys.remove, "tus", keys.altB, keys.tab, "x", "\x7f", "\r"]) t.type(k);
+  await t.later(); assert.deepEqual(t.asked, ["git status"]); assert.match(t.plain(), /\$ git statusx\x08 \x08\nran git status\n/);
+});
+test("Ctrl+C drops what was typed", async () => {
+  const t = terminal(); t.w.openTerminalSidecar("apex"); await t.later(); for (const k of ["devsquad bl", "\x03", "help", "\r"]) t.type(k);
+  await t.later(); assert.deepEqual(t.asked, ["help"]); assert.match(t.plain(), /devsquad bl\^C\napex@devsquad:~\$ help\n/);
+});
+test("a server without a terminal of its own: one greeting, and a button runs its command there", async () => {
+  const t = terminal(); t.w.openTerminalSidecar("apex"); await t.later(); assert.equal(t.plain().split("DEVSQUAD TERMINAL").length, 2); assert.ok(t.plain().endsWith("apex@devsquad:~$ "));
+  t.w.sendTerminalCommand("git status"); await t.later(); assert.deepEqual(t.asked, ["git status"]); assert.equal(t.sockets.length, 1, "nothing to connect again"); assert.doesNotMatch(t.out, /Switched/);
+  assert.ok(t.plain().endsWith("apex@devsquad:~$ git status\nran git status\napex@devsquad:~$ "), t.plain());
+});
+test("a server with one greets by itself, and a button's command goes through it, also when it's the first thing", async () => {
+  const t = terminal({ socket: true }); t.w.sendTerminalCommand("pytest"); await t.later();
+  assert.equal(t.out, `hello from the server\r\n${PROMPT}`); assert.deepEqual([t.sockets.length, t.sockets[0].sent, t.asked], [1, ["pytest\r"], []]);
+  t.w.sendTerminalCommand("git status"); t.type("h"); await t.later(); assert.deepEqual([t.sockets.length, t.sockets[0].sent], [1, ["pytest\r", "git status\r", "h"]]);
+});
+test("another agent's terminal is another session, and the old one is over", async () => {
+  const t = terminal({ socket: true }); t.w.openTerminalSidecar("apex"); await t.later(); t.w.openTerminalSidecar("gamma_qa"); await t.later();
+  assert.deepEqual(t.sockets.map(s => [s.url.split("/").at(-1), !!s.gone]), [["apex", true], ["gamma_qa", false]]); assert.match(t.plain(), /\[Now with GAMMA_QA\]/);
+  t.sockets[1].readyState = 3; t.sockets[1].onclose?.(); t.out = ""; t.w.sendTerminalCommand("help"); await t.later(); assert.equal(t.sockets.length, 3, "a connection that broke is made again"); assert.deepEqual(t.sockets[2].sent, ["help\r"]);
+});
+test("Clear clears what's on show, the keyboard is where the text is, and the text fits", async () => {
+  const t = terminal(); t.w.openTerminalSidecar("apex"); await t.later(); assert.equal(t.focus, 1); assert.equal(t.ids.termInputRow.style.display, "none");
+  t.w.clearTermLogs(); assert.equal(t.cleared, 1); t.w.toggleTerminal(); assert.equal(t.focus, 1); t.w.toggleTerminal(); assert.equal(t.focus, 2);
+  const n = t.fits || 0; t.watched(); assert.equal(t.fits, n + 1); t.ids.xtermContainer.offsetWidth = 0; t.watched(); assert.equal(t.fits, n + 1, "nothing to fit into while it's closed");
+});
+test("without the terminal's own code the plain one works as before", () => {
+  const t = terminal(); delete t.w.window.Terminal; t.w.openTerminalSidecar("apex"); assert.notEqual(t.ids.termInputRow?.style.display, "none"); t.w.clearTermLogs(); assert.equal(t.ids.termLogs.innerHTML, "");
+});
