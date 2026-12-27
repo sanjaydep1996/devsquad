@@ -51,7 +51,7 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 - Without a graphics card the whole window is slow while the Swarm is open. In our tests, typing in the chat took about a second for each letter.
 - It shows the runs on this computer. What teammates' computers are doing isn't shown.
 - A run that begins and ends within a few seconds, or while the one before it is still being shown, only lights its room.
-- A run that is only slow says after five minutes that there's no news. So does a run that was cut off in an older version, or on a disk that keeps no locks.
+- A run that is only slow says after five minutes that there's no news. So does a run that was cut off in an older version, on another computer, or on a disk that keeps no locks.
 - A task in the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file.
 - On a phone the Swarm's place is small. Full screen shows everything.
 - With `devsquad up --fastapi` no tasks can be given. The Swarm opens there and shows runs from the command line.

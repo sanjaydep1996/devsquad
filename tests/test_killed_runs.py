@@ -23,6 +23,7 @@ except ImportError:
 from devsquad.core import alive, show
 from devsquad.core.flight_recorder import FlightRecorder
 from devsquad.core.show import runs, story
+from devsquad.core.staging import StagingDeck
 from devsquad.llm.providers import TemplateProvider
 from devsquad.runtime.relay import AutonomousRelay
 from devsquad.runtime.swarm import BugSwarm
@@ -84,6 +85,18 @@ class Killed(Project):
         self.assertLess(story(self.root, "task-1")["seconds"], 5)
         with mock.patch.object(show, "_summary", side_effect=AssertionError("read again")):
             self.assertEqual(runs(self.root)[0]["state"], "stopped")
+
+    def test_it_stays_stopped_whatever_somebody_decides_about_it_later(self):
+        """There's nothing in it to apply or to reject, but the Review Desk takes either. It never ran to its end all the same."""
+        self.kill(self.other("task-1"))
+        deck = StagingDeck(self.root)
+        for status in ("rejected", "applied"):
+            with self.subTest(status):
+                task = deck.load_task("task-1")
+                task.status = status
+                deck.save_task(task)
+                self.assertEqual(self.told("task-1"), STOPPED)
+                self.assertEqual(story(self.root, "task-1")["decision"], status)
 
     def test_a_test_that_outlives_devsquad_does_not_keep_the_run_alive(self):
         p = self.other("task-1", waits_for="test", until="RED_CHECK")
@@ -213,15 +226,15 @@ class TheLock(Project):
     @unittest.skipIf(alive.fcntl is None, "Windows has the real one")
     def test_the_way_windows_locks(self):
         """msvcrt.locking takes one byte for one handle, and refuses with EACCES. Nobody else can read a byte that's taken."""
-        real, taken = alive.fcntl, []
+        real, taken, freed = alive.fcntl, [], []
 
         def locking(fd, how, count):
-            taken.append((os.lseek(fd, 0, 1), count))
+            (freed if how == 0 else taken).append((os.lseek(fd, 0, 1), count))
             try:
-                real.flock(fd, real.LOCK_EX | real.LOCK_NB)
+                real.flock(fd, real.LOCK_UN if how == 0 else real.LOCK_EX | real.LOCK_NB)
             except BlockingIOError:
                 raise OSError(errno.EACCES, "Permission denied") from None
-        with mock.patch.object(alive, "fcntl", None), mock.patch.object(alive, "msvcrt", mock.Mock(locking=locking, LK_NBLCK=2), create=True):
+        with mock.patch.object(alive, "fcntl", None), mock.patch.object(alive, "msvcrt", mock.Mock(locking=locking, LK_NBLCK=2, LK_UNLCK=0), create=True):
             path = self.root / "a.lock"
             let_go = alive.hold(path)
             self.assertEqual(alive.held(path), True)
@@ -230,7 +243,13 @@ class TheLock(Project):
             self.assertIsNone(alive.held(path))
             path.write_text(alive.HERE)
             self.assertEqual(alive.held(path), False)
-        self.assertEqual(len(set(taken)), 1, "always the same byte")
+            # Another DevSquad asks in the same moment. It takes the lock for that, and isn't the run
+            with open(path) as asking:
+                real.flock(asking, real.LOCK_EX)
+                threading.Timer(0.01, lambda: real.flock(asking, real.LOCK_UN)).start()
+                self.assertEqual(alive.held(path), False)
+        self.assertEqual(len(set(taken) | set(freed)), 1, "always the same byte")
+        self.assertGreaterEqual(len(freed), 4, "it's freed before the file is closed: Windows may take its time otherwise")
         self.assertGreater(taken[0][0], len(alive.HERE.encode()))
 
 

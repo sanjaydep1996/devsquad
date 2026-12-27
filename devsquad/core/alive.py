@@ -23,7 +23,7 @@ except ImportError:         # Windows
 
 HERE = platform.node()      # written into the file: on another computer, in a synchronised folder, the lock says nothing
 FAR = 1 << 20               # Windows locks bytes, and nobody can read those, so it's one far behind the text
-_ASKING = threading.Lock()  # Windows knows no shared lock: two who ask at the same time would take each other for the run
+_ASKING = threading.Lock()  # Windows knows no shared lock: two who ask at the same time would take each other for the run. This is for one process
 
 
 def _take(fd: int, only_asking: bool) -> bool:
@@ -39,6 +39,14 @@ def _take(fd: int, only_asking: bool) -> bool:
         return False
 
 
+def _close(fd: int) -> None:
+    if fcntl is None:           # closing frees it too, but Windows may take its time then
+        with contextlib.suppress(OSError):
+            os.lseek(fd, FAR, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    os.close(fd)
+
+
 def hold(path: pathlib.Path) -> Callable[[], None]:
     """Holds the lock until this process is gone, or until the function it returns is called, which also removes the file.
     Where that isn't possible there's no file, and the run goes on without."""
@@ -49,7 +57,7 @@ def hold(path: pathlib.Path) -> Callable[[], None]:
 
     def let_go() -> None:
         # On Windows a file that is open can't be removed. Elsewhere it goes first, so that nobody finds it without its lock
-        steps = [lambda: os.unlink(path), lambda: os.close(fd)]
+        steps = [lambda: os.unlink(path), lambda: _close(fd)]
         for step in steps if fcntl else reversed(steps):
             with contextlib.suppress(OSError):
                 step()
@@ -81,10 +89,14 @@ def held(path: pathlib.Path) -> Optional[bool]:
     try:
         with _ASKING:
             if not _take(fd, only_asking=True):
-                return True
+                if fcntl:
+                    return True
+                time.sleep(0.03)        # and this for two: another DevSquad that only asks is done by now
+                if not _take(fd, only_asking=True):
+                    return True
             os.lseek(fd, 0, os.SEEK_SET)
             return False if os.read(fd, 1000) == HERE.encode() else None
     except OSError:
         return None
     finally:
-        os.close(fd)
+        _close(fd)

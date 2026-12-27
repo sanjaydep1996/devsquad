@@ -67,6 +67,11 @@ def _proven(task: StagedTask, events: List[Dict[str, Any]]) -> bool:
     return not ran_nothing(result) and all(e["action"] != "DEPENDENCIES_CHANGED" for e in events)
 
 
+def _no_outcome(task: Optional[StagedTask]) -> bool:
+    """A run that came to its end left a test result or a verdict."""
+    return task is not None and task.test_result is None and not task.tdd.get("verdict")
+
+
 def _summary(run_id: str, held: Optional[bool], events: List[Dict[str, Any]], deck: StagingDeck) -> Dict[str, Any]:
     """The run's id, goal, state, start, length, reason, and what a person decided about its change.
 
@@ -81,8 +86,8 @@ def _summary(run_id: str, held: Optional[bool], events: List[Dict[str, Any]], de
     if crash or status == "failed":
         state = "stopped"
         reason = crash["payload"].get("message") if crash else task.tdd.get("verdict")
-    elif status == "staged" and held is False:
-        state, reason = "stopped", KILLED
+    elif (status == "staged" and held is False) or (_no_outcome(task) and (status == "rejected" or (status == "applied" and held is False))):
+        state, reason = "stopped", KILLED       # for good, whatever a person decides about it later
     elif status == "staged":
         state = "silent" if time.time() - events[-1]["timestamp"] > SILENT_AFTER else "running"
     else:
