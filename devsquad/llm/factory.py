@@ -4,7 +4,8 @@
 """Provider factory. DevSquad only uses free AI: Ollama, another local server, or templates."""
 
 import os
-from typing import Optional
+from typing import Callable, List, Optional
+from . import endpoints, models
 from .base import BaseProvider
 from .providers import OllamaProvider, OpenAICompatibleProvider, TemplateProvider
 
@@ -12,24 +13,33 @@ from .providers import OllamaProvider, OpenAICompatibleProvider, TemplateProvide
 def get_provider(
     provider_type: Optional[str] = None,
     model: Optional[str] = None,
+    installed: Optional[Callable[[], Optional[List[models.Model]]]] = None,
 ) -> BaseProvider:
-    """Returns a free provider. Keys for paid services are never read, and paid names fall back to templates."""
-    ptype = provider_type or os.getenv("DEVSQUAD_PROVIDER")
+    """Returns a free provider. Keys for paid services are never read, and paid names fall back to templates.
 
-    if ptype == "ollama":
-        return OllamaProvider(model=model or "qwen2.5-coder:7b")
+    A model chosen by name (`model`, or DEVSQUAD_MODEL) is never replaced by another one. Without a name it's one that is installed.
+    `installed` is for callers that have already asked Ollama what it has."""
+    ptype = provider_type or os.getenv("DEVSQUAD_PROVIDER")
+    wanted = model or os.getenv("DEVSQUAD_MODEL")
+
     if ptype == "openai-compatible":
         local = OpenAICompatibleProvider(
             base_url=os.getenv("DEVSQUAD_LOCAL_LLM_URL", "http://localhost:1234/v1"),
-            model=model or "local-model",
+            model=wanted or "local-model",
         )
         return local if local.is_available() else TemplateProvider()
-    if ptype:
+    if ptype and ptype != "ollama":
         # "template", or a paid service DevSquad doesn't support
         return TemplateProvider()
 
     # Nothing requested: use Ollama if it's running, because it's free and stays on this computer
-    ollama = OllamaProvider(model=model or "qwen2.5-coder:7b")
-    if ollama.is_available():
-        return ollama
-    return TemplateProvider()
+    found = installed() if installed else models.installed(endpoints.ollama_url())
+    name = wanted or models.choose(found or [])
+    if not ptype and (found is None or not name):
+        templates = TemplateProvider()
+        templates.note = models.NOTHING_USABLE if found is not None else f"Ollama isn't running, so {wanted} can't be used. Start Ollama." if wanted else ""
+        return templates
+    ollama = OllamaProvider(model=name or models.RECOMMENDED_MODEL)
+    if found is not None and not models.there(ollama.model, found):
+        ollama.note = f"Ollama doesn't have the model {ollama.model}. Download it with: ollama pull {ollama.model}"
+    return ollama

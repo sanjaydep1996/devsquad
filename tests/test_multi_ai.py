@@ -15,15 +15,15 @@ PAID_KEYS = {"ANTHROPIC_API_KEY": "sk-ant-test", "GEMINI_API_KEY": "AIzaSyTest",
 
 class TestFreeProviders(unittest.TestCase):
     def test_default_is_free_and_local(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(OllamaProvider, "is_available", return_value=False):
+        with patch.dict(os.environ, {}, clear=True), patch("devsquad.llm.models.installed", return_value=None):
             self.assertIsInstance(get_provider(), TemplateProvider)
 
     def test_ollama_preferred_when_running(self):
-        with patch.dict(os.environ, PAID_KEYS, clear=True), patch.object(OllamaProvider, "is_available", return_value=True):
+        with patch.dict(os.environ, PAID_KEYS, clear=True), patch("devsquad.llm.models.installed", return_value=[{"name": "qwen2.5-coder:7b"}]):
             self.assertIsInstance(get_provider(), OllamaProvider)
 
     def test_paid_keys_never_pick_a_paid_service(self):
-        with patch.dict(os.environ, PAID_KEYS, clear=True), patch.object(OllamaProvider, "is_available", return_value=False):
+        with patch.dict(os.environ, PAID_KEYS, clear=True), patch("devsquad.llm.models.installed", return_value=None):
             self.assertIsInstance(get_provider(), TemplateProvider)
 
     def test_asking_for_a_paid_service_stays_free(self):

@@ -50,7 +50,7 @@ def build_replay(root: pathlib.Path, session_id: str, staging: Any = None, provi
             goal = goal or str(payload.get("goal", ""))
             steps.append(_step(i + 1, e.get("agent", ""), e.get("action", "action"), str(payload.get("message", "")),
                                float(e.get("timestamp", 0)), float(after) - float(e.get("timestamp", 0)),
-                               e.get("status", "ok"), provider, model))
+                               e.get("status", "ok"), str(payload.get("provider") or provider), str(payload.get("model") or model)))
     else:
         task = staging.load_task(session_id) if staging is not None else None
         if not task:

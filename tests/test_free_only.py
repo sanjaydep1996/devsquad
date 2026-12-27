@@ -19,7 +19,7 @@ PAID_KEYS = {"ANTHROPIC_API_KEY": "sk-ant-x", "OPENAI_API_KEY": "sk-x"}
 
 class TestFreeOnly(unittest.TestCase):
     def setUp(self):
-        p = patch.object(OllamaProvider, "is_available", return_value=False)
+        p = patch("devsquad.llm.models.installed", return_value=None)
         p.start()
         self.addCleanup(p.stop)
 
@@ -48,7 +48,7 @@ class TestFreeOnly(unittest.TestCase):
         self.assertIn(inventory["suggested_provider"], ("ollama", "template"))
 
     def test_ollama_is_used_when_running(self):
-        with patch.dict(os.environ, PAID_KEYS, clear=True), patch.object(OllamaProvider, "is_available", return_value=True):
+        with patch.dict(os.environ, PAID_KEYS, clear=True), patch("devsquad.llm.models.installed", return_value=[{"name": "qwen2.5-coder:7b"}]):
             self.assertIsInstance(get_provider(), OllamaProvider)
 
     @patch("urllib.request.urlopen")

@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_task.add_argument("--file", dest="target_file", help="Explicit target file to implement")
     p_task.add_argument("--test-file", dest="test_file", help="Explicit test file to verify")
     p_task.add_argument("--provider", choices=["ollama", "openai-compatible", "template"], help="Free AI provider (default: Ollama if running, else template)")
-    p_task.add_argument("--model", help="Model name (e.g. qwen2.5-coder:7b)")
+    p_task.add_argument("--model", help="Model to use, by name (default: DEVSQUAD_MODEL, else qwen2.5-coder:7b, else another one you have)")
 
     # up
     p_up = sub.add_parser("up", help="Launch DevSquad Studio web interface and live virtual office")
@@ -149,6 +149,8 @@ def run_task(args: argparse.Namespace) -> int:
 
     print(f"\n\033[1;36m🚀 DevSquad Autonomous Relay: '{args.goal}'\033[0m")
     print(f"• Provider: \033[1;33m{provider.provider_name}\033[0m ({provider.model})")
+    if provider.note:
+        print(f"• \033[1;33m{provider.note}\033[0m")
     print("-" * 65)
 
     def on_event(agent: str, event: str, data: dict):
@@ -446,7 +448,7 @@ def run_swarm(args: argparse.Namespace) -> int:
             return _swarm_status(team, args.json)
         provider = get_provider(provider_type=args.provider, model=args.model)
         if isinstance(provider, TemplateProvider) or not provider.is_available():
-            raise ClaimError("No AI model is running on this computer, so no card was taken. Start Ollama, or name another one with --provider.")
+            raise ClaimError(f"No card was taken. {provider.note}" if getattr(provider, "note", "") else "No AI model is running on this computer, so no card was taken. Start Ollama, or name another one with --provider.")
         return 0 if team.work(lambda folder, card: _swarm_run(folder, card, provider), lambda card, task, plan: _swarm_agree(task, plan, args.yes), lambda text: print(f"  {text}")) else 1
     except ClaimError as e:
         return fail(str(e))

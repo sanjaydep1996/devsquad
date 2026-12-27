@@ -33,6 +33,8 @@ class LLMResponse:
 class BaseProvider(ABC):
     """Abstract base class for all DevSquad LLM providers."""
 
+    note = ""   # what a person should know about this choice: why it's only templates, or that the model isn't there
+
     def __init__(self, model: str):
         self.model = model
 

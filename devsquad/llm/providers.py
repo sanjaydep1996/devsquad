@@ -11,13 +11,13 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, Optional
 from .base import BaseProvider, LLMResponse, LLMUsage
-from . import endpoints
+from . import endpoints, models
 
 
 class OllamaProvider(BaseProvider):
     """Local, private, and free provider using local Ollama daemon."""
 
-    def __init__(self, model: str = "qwen2.5-coder:7b", base_url: Optional[str] = None):
+    def __init__(self, model: str = models.RECOMMENDED_MODEL, base_url: Optional[str] = None):
         super().__init__(model=model)
         self.base_url = (base_url or endpoints.ollama_url()).rstrip("/")
 
@@ -26,12 +26,8 @@ class OllamaProvider(BaseProvider):
         return "ollama"
 
     def is_available(self) -> bool:
-        try:
-            req = urllib.request.Request(f"{self.base_url}/api/tags", method="GET")
-            with urllib.request.urlopen(req, timeout=1.5) as resp:
-                return resp.status == 200
-        except Exception:
-            return False
+        """Whether Ollama is running and has this model."""
+        return models.there(self.model, models.installed(self.base_url) or [])
 
     @staticmethod
     def _context_window(prompt: str, system: Optional[str], max_tokens: int) -> int:
@@ -74,6 +70,9 @@ class OllamaProvider(BaseProvider):
             with urllib.request.urlopen(req, timeout=endpoints.model_timeout()) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
+            said = models.own_words(e)
+            if said:
+                raise RuntimeError(f"Ollama says: {said}." + (f" Download it with: ollama pull {self.model}" if e.code == 404 else "")) from e
             raise RuntimeError(f"Ollama connection failed ({self.base_url}): {e}") from e
 
         latency_ms = (time.time() - start_time) * 1000.0

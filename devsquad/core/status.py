@@ -98,11 +98,12 @@ class StatusBoard:
 class StatusReporter:
     """Builds the answer to a status question."""
 
-    def __init__(self, staging: StagingDeck, board: StatusBoard, provider_name: str = "", model: str = ""):
+    def __init__(self, staging: StagingDeck, board: StatusBoard, provider_name: str = "", model: str = "", note: str = ""):
         self.staging = staging
         self.board = board
         self.provider_name = provider_name or ""
         self.model = model or ""
+        self.note = note or ""   # why there are only templates, or that the chosen model isn't there
 
     # ----- who and whether -----
     @staticmethod
@@ -168,7 +169,9 @@ class StatusReporter:
     def _blockers(self, tasks: List[StagedTask]) -> List[str]:
         blockers = []
         if "template" in self.provider_name.lower():
-            blockers.append("No local AI is connected. Tasks run in template mode, so the output is example files, not real work.")
+            blockers.append(f"{self.note or 'No local AI is connected.'} Tasks run in template mode, so the output is example files, not real work.")
+        elif self.note:
+            blockers.append(self.note)
         # Several tasks often fail for one reason, so each reason is reported once
         by_reason: Dict[tuple, List[str]] = {}
         for t in tasks:
@@ -200,7 +203,7 @@ class StatusReporter:
 
     def _suggestions(self, run: Optional[Dict[str, Any]], tasks: List[StagedTask], decisions: List[str]) -> List[str]:
         tips = []
-        if "template" in self.provider_name.lower():
+        if "template" in self.provider_name.lower() and not self.note:
             tips.append("Install Ollama (ollama.com) and run `ollama pull qwen2.5-coder` to get real AI output for free.")
         if any(t.status in ("tested_red", "unproven") and t.test_result and "No such file or directory: 'pytest'" in (t.test_result.failure_summary or "") for t in tasks):
             tips.append("The test runner isn't installed. Run `pip install pytest` so tests can actually run.")

@@ -1,0 +1,176 @@
+# Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.
+# Licensed under the MIT License. See LICENSE in the project root.
+
+"""DevSquad works with the models that are installed, never swaps the one a person chose, and names the one it really used."""
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import offline  # noqa: F401  (never talk to a real local model)
+    from ollama import ollama
+except ImportError:
+    from tests import offline  # noqa: F401
+    from tests.ollama import ollama
+from devsquad.cli import main
+from devsquad.core.fresh_review import FreshReviewer
+from devsquad.core.planner import Planner
+from devsquad.core.replay import build_replay
+from devsquad.core.setup_check import SetupCheck
+from devsquad.llm.factory import get_provider
+from devsquad.llm.hybrid_router import HybridModelRouter
+from devsquad.llm.providers import OllamaProvider, TemplateProvider
+from devsquad.runtime.relay import AutonomousRelay
+
+NOTHING_USABLE = "Ollama is running, but it has no model that can write code. Download one with: ollama pull qwen2.5-coder:7b"
+
+
+class TestWhichModel(unittest.TestCase):
+    def chosen(self, models, **env):
+        with ollama(models, **env):
+            p = get_provider()
+            return p.model if isinstance(p, OllamaProvider) else p.provider_name
+
+    def test_the_recommended_one_wins_when_it_is_there(self):
+        self.assertEqual(self.chosen({"qwen2.5-coder:32b": 20, "qwen2.5-coder:7b": 4.7, "llama3:70b": 40}), "qwen2.5-coder:7b")
+
+    def test_the_only_model_is_used(self):
+        self.assertEqual(self.chosen({"qwen2.5:3b": 1.9}), "qwen2.5:3b")
+
+    def test_another_coding_model_comes_before_any_other_and_the_bigger_first(self):
+        self.assertEqual(self.chosen({"llama3:70b": 40, "starcoder2:3b": 1.7, "codellama:13b": 7.4}), "codellama:13b")
+        self.assertEqual(self.chosen({"llama3:70b": 40, "devstral:24b": 14}), "devstral:24b")
+        self.assertEqual(self.chosen({"llama3:70b": 40, "library/deepseek-coder-v2:lite": 8.9}), "library/deepseek-coder-v2:lite")
+
+    def test_without_a_coding_model_the_bigger_text_model(self):
+        self.assertEqual(self.chosen({"qwen2.5:3b": 1.9, "llama3:8b": 4.7, "gemma3:1b": .8}), "llama3:8b")
+
+    def test_models_that_cannot_write_are_never_chosen(self):
+        cannot = {"nomic-embed-text:latest": .3, "mxbai-embed-large": .7, "nomic-embed-code:latest": 7.5, "bge-m3:latest": 1.2, "all-minilm:22m": .05, "qwen3-embedding:8b": 4.7,
+                  "llava:13b": 8, "llava-llama3:8b": 5.5, "me/moondream:1.8b": 1.7, "llama3.2-vision:11b": 7.9}
+        self.assertEqual(self.chosen({**cannot, "qwen2.5:3b": 1.9}), "qwen2.5:3b")
+        self.assertEqual(self.chosen(cannot), "template")
+        self.assertEqual(self.chosen({"mystery:latest": {"size": 10 ** 9, "details": {"family": "nomic-bert"}}}), "template", "its family says that it only makes numbers")
+
+    def test_a_model_that_runs_on_someone_elses_computer_is_never_taken_by_itself(self):
+        # Ollama lists its cloud models beside the installed ones. DevSquad promises that code stays on this computer
+        self.assertEqual(self.chosen({"qwen3-coder:480b-cloud": 0, "gpt-oss:cloud": 0, "far": {"size": 400, "remote_host": "https://ollama.com:443"}}), "template")
+
+    def test_an_answer_that_makes_no_sense_counts_as_no_ollama(self):
+        for nonsense in ([], {"models": 3}, {"models": [{"size": 1}, "x", {"name": 7}]}):
+            with ollama({}) as it, mock.patch.object(it, "tags", lambda: nonsense):
+                self.assertIsInstance(get_provider(), TemplateProvider, nonsense)
+
+
+class TestChosenByName(unittest.TestCase):
+    def test_a_name_is_never_replaced_by_another_model(self):
+        with ollama({"qwen2.5-coder:7b": 4.7, "llama3:8b": 4.7}, DEVSQUAD_MODEL="llama3:8b"):
+            self.assertEqual(get_provider().model, "llama3:8b")
+            self.assertEqual(get_provider(model="qwen2.5-coder:7b").model, "qwen2.5-coder:7b", "the command line comes before the setting")
+        with ollama({"qwen2.5-coder:7b": 4.7}, DEVSQUAD_MODEL="llama3:8b"):
+            p = get_provider()
+            self.assertEqual((p.provider_name, p.model), ("ollama", "llama3:8b"))
+            self.assertFalse(p.is_available())
+            with self.assertRaisesRegex(RuntimeError, r"model 'llama3:8b' not found.*ollama pull llama3:8b"):
+                p.complete("hi")
+
+    def test_a_name_without_a_tag_means_the_latest_as_it_does_for_ollama(self):
+        with ollama({"llama3:latest": 4.7}, DEVSQUAD_MODEL="llama3"):
+            self.assertTrue(get_provider().is_available())
+            self.assertEqual(get_provider().note, "")
+
+    def test_the_setting_also_names_the_model_of_another_local_server(self):
+        with mock.patch.dict(os.environ, {"DEVSQUAD_PROVIDER": "openai-compatible", "DEVSQUAD_MODEL": "my-coder"}):
+            self.assertEqual(get_provider().model, "my-coder")
+
+    def test_swarm_next_takes_no_card_for_a_model_that_is_not_there(self):
+        said = io.StringIO()
+        with ollama({"qwen2.5:3b": 1.9}), tempfile.TemporaryDirectory() as t, contextlib.redirect_stderr(said), mock.patch("devsquad.cli.Claims") as claims, mock.patch("devsquad.cli.Team") as team:
+            claims.return_value.refs.git.return_value = mock.Mock(returncode=0, stdout=t)
+            self.assertEqual(main(["swarm", "next", "--model", "llama3:8b"]), 1)
+        team.return_value.work.assert_not_called()
+        self.assertIn("ollama pull llama3:8b", said.getvalue())
+
+
+class TestWhatOllamaSays(unittest.TestCase):
+    def test_an_error_keeps_ollamas_own_words(self):
+        with ollama({"qwen2.5:3b": 1.9}) as it:
+            it.fails = (500, json.dumps({"error": "model requires more system memory (8.4 GiB) than is available (5.6 GiB)"}))
+            with self.assertRaisesRegex(RuntimeError, "requires more system memory") as e:
+                get_provider().complete("hi")
+            self.assertNotIn("ollama pull", str(e.exception))
+            it.fails = (502, "<html>Bad gateway</html>")
+            with self.assertRaisesRegex(RuntimeError, "502"):
+                get_provider().complete("hi")
+
+    def test_a_download_that_fails_does_too(self):
+        with ollama({"qwen2.5:3b": 1.9}) as it, tempfile.TemporaryDirectory() as t:
+            it.models = {}
+            with mock.patch.object(it, "answer", lambda asked: (500, json.dumps({"error": "pull model manifest: file does not exist"}))):
+                self.assertIn("file does not exist", SetupCheck(pathlib.Path(t)).pull("nosuch:1b")["error"])
+
+
+class TestTheNamesAreTrue(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / ".git").mkdir()
+
+    def test_every_task_works_with_the_model_that_is_there(self):
+        with ollama({"qwen2.5:3b": 1.9}) as it:
+            task = AutonomousRelay(get_provider(), self.root).run_task("Add a health check")
+            self.assertNotEqual(task.status, "failed")
+            self.assertEqual(set(it.asked), {"qwen2.5:3b"})
+            self.assertEqual(task.review["fresh"]["model"], "qwen2.5:3b")
+
+    def test_a_replay_names_the_model_of_its_own_run(self):
+        with ollama({"qwen2.5:3b": 1.9}):
+            task = AutonomousRelay(get_provider(), self.root).run_task("Add a health check")
+        steps = build_replay(self.root, task.task_id, provider="template", model="template-offline")["steps"]
+        self.assertEqual({(s["provider"], s["model"]) for s in steps}, {("ollama", "qwen2.5:3b")})
+
+    def test_the_setup_check_names_the_model_in_use(self):
+        with ollama({"qwen2.5:3b": 1.9, "llama3:8b": 4.7}):
+            s = SetupCheck(self.root).status()
+        self.assertEqual((s["mode"], s["ready"]), ("real AI on this computer (llama3:8b)", True))
+        coding = next(c for c in s["checks"] if c["id"] == "coding_model")
+        self.assertEqual((coding["ok"], coding["optional"], coding["pull"]), (False, True, "qwen2.5-coder:7b"))
+        self.assertIn("DevSquad uses llama3:8b", coding["fix"])
+        with ollama({"codellama:13b": 7.4}):
+            coding = next(c for c in SetupCheck(self.root).status()["checks"] if c["id"] == "coding_model")
+        self.assertEqual((coding["ok"], coding["title"]), (True, "A coding model is downloaded (codellama:13b)"))
+
+    def test_the_setup_check_asks_for_the_model_you_chose(self):
+        with ollama({"qwen2.5-coder:7b": 4.7}, DEVSQUAD_MODEL="llama3:8b"):
+            s = SetupCheck(self.root).status()
+        self.assertFalse(s["ready"])
+        self.assertNotIn("real AI", s["mode"])
+        self.assertIn("ollama pull llama3:8b", s["next_step"])
+        self.assertEqual(next(c for c in s["checks"] if c["id"] == "coding_model")["pull"], "llama3:8b")
+
+    def test_with_no_usable_model_everything_says_why(self):
+        with ollama({"nomic-embed-text:latest": .3}):
+            p, router, setup = get_provider(), HybridModelRouter().get_router_status(), SetupCheck(self.root).status()
+        self.assertEqual((p.provider_name, p.note), ("template", NOTHING_USABLE))
+        self.assertIn(NOTHING_USABLE, Planner(self.root).propose("Add dark mode", p)["note"])
+        self.assertIn(NOTHING_USABLE, FreshReviewer(p).review("Add dark mode", [])["note"])
+        self.assertEqual((router["active_runtime"], router["note"]), ("template", NOTHING_USABLE))
+        self.assertIn("template mode", setup["mode"])
+        self.assertIn("ollama pull qwen2.5-coder:7b", setup["next_step"])
+
+    def test_the_command_line_names_it_too(self):
+        said = io.StringIO()
+        with ollama({"nomic-embed-text:latest": .3}), contextlib.redirect_stdout(said), mock.patch("devsquad.cli.pathlib.Path.cwd", return_value=self.root):
+            main(["task", "Add a health check"])
+        self.assertIn(NOTHING_USABLE, said.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

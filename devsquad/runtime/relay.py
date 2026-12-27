@@ -123,7 +123,7 @@ class AutonomousRelay:
                 agent=agent,
                 action=event,
                 status="error" if event.endswith("_RED") or "FAIL" in event else "ok",
-                payload={"message": message, "goal": task.goal},
+                payload={"message": message, "goal": task.goal, "provider": str(getattr(self.provider, "provider_name", "")), "model": str(getattr(self.provider, "model", ""))},
                 diff=str(payload.get("diff", ""))[:20000],
                 file_path=payload.get("file_path"),
             )
