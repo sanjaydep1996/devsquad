@@ -22,6 +22,15 @@ DOC_TESTS = CARGO.replace("     Running unittests src/lib.rs (target/debug/deps/
 NO_FILES = "?   \tshop/cmd\t[no test files]\n"
 NPM = "\n> shop@1.0.0 test\n> {}\n\n"
 
+CHROME = "\x1b[1A\x1b[2KChrome Headless 158.0.8127.88 (Linux 0.0.0): Executed "
+CHECKS = NPM.format("mytool") + "all 3 checks are fine\n"      # a tool that nobody here knows
+
+
+def scripts(*outputs):
+    """Several packages of one project, as `npm test --workspaces` runs them one after another."""
+    return NPM.format("npm test --workspaces") + "".join(NPM.format("...").replace("shop@", f"part{i}@") + text for i, text in enumerate(outputs))
+
+
 NOTHING = {   # tool: (exit code, output)
     "node": (0, NPM.format("node --test") + NODE.format(0)),
     "node, for people": (0, "ℹ tests 0\nℹ suites 0\nℹ pass 0\nℹ fail 0\n"),
@@ -38,6 +47,15 @@ NOTHING = {   # tool: (exit code, output)
     "go, a test file without a test": (0, "ok  \tshop\t0.002s [no tests to run]\n" + NO_FILES),
     "cargo": (0, CARGO.format(0, 0) + DOC_TESTS),
     "npm without a script": (1, 'npm error Missing script: "test"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run\n'),
+    "node, a folder that isn't there": (1, "Could not find 'nothing/'\n"),
+    "ava without a file": (1, "  × Couldn’t find any files to test\n"),
+    "ava without a test": (1, '  × No tests found in test.js, make sure to import "ava" at the top of your test file\n\n  ─\n'),
+    "jasmine": (2, "Randomized with seed 77094\nStarted\n\n\nNo specs found\nFinished in 0.001 seconds\nIncomplete: No specs found\n"),
+    "tap": (1, "No test files found\n"),
+    "karma": (1, f"{CHROME}0 of 0\x1b[32m SUCCESS\x1b[39m (0 secs / 0 secs)\nTOTAL: 0 SUCCESS\n"),
+    "npm, two packages without a test": (0, scripts(NODE.format(0), "No tests found, exiting with code 0\n")),
+    "npm, one without a test and one without a script": (1, scripts(NODE.format(0) + 'npm error workspace b@1.0.0\nnpm error Missing script: "test"\n')),
+    "npm, tests after a build that talks": (0, NPM.format("npm run build && node --test") + "\n> shop@1.0.0 build\n> vite build\n\n12 modules transformed.\n" + NODE.format(0)),
     "npm 8 without a script": (1, 'npm ERR! Missing script: "test"\nnpm ERR! \n'),
     "npm 6 without a script": (1, "npm ERR! missing script: test\n"),
     "yarn without a script": (1, 'yarn run v1.22.22\nerror Command "test" not found.\ninfo Visit https://yarnpkg.com/en/docs/cli/run\n'),
@@ -62,6 +80,11 @@ SKIPPED = {   # there are tests, and not one of them ran
     "vitest, with a plan": " Test Files  1 skipped (1)\n      Tests  1 skipped | 1 todo (2)\n",
     "mocha": "\n\n  - a\n  - b\n\n  0 passing (2ms)\n  2 pending\n\n",
     "cargo": "\nrunning 1 test\ntest t ... ignored\n\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n" + DOC_TESTS,
+    "ava": "  - [skip] b\n  - [todo] c\n  ─\n\n  1 test skipped\n  1 test todo\n",
+    "jasmine": "*\n\nPending:\n\n1) c\n  Temporarily disabled with xit\n\n1 spec, 0 failures, 1 pending spec\n",
+    "tap": "TAP version 14\n1..1\n# Subtest: test/a.js\n    ok 1 - a # SKIP\n    1..1\nok 1 - test/a.js # time=5.022ms\n\n# { total: 1, pass: 0, skip: 1 }\n",
+    "karma": f"{CHROME}0 of 1 SUCCESS (0 secs / 0 secs)\n{CHROME}0 of 1 (skipped 1) SUCCESS (0.003 secs / 0 secs)\nTOTAL: 0 SUCCESS\n",
+    "npm, one skipped and one without a test": scripts("Tests:       1 skipped, 1 total\n", NODE.format(0)),
     "go -v": "=== RUN   TestA\n    x_test.go:3: no\n--- SKIP: TestA (0.00s)\nPASS\nok  \tx\t0.004s\n",
 }
 SOMETHING_PASSED = {
@@ -78,6 +101,18 @@ SOMETHING_PASSED = {
     "cargo": CARGO.format(0, 0) + CARGO.format(2, 2) + DOC_TESTS,
     "cargo, one": CARGO.format(1, 1).replace("1 tests", "1 test") + DOC_TESTS,
     "node and pytest": "# tests 0\n============ 3 passed in 0.02s ============\n",
+    "ava": "  √ a\n  ─\n\n  1 test passed\n  1 test skipped\n",
+    "ava, one that fails as it should": "  √ [expected fail] a\n  ─\n\n  1 known failure\n  1 test todo\n",
+    "jasmine": ".*\n\n2 specs, 0 failures, 1 pending spec\n",
+    "tap": "ok 1 - test/a.js # time=11.778ms\n\n# { total: 2, pass: 1, skip: 1 }\n",
+    "karma": f"{CHROME}0 of 2 SUCCESS (0 secs / 0 secs)\n{CHROME}1 of 2 (skipped 1) SUCCESS (0.004 secs / 0.002 secs)\nTOTAL: 1 SUCCESS\n",
+    "npm, node without a test beside ava": scripts(NODE.format(0), "\n  √ a\n  ─\n\n  1 test passed\n"),
+    "npm, node without a test beside a tool that nobody knows": scripts(NODE.format(0)) + CHECKS,
+    "npm, the other way round": scripts("all 3 checks are fine\n", NODE.format(0)),
+    "npm, Python without a test beside node": scripts("Ran 0 tests in 0.000s\n\nOK\n", NODE.format(3)),
+    "npm, commands that look like the names of scripts": (NPM.format("npm run lint && vitest") + "12 files are fine\n" + CHECKS.replace("mytool", "node --test")).replace("shop@1.0.0 ", ""),
+    "npm, two scripts of one package": NPM.format("npm run test:unit && npm run test:own") + "\n> shop@1.0.0 test:unit\n> node --test\n\n" + NODE.format(0) + "\n> shop@1.0.0 test:own\n> mytool\n\nall 3 checks are fine\n",
+    "cargo, a harness of its own": CARGO.format(0, 0) + "     Running tests/own.rs (target/debug/deps/own-992faeb6f6ff36dd)\n1 scenario (1 passed)\n" + DOC_TESTS,
     "pytest, one of three": "================== 1 passed, 2 skipped in 0.01s ==================\n",
     "pytest, one that fails as it should": "=================== 1 skipped, 1 xfailed in 0.02s ===================\n",
     "pytest, one that passes against its plan": "sX                                         [100%]\n1 skipped, 1 xpassed in 0.01s\n",
@@ -110,6 +145,15 @@ SOMETHING_FAILED = {   # these are the proof that a new test failed before the c
     "node, one that took too long": "# tests 2\n# suites 0\n# pass 0\n# fail 0\n# cancelled 1\n# skipped 1\n# todo 0\n",
     "jest, the code isn't there yet, beside a skipped one": "FAIL ./b.test.js\n  ● Test suite failed to run\n\nTest Suites: 1 failed, 1 skipped, 1 of 2 total\nTests:       1 skipped, 1 total\n",
     "vitest, the code isn't there yet, beside a skipped one": " FAIL  b.test.js [ b.test.js ]\nError: Cannot find module './gone'\n\n Test Files  1 failed | 1 skipped (2)\n      Tests  1 skipped (1)\n",
+    "cargo, a harness of its own": CARGO.format(0, 0) + "     Running tests/own.rs (target/debug/deps/own-992faeb6f6ff36dd)\n1 scenario (1 failed)\nerror: test failed, to rerun pass `--test own`\n",
+    "ava": "  ─\n\n  1 test failed\n  1 test skipped\n  1 test todo\n",
+    "ava, the code isn't there yet, beside a skipped one": "  × test.js exited with a non-zero exit code: 1\n  ─\n\n  1 test skipped\n  1 uncaught exception\n",
+    "jasmine": "3 specs, 1 failure, 1 pending spec\n",
+    "tap": "# { total: 2, pass: 0, fail: 1, skip: 1 }\n",
+    "karma": f"{CHROME}2 of 3 (1 FAILED) (skipped 1) (0.005 secs / 0.002 secs)\nTOTAL: 1 FAILED, 1 SUCCESS\n",
+    "karma, the code isn't there yet": f"Chrome Headless 158.0.8127.88 (Linux 0.0.0) ERROR\n  Uncaught ReferenceError: add is not defined\n{CHROME}0 of 0 ERROR (0 secs / 0 secs)\n",
+    "npm, a tool that nobody knows fails beside node without a test": scripts(NODE.format(0)) + CHECKS.replace("all 3 checks are fine", "2 of 3 checks are fine") + "npm error Lifecycle script `test` failed with error:\nnpm error code 1\n",
+    "npm, a script that fails without a word": scripts(NODE.format(0), "npm error Lifecycle script `test` failed with error:\nnpm error code 1\n"),
     "cargo beside an ignored one": "running 2 tests\ntest t ... ignored\ntest u ... FAILED\n\ntest result: FAILED. 0 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out\n\nerror: test failed, to rerun pass `--lib`\n",
     "cargo, a test that takes the program down": CARGO.format(0, 0) + "running 1 test\nerror: test failed, to rerun pass `--lib`\n\nCaused by:\n  process didn't exit successfully (signal: 6, SIGABRT: process abort signal)\n",
     "go -v beside a skipped one": "=== RUN   TestA\n--- SKIP: TestA (0.00s)\n=== RUN   TestB\n--- FAIL: TestB (0.00s)\nFAIL\nFAIL\tx\t0.003s\nFAIL\n",
@@ -172,9 +216,13 @@ class Runs(unittest.TestCase):
         self.assertIn("nothing was proven", task.tdd["verdict"])
 
     def test_there_is_nothing_to_fix_when_no_test_ran(self):
-        for tool in ("node", "npm without a script"):
-            with self.subTest(tool), self.assertRaisesRegex(ValueError, "The tests couldn't run"):
-                self.relay(NOTHING[tool]).fix_failing()
+        for says in (NOTHING["node"], (0, SKIPPED["pytest"]), (5, "============================ no tests ran in 0.01s =============================\n")):
+            with self.subTest(says), self.assertRaises(ValueError) as e:
+                self.relay(says).fix_failing()
+            self.assertEqual(str(e.exception), "No test ran, so there's nothing to fix. The project has no tests yet, or every one of them is skipped. "
+                                               "Write a test that shows what's broken, then try again.")
+        with self.assertRaisesRegex(ValueError, "The tests couldn't run: npm error Missing script"):
+            self.relay(NOTHING["npm without a script"]).fix_failing()
 
 
 if __name__ == "__main__":

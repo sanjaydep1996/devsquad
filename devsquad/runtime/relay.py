@@ -242,6 +242,9 @@ class AutonomousRelay:
             red = box.run(cmd)
             if red.exit_code == 126:
                 raise ValueError(red.output)
+            if red_outcome(red) == "not_run" and red.exit_code in (0, 5):       # 5: Python's tools, when they found none
+                raise ValueError("No test ran, so there's nothing to fix. The project has no tests yet, or every one of them is skipped. "
+                                 "Write a test that shows what's broken, then try again.")
             if red_outcome(red) == "not_run":
                 raise ValueError("The tests couldn't run: " + (red.failure_summary or red.output)[:300])
             if red.passed:

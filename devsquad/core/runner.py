@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from . import env_files, lock
+from . import env_files, lock, what_ran
 from .command_guard import CommandGuard
 
 
@@ -36,48 +36,12 @@ def scrubbed_environ() -> dict:
 
 
 NOT_RUN = (124, 126, 127, 5)   # timed out, blocked by the command guard, command not found, no tests collected
-# Not "collected 0 items": pytest prints that before a collection error, which is a real red
-# (the new test imports code that doesn't exist yet).
-NOTHING_RAN = ("NO TESTS RAN", "no tests ran")
-# What test tools say, in a line of their own, about tests that aren't there or that were skipped, some with exit code 0 and some with 1
-NO_TESTS = re.compile(r"""^[^\S\n]* (?:
-      (?:\#|ℹ)\ (?:tests\ 0\b | (?:skipped|todo)\ [1-9])                                         # node
-    | No\ tests?(?:\ files?)?\ found,\ exiting\ with | Tests:?\s.*\b[1-9]\d*\ (?:skipped|todo)\b   # jest, vitest
-    | Error:\ No\ test\ files\ found | 0\ passing\b                                               # mocha
-    | \?\s+\S+\s+\[no\ test\ files\] | ok\s+\S+\s.*\[no\ tests\ to\ run\] | ---\ SKIP:             # go, the last one only with -v
-    | running\ 0\ tests\b | test\ result:\ ok\..*\b[1-9]\d*\ ignored\b                              # cargo
-    | (?:=+\ )?(?:\d+\ [a-z]+,\ )*[1-9]\d*\ skipped\b.*\ in\ [\d.]+s\b | every\ test\ skipped         # pytest, and unittest: see below
-    | (?:npm\ (?:ERR!|error)|×)\ missing\ script:\ "?test\b | error\ Command\ "test"\ not\ found     # npm and pnpm, yarn
-    | "?Error:\ no\ test\ specified                                                              # what npm writes into a new project
-    )""", re.MULTILINE | re.VERBOSE | re.IGNORECASE)
-# Such lines also stand beside tests that passed or failed: one package of many has none, some were skipped, or another tool ran them.
-# A test that fails as it was expected to is one that ran
-SOME_TESTS = re.compile(r"""^[^\S\n]* (?:
-      (?:\#|ℹ)\ (?:pass|fail|cancelled)\s+[1-9]
-    | Tests:?\s.*\b[1-9]\d*\ (?:passed|failed)\b                                                # jest, vitest
-    | (?:=+\ )?(?:\d+\ [a-z]+,\ )*[1-9]\d*\ (?:(?:subtests\ )?(?:passed|failed)|xfailed|xpassed|errors?|passing|failing)\b    # pytest, mocha
-    | ok\s+\S+\s+(?:[\d.]+s|\(cached\))(?!.*\[no\ tests\ to\ run\]) | (?:---\ )?FAIL\b | ---\ PASS:
-    | test\ result:.*\b[1-9]\d*\ (?:passed|failed)\b | error:\ test\ failed\b                      # cargo, the last one also when a test took the program down
-    | Ran\ [1-9]\d*\ tests?\b
-    )""", re.MULTILINE | re.VERBOSE)
-COLOURS = re.compile(r"\x1b\[[0-9;]*m")
-# unittest counts skipped tests as tests that ran, but not the ones of a class that was skipped as a whole. So the numbers alone don't say whether one passed:
-# the row of dots above them does, or the word ok
-UNITTEST_SKIPS = re.compile(r"^Ran (\d+) tests? in .*\n\s*^OK \(skipped=(\d+)\)", re.MULTILINE)
-UNITTEST_PASS = re.compile(r"^[.s]*\.[.s]*$|\.\.\. ok$", re.MULTILINE)
 
 
 def ran_nothing(result: "TestRunResult") -> bool:
-    """True when not a single test passed or failed: there was none, or every one was skipped. Python 3.10 and 3.11 report 'Ran 0 tests ... OK'
-    with exit code 0, so an empty run would otherwise count as a pass."""
-    out = COLOURS.sub("", result.output or "")
-    if result.exit_code in NOT_RUN or any(m in out for m in NOTHING_RAN) or re.search(r"^Ran 0 tests\b", out, re.MULTILINE):
-        return True
-    if not UNITTEST_PASS.search(out):
-        out = UNITTEST_SKIPS.sub(lambda m: "every test skipped" if int(m[2]) >= int(m[1]) else m[0], out)
-    if re.search(r"^=== RUN ", out, re.MULTILINE):      # go says "ok" also when every test was skipped, but with -v it names each one
-        out = re.sub(r"^ok\s.*", "", out, flags=re.MULTILINE)
-    return NO_TESTS.search(out) is not None and SOME_TESTS.search(out) is None
+    """True when not a single test passed or failed. Python 3.10 and 3.11 report 'Ran 0 tests ... OK' with exit code 0,
+    so an empty run would otherwise count as a pass."""
+    return result.exit_code in NOT_RUN or what_ran.nothing(result.output or "")
 
 
 def green(result: "TestRunResult") -> bool:
