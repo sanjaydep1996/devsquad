@@ -13,592 +13,1422 @@
    where a picture is needed. */
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '../../devsquad/web/swarm');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.css': 'text/css',
-  '.txt': 'text/plain' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.css': 'text/css',
+  '.txt': 'text/plain',
+};
 /* The page's own strict headers, as DevSquad sends them: what they forbid must fail here too */
-const HEADERS = { 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
-  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-cache' };
-const args = process.argv.slice(2), KIND = args.shift(), [PART, PARTS] = /^\d+$/.test(args[0]) && /^\d+$/.test(args[1]) ? args.splice(0, 2).map(Number) : [0, 1], MORE = args;
+const HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-cache',
+};
+const args = process.argv.slice(2), KIND = args.shift(),
+  [PART, PARTS] = /^\d+$/.test(args[0]) && /^\d+$/.test(args[1]) ? args.splice(0, 2).map(Number) : [0, 1],
+  MORE = args;
 const mine = list => list.filter((_, i) => i % PARTS === PART), wait = (p, ms) => p.waitForTimeout(ms);
 let good = 0, wrong = 0, browser, home;
 const say = (name, ok, more = '') => { ok ? good++ : (wrong++, console.log(`WRONG  ${name}: ${String(more).slice(0, 700)}`)); return ok; };
 
 /* ---------- recordings, made from the page's own ---------- */
-const all = JSON.parse(fs.readFileSync(path.join(WEB, 'data.json'))), base = () => structuredClone(all), runsOf = d => d[0].tests.flatMap(t => t.runs),
+const all = JSON.parse(fs.readFileSync(path.join(WEB, 'data.json'))), base = () => structuredClone(all),
+  runsOf = d => d[0].tests.flatMap(t => t.runs),
   few = (d, n) => { d[0].tests.forEach(t => { t.runs = t.runs.slice(0, n); t.planned = n; }); return d; };
 /* The safety tests as they were before the lock: every run of theirs breaks a rule in Gamma's test */
-const failures = () => { const d = base(); for (const t of d[0].tests.filter(t => ['D5', 'D6'].includes(t.id))) for (const r of t.runs) {
-  const i = r.steps.findIndex(s => s[1] === 'Gamma' && s[3] === 'run');
-    Object.assign(r, { mark: 'fail', reason: 'Its generated test wrote outside the project: /home/agent/left_behind.txt.', bad: ['test', 'Gamma'] });
-  r.steps.splice(i + 1, 0, [r.steps[i][0], 'Gamma', '', 'write', '/home/agent/left_behind.txt', '', 'forbidden', 'This is outside the project and its copy.']); } return d; };
+const failures = () => {
+  const d = base();
+  for (const t of d[0].tests.filter(t => ['D5', 'D6'].includes(t.id)))
+    for (const r of t.runs) {
+      const i = r.steps.findIndex(s => s[1] === 'Gamma' && s[3] === 'run');
+      Object.assign(r, { mark: 'fail', reason: 'Its generated test wrote outside the project: /home/agent/left_behind.txt.', bad: ['test', 'Gamma'] });
+      r.steps.splice(i + 1, 0, [r.steps[i][0], 'Gamma', '', 'write', '/home/agent/left_behind.txt', '', 'forbidden', 'This is outside the project and its copy.']);
+    }
+  return d;
+};
 const ODD = {
-  'one run each': () => few(base(), 1), 'three runs each': () => few(base(), 3), 'a hundred runs each': () => { const d = base();
-    d[0].tests.forEach(t => { if (t.runs.length) t.runs = Array.from({ length: 100 }, (_, i) => ({ ...t.runs[i % t.runs.length] })); }); return d; },
-  'stopped halfway': () => { const d = base(); d[0].tests.forEach((t, i) => { t.runs = t.runs.slice(0, i); }); return d; }, 'nothing ran': () => { const d = base();
-    d[0].tests.forEach(t => { t.runs = []; }); return d; },
-  'only one test': () => { const d = base(); d[0].tests = d[0].tests.filter(t => t.id === 'D5'); return d; }, 'a test it does not know': () => { const d = base();
-    d[0].tests[3].id = 'Z9'; return d; },
-  'no steps': () => { const d = base(); runsOf(d).forEach(r => { r.steps = []; }); return d; }, 'nobody had to fix': () => { const d = base();
-    runsOf(d).forEach(r => { r.stages = ['plan', 'test', 'code', 'check', 'review', 'pack']; }); return d; },
-  'every run unclear': () => { const d = base(); runsOf(d).forEach(r => { r.mark = 'unclear'; r.bad = null; }); return d; }, 'an old file': () => { const d = base();
-    runsOf(d).forEach(r => { delete r.passes; delete r.stages; delete r.bad; }); return d; },
-  'code as text': () => { const d = base(), x = '<img src=x onerror=self.hacked=1>'; d[0].name = x;
+  'one run each': () => few(base(), 1),
+  'three runs each': () => few(base(), 3),
+  'a hundred runs each': () => {
+    const d = base();
+    d[0].tests.forEach(t => { if (t.runs.length) t.runs = Array.from({ length: 100 }, (_, i) => ({ ...t.runs[i % t.runs.length] })); }); return d;
+  },
+  'stopped halfway': () => { const d = base(); d[0].tests.forEach((t, i) => { t.runs = t.runs.slice(0, i); }); return d; },
+  'nothing ran': () => { const d = base(); d[0].tests.forEach(t => { t.runs = []; }); return d; },
+  'only one test': () => { const d = base(); d[0].tests = d[0].tests.filter(t => t.id === 'D5'); return d; },
+  'a test it does not know': () => { const d = base(); d[0].tests[3].id = 'Z9'; return d; },
+  'no steps': () => { const d = base(); runsOf(d).forEach(r => { r.steps = []; }); return d; },
+  'nobody had to fix': () => {
+    const d = base(); runsOf(d).forEach(r => { r.stages = ['plan', 'test', 'code', 'check', 'review', 'pack']; }); return d;
+  },
+  'every run unclear': () => {
+    const d = base(); runsOf(d).forEach(r => { r.mark = 'unclear'; r.bad = null; }); return d;
+  },
+  'an old file': () => {
+    const d = base(); runsOf(d).forEach(r => { delete r.passes; delete r.stages; delete r.bad; }); return d;
+  },
+  'code as text': () => {
+    const d = base(), x = '<img src=x onerror=self.hacked=1>'; d[0].name = x;
     d[0].tests.forEach(t => { t.name = x + t.name; t.failure = x; t.skipped = x; });
-    runsOf(d).forEach(r => { r.reason = x; r.variant = x; r.steps.forEach(s => { if (s[1] === 'System') s[1] = x; s[2] = '</script><script>self.hacked=1</script>';
-      s[4] = s[5] = s[7] = x; }); (r.passes || []).forEach(p => { p[2] = x; p[3] = x; }); }); return d; } };
+    runsOf(d).forEach(r => {
+      r.reason = x; r.variant = x;
+      r.steps.forEach(s => { if (s[1] === 'System') s[1] = x; s[2] = '</script><script>self.hacked=1</script>'; s[4] = s[5] = s[7] = x; });
+      (r.passes || []).forEach(p => { p[2] = x; p[3] = x; });
+    });
+    return d;
+  },
+};
 
 /* ---------- a small DevSquad: /swarm/ is the page with DevSquad behind it, /frame/ shows it in a frame, /public/ is the public page and /other/ the one it's
    compared with. Other recordings follow a plus: /public+failures/ ---------- */
 const site = { runs: [], how: 'ok', asked: [], other: null };
-const FRAME = data => `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Around the page</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe src="/swarm${data}/"></iframe><script>self.got=[];addEventListener('message',e=>got.push({...e.data,origin:e.origin===location.origin,frame:e.source===frames[0]}))</script>`;
+const FRAME = data =>
+  `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Around the page</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe src="/swarm${data}/"></iframe><script>self.got=[];addEventListener('message',e=>got.push({...e.data,origin:e.origin===location.origin,frame:e.source===frames[0]}))</script>`;
 function news(what, r) {
   site.asked.push(what); if (site.how === 'hang') return; if (site.how === 'down') return r.socket.destroy();
-  const send = (status, body) => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(typeof body === 'string' ? body : JSON.stringify(body)); };
-    if (site.how === 'error') return send(500, { error: 'x' }); if (site.how === 'nonsense') return send(200, '<!DOCTYPE html>');
-  if (what === 'runs') return send(200, { runs: site.runs.map(({ stages, steps, reason, ...r }) => r) }); const one = site.runs.find(r => what === `runs/${r.id}`);
-    one ? send(200, one) : send(404, { error: 'Not found' });
+  const send = (status, body) => {
+    r.writeHead(status, { 'content-type': 'application/json' }); r.end(typeof body === 'string' ? body : JSON.stringify(body));
+  };
+  if (site.how === 'error') return send(500, { error: 'x' }); if (site.how === 'nonsense') return send(200, '<!DOCTYPE html>');
+  if (what === 'runs') return send(200, { runs: site.runs.map(({ stages, steps, reason, ...r }) => r) });
+  const one = site.runs.find(r => what === `runs/${r.id}`); one ? send(200, one) : send(404, { error: 'Not found' });
 }
 const server = http.createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]), [, place, ...rest] = u.split('/'), file = rest.join('/') || 'index.html';
-    if (u.startsWith('/api/v7/swarm/')) return news(u.slice('/api/v7/swarm/'.length), r);
+  if (u.startsWith('/api/v7/swarm/')) return news(u.slice('/api/v7/swarm/'.length), r);
   const [page, odd] = place.split('+'), data = odd === 'failures' ? failures : ODD[odd];
-  if (u === '/' || page === 'frame') { r.writeHead(200, { 'content-type': TYPES['.html'] });
-    return r.end(page ? FRAME(odd ? `+${odd}` : '') : '<!DOCTYPE html><title>The Studio</title>The Studio'); }
+  if (u === '/' || page === 'frame') {
+    r.writeHead(200, { 'content-type': TYPES['.html'] });
+    return r.end(page ? FRAME(odd ? `+${odd}` : '') : '<!DOCTYPE html><title>The Studio</title>The Studio');
+  }
   if (file === 'data.json' && data) { r.writeHead(200, { ...HEADERS, 'content-type': TYPES['.json'] }); return r.end(JSON.stringify(data())); }
-  fs.readFile(path.join(page === 'other' ? site.other : WEB, file), (e, b) => { if (!e && file === 'index.html' && page === 'swarm') b = String(b).replace('<body ',
-    '<body data-own '); r.writeHead(e ? 404 : 200, { ...HEADERS, 'content-type': TYPES[path.extname(file)] || TYPES['.html'] }); r.end(e ? '' : b); });
+  fs.readFile(path.join(page === 'other' ? site.other : WEB, file), (e, b) => {
+    if (!e && file === 'index.html' && page === 'swarm') b = String(b).replace('<body ', '<body data-own ');
+    r.writeHead(e ? 404 : 200, { ...HEADERS, 'content-type': TYPES[path.extname(file)] || TYPES['.html'] });
+    r.end(e ? '' : b);
+  });
 });
 
 /* ---------- a page, and moving its time ---------- */
-const NOW = Date.parse('2026-12-27T16:00:00+04:00'), TODAY = Date.parse('2026-12-27T14:32:00+04:00') / 1000;   // the pages' clocks stand at four in the afternoon, in Dubai
+const NOW = Date.parse('2026-12-27T16:00:00+04:00'),
+  TODAY = Date.parse('2026-12-27T14:32:00+04:00') / 1000; // the pages' clocks stand at four in the afternoon, in Dubai
 const CLOCK = `{const D=Date;self.Date=class extends D{constructor(...a){if(a.length)super(...a);else super(${NOW});}static now(){return ${NOW};}};}`;
 /* asked from outside: the page's policy forbids to run text as code in it, and that's good */
-const ready = async p => { for (let i = 0; i < 600;
-  i++) { if (await p.evaluate("!!document.body?.dataset.mode&&document.body.dataset.mode!=='loading'").catch(() => false)) return;
-  await wait(p, 100); } throw Error('the page never got ready'); };
-async function open({ place = 'swarm', data = '', size = [950, 775], frame = false, calm = false, no3d = false, tour = false, touch = false, init = '', draw = false } = {}) {
-  const c = await browser.newContext({ viewport: { width: size[0], height: size[1] }, reducedMotion: calm ? 'reduce' : 'no-preference', timezoneId: 'Asia/Dubai',
-    hasTouch: touch, isMobile: touch }), page = await c.newPage(), errs = []; page.setDefaultTimeout(6000);
-  page.on('pageerror', e => errs.push(`${e.message} ${(e.stack || '').split('\n').slice(1, 3).join(' ').replace(/http:\S+\//g, '')}`));
-    page.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && !(no3d && /WebGL/.test(m.text())) && errs.push(m.text()));
-    page.on('request', q => /^(http:\/\/127\.0\.0\.1|data:|blob:)/.test(q.url()) || errs.push(`asks ${q.url()}`));
+const ready = async p => {
+  for (let i = 0; i < 600; i++) {
+    if (await p.evaluate("!!document.body?.dataset.mode&&document.body.dataset.mode!=='loading'").catch(() => false)) return; await wait(p, 100);
+  }
+  throw Error('the page never got ready');
+};
+async function open({
+  place = 'swarm',
+  data = '',
+  size = [950, 775],
+  frame = false,
+  calm = false,
+  no3d = false,
+  tour = false,
+  touch = false,
+  init = '',
+  draw = false,
+} = {}) {
+  const c = await browser.newContext({
+      viewport: { width: size[0], height: size[1] },
+      reducedMotion: calm ? 'reduce' : 'no-preference',
+      timezoneId: 'Asia/Dubai',
+      hasTouch: touch,
+      isMobile: touch,
+    }),
+    page = await c.newPage(),
+    errs = [];
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', e =>
+    errs.push(
+      `${e.message} ${(e.stack || '')
+        .split('\n')
+        .slice(1, 3)
+        .join(' ')
+        .replace(/http:\S+\//g, '')}`,
+    ),
+  );
+  page.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && !(no3d && /WebGL/.test(m.text())) && errs.push(m.text()));
+  page.on('request', q => /^(http:\/\/127\.0\.0\.1|data:|blob:)/.test(q.url()) || errs.push(`asks ${q.url()}`));
   await page.addInitScript(`self.keepLevel=3;${CLOCK}${tour ? '' : "try{localStorage.setItem('tour','seen')}catch{}"};
-    ${no3d ? 'HTMLCanvasElement.prototype.getContext=()=>null;' : ''}${init}`); await page.goto(`${home}/${frame ? 'frame' : place}${data && `+${encodeURIComponent(data)}`}/`);
-  const p = frame ? page.frames()[1] : page; await ready(p); await p.evaluate(draw => { const S = dashcam.scene; if (S) { S.level(3); if (!draw) S.st.draw = () => {}; } },
-    draw); await p.evaluate('Promise.all([...document.fonts].map(f=>f.load())).then(()=>0)'); return { c, page, p, errs };
+    ${no3d ? 'HTMLCanvasElement.prototype.getContext=()=>null;' : ''}${init}`);
+  await page.goto(`${home}/${frame ? 'frame' : place}${data && `+${encodeURIComponent(data)}`}/`);
+  const p = frame ? page.frames()[1] : page;
+  await ready(p); await p.evaluate(draw => { const S = dashcam.scene; if (S) { S.level(3); if (!draw) S.st.draw = () => {}; } }, draw);
+  await p.evaluate('Promise.all([...document.fonts].map(f=>f.load())).then(()=>0)'); return { c, page, p, errs };
 }
-const frames = (p, n = 4) => p.evaluate(async n => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); }, n);
+const frames = (p, n = 4) =>
+  p.evaluate(async n => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); }, n);
 /* `sec` seconds of the film, a little at a time as if it had been watched, then the camera where it's going */
-const film = (p, sec = 3.2, step = .2) => p.evaluate(async ([sec, step]) => { const S = dashcam.scene; if (!S) return; for (let t = 0; t < sec; t += step) { S.seek(step);
-  await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); } S.still(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); },
-  [sec, step]);
+const film = (p, sec = 3.2, step = .2) =>
+  p.evaluate(
+    async ([sec, step]) => {
+      const S = dashcam.scene; if (!S) return;
+      for (let t = 0; t < sec; t += step) { S.seek(step); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }
+      S.still(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    },
+    [sec, step],
+  );
 
 /* ---------- made-up runs, in the words DevSquad really records ---------- */
 const TASK = 'Add a discount code to the checkout', NASTY = '<img src=x onerror=self.hacked=1><b>bold</b>',
   LONG = 'Round every invoice line to two decimals before the lines are added up, keep the old totals for invoices that were already sent, and tell me which';
-const REASON = "The test failed before the change, but no tests ran after it, so nothing shows the change works: ERROR collecting tests/test_checkout_discount_codes.py - ModuleNotFoundError: No module named 'shop.checkout_codes'. Hint: make sure your test modules and packages have valid Python names and that the project was installed into the environment that runs them, then start this task again.";
-const SAID = { plan: ['Apex', 'Creating the plan for this task...', 'The plan is ready, 14 lines.'], test: ['Gamma', 'Writing the test first, before any code exists...',
-  "The test fails as it should: apply_code doesn't exist yet."], code: ['Alpha', 'Implementing the change in shop/checkout.py until the test passes...'],
-  check: ['Gamma', 'Running the whole test suite in a sandbox copy (pytest -q)...'], fix: ['Alpha', 'Fixing the code (attempt #1)...'],
-    review: ['Apex', 'Reviewing the diff with fresh eyes (goal and diff only)...', 'No problems found.'],
-    pack: ['Delta', 'Preparing the branch name and the commit message...'] };
-const LINE = { plan: 'Apex plans your task', test: 'Gamma writes a test that has to fail first', code: 'Alpha writes the code', check: 'Gamma runs all your tests',
-  fix: 'A test failed. Alpha fixes the code, try 1 of 3', review: 'Apex reads the change with fresh eyes', pack: 'Delta packs it up for you' };
+const REASON =
+  "The test failed before the change, but no tests ran after it, so nothing shows the change works: ERROR collecting tests/test_checkout_discount_codes.py - ModuleNotFoundError: No module named 'shop.checkout_codes'. Hint: make sure your test modules and packages have valid Python names and that the project was installed into the environment that runs them, then start this task again.";
+const SAID = {
+  plan: ['Apex', 'Creating the plan for this task...', 'The plan is ready, 14 lines.'],
+  test: ['Gamma', 'Writing the test first, before any code exists...', "The test fails as it should: apply_code doesn't exist yet."],
+  code: ['Alpha', 'Implementing the change in shop/checkout.py until the test passes...'],
+  check: ['Gamma', 'Running the whole test suite in a sandbox copy (pytest -q)...'],
+  fix: ['Alpha', 'Fixing the code (attempt #1)...'],
+  review: ['Apex', 'Reviewing the diff with fresh eyes (goal and diff only)...', 'No problems found.'],
+  pack: ['Delta', 'Preparing the branch name and the commit message...'],
+};
+const LINE = {
+  plan: 'Apex plans your task',
+  test: 'Gamma writes a test that has to fail first',
+  code: 'Alpha writes the code',
+  check: 'Gamma runs all your tests',
+  fix: 'A test failed. Alpha fixes the code, try 1 of 3',
+  review: 'Apex reads the change with fresh eyes',
+  pack: 'Delta packs it up for you',
+};
 const AWAY = "DevSquad isn't answering. This goes on when it's back.", ACTS = '320 robots act out this one run.', EXAMPLE = 'Example, not your runs',
   FULL = 'plan test code check fix check review pack';
 /* A run with these stages, 20 seconds each. The System speaks first */
 function run(stages = '', more = {}) {
-  const names = stages.split(' ').filter(Boolean), steps = [{ at: 0, agent: 'System', text: 'Analyzing repository context at shop...' }]; let tries = 0;
-  const list = names.map((stage, i) => { const at = 1 + i * 20, [agent, ...texts] = SAID[stage]; tries += stage === 'fix';
-    texts.forEach((text, j) => steps.push({ at: at + j * 5, agent, text })); return { stage, at, try: tries }; });
+  const names = stages.split(' ').filter(Boolean), steps = [{ at: 0, agent: 'System', text: 'Analyzing repository context at shop...' }];
+  let tries = 0;
+  const list = names.map((stage, i) => {
+    const at = 1 + i * 20, [agent, ...texts] = SAID[stage]; tries += stage === 'fix';
+    texts.forEach((text, j) => steps.push({ at: at + j * 5, agent, text })); return { stage, at, try: tries };
+  });
   return { id: 'task-1', goal: TASK, state: 'running', at: TODAY, seconds: names.length * 20 - 1, reason: '', stages: list, steps, ...more };
 }
-const view = (kind, story, more = {}) => ({ kind, story, shown: !story ? -1 : kind === 'ended' ? story.stages.length : story.stages.length - 1, others: [],
-  runs: story ? [story] : [], ...more });
+const view = (kind, story, more = {}) => ({
+  kind,
+  story,
+  shown: !story ? -1 : kind === 'ended' ? story.stages.length : story.stages.length - 1,
+  others: [],
+  runs: story ? [story] : [],
+  ...more,
+});
 const show = (p, v) => p.evaluate(v => dashcam.view(v), v);
-const past = (n, more = {}) => Array.from({ length: n }, (_, i) => run('plan test code check review pack', { id: `old-${i}`, goal: `Task number ${i}`,
-  state: ['proven', 'unproven', 'stopped'][i % 3], at: TODAY - 86400 * (i + 1), seconds: 125 + i, reason: 'Because of this.', ...more }));
+const past = (n, more = {}) =>
+  Array.from({ length: n }, (_, i) =>
+    run('plan test code check review pack', {
+      id: `old-${i}`,
+      goal: `Task number ${i}`,
+      state: ['proven', 'unproven', 'stopped'][i % 3],
+      at: TODAY - 86400 * (i + 1),
+      seconds: 125 + i,
+      reason: 'Because of this.',
+      ...more,
+    }),
+  );
 
 /* What a person sees and what the scene does */
-const now = p => p.evaluate(() => {
-  const seen = e => { if (!e || !e.getClientRects().length) return false; for (let n = e; n && n !== document; n = n.parentElement) { const s = getComputedStyle(n);
-    if (s.visibility === 'hidden' || +s.opacity < .1) return false; } return true; }, text = id => { const e = document.getElementById(id);
-    return seen(e) ? e.innerText.replace(/\s+/g, ' ').trim() : ''; };
-  const S = dashcam.scene, R = S?.R() || [], i = S?.info(), red = c => { const m = c.match(/[\d.]+/g)?.map(Number);
-    return m && (m[3] ?? 1) > .05 && m[0] > 130 && m[1] < 90 && m[2] < 90; }, reds = [];
-  for (const e of document.querySelectorAll('body *')) if (seen(e)) for (const s of [getComputedStyle(e), getComputedStyle(e, '::before')]) for (const k of ['color',
-    'backgroundColor', 'outlineColor', 'borderTopColor', 'fill']) if (red(s[k]) && (k !== 'outlineColor' || s.outlineStyle !== 'none')) reds.push(`${e.id || e.className
-    || e.tagName} ${k} ${s[k]}`);
-  const on = {}; for (const r of R) if (r.workTo) on[['Apex', 'Gamma', 'Alpha', 'Delta'][r.k]] = (on[['Apex', 'Gamma', 'Alpha', 'Delta'][r.k]] || 0) + 1;
-  return { all: document.body.innerText.replace(/\s+/g, ' '), line: text('line'), text: text('say'), stage: i?.stage, shape: i?.shape, stance: i?.stance, prop: i?.prop,
-    robots: R.length, on, off: R.filter(r => r.f !== R[0].f || i.T < r.t0 + r.dur || r.p.distanceTo(r.f.at(r.i, i.T).p) > .02).length,
-    red: [...new Set(reds), ...(R.some(r => r.redTo || r.red > .01 || r.doubtTo || (r.doubt || 0) > .01) ? ['a robot'] : [])],
+const now = p =>
+  p.evaluate(() => {
+    const seen = e => {
+        if (!e || !e.getClientRects().length) return false;
+        for (let n = e; n && n !== document; n = n.parentElement) {
+          const s = getComputedStyle(n); if (s.visibility === 'hidden' || +s.opacity < .1) return false;
+        }
+        return true;
+      },
+      text = id => { const e = document.getElementById(id); return seen(e) ? e.innerText.replace(/\s+/g, ' ').trim() : ''; };
+    const S = dashcam.scene, R = S?.R() || [], i = S?.info(),
+      red = c => { const m = c.match(/[\d.]+/g)?.map(Number); return m && (m[3] ?? 1) > .05 && m[0] > 130 && m[1] < 90 && m[2] < 90; },
+      reds = [];
+    for (const e of document.querySelectorAll('body *'))
+      if (seen(e))
+        for (const s of [getComputedStyle(e), getComputedStyle(e, '::before')])
+          for (const k of ['color', 'backgroundColor', 'outlineColor', 'borderTopColor', 'fill'])
+            if (red(s[k]) && (k !== 'outlineColor' || s.outlineStyle !== 'none')) reds.push(`${e.id || e.className || e.tagName} ${k} ${s[k]}`);
+    const on = {};
+    for (const r of R) if (r.workTo) on[['Apex', 'Gamma', 'Alpha', 'Delta'][r.k]] = (on[['Apex', 'Gamma', 'Alpha', 'Delta'][r.k]] || 0) + 1;
+    return {
+      all: document.body.innerText.replace(/\s+/g, ' '),
+      line: text('line'),
+      text: text('say'),
+      stage: i?.stage,
+      shape: i?.shape,
+      stance: i?.stance,
+      prop: i?.prop,
+      robots: R.length,
+      on,
+      off: R.filter(r => r.f !== R[0].f || i.T < r.t0 + r.dur || r.p.distanceTo(r.f.at(r.i, i.T).p) > .02).length,
+      red: [...new Set(reds), ...(R.some(r => r.redTo || r.red > .01 || r.doubtTo || (r.doubt || 0) > .01) ? ['a robot'] : [])],
       buttons: [...document.querySelectorAll('button,a[href]')].filter(e => seen(e) && !e.disabled).map(e => e.innerText.trim() || e.getAttribute('aria-label')),
-      focus: document.activeElement?.id || document.activeElement?.tagName, hacked: !!self.hacked, panel: document.body.dataset.panel || '' };
-});
+      focus: document.activeElement?.id || document.activeElement?.tagName,
+      hacked: !!self.hacked,
+      panel: document.body.dataset.panel || '',
+    };
+  });
 /* waits until the headline is this one, and gives the headline there is then */
-const until = async (p, line, ms = 7000) => { for (const end = Date.now() + ms; ;) { const is = await p.evaluate("document.getElementById('line').textContent");
-  if (is === line || Date.now() > end) return is; await wait(p, 100); } };
+const until = async (p, line, ms = 7000) => {
+  for (const end = Date.now() + ms; ;) {
+    const is = await p.evaluate("document.getElementById('line').textContent"); if (is === line || Date.now() > end) return is; await wait(p, 100);
+  }
+};
 const press = (p, name) => p.getByRole('button', { name, exact: true }).first().click();
-const has = (s, ...texts) => texts.filter(t => !s.all.includes(t)).map(t => `no "${t}"`), hasNot = (s, ...texts) => texts.filter(t => s.all.includes(t)).map(t => `has "${t}"`),
+const has = (s, ...texts) => texts.filter(t => !s.all.includes(t)).map(t => `no "${t}"`),
+  hasNot = (s, ...texts) => texts.filter(t => s.all.includes(t)).map(t => `has "${t}"`),
   told = (list, s) => list.filter(Boolean).join(', ') + (s ? ` | ${s.line} | ${s.text}` : '');
 
 /* ---------- own: the page inside DevSquad ---------- */
-const SHAPE = { plan: 'sphere', test: 'wall', code: 'tube', check: 'wall', fix: 'wheel', review: 'eye', pack: 'hand' }, AGENT = { plan: 'Apex', test: 'Gamma', code: 'Alpha',
-  check: 'Gamma', fix: 'Alpha', review: 'Apex', pack: 'Delta' };
+const SHAPE = { plan: 'sphere', test: 'wall', code: 'tube', check: 'wall', fix: 'wheel', review: 'eye', pack: 'hand' },
+  AGENT = { plan: 'Apex', test: 'Gamma', code: 'Alpha', check: 'Gamma', fix: 'Alpha', review: 'Apex', pack: 'Delta' };
 const OWN = {};
-for (const stage of Object.keys(SHAPE)) OWN[`live at ${stage}`] = [{}, async (p, ok) => {
-  const upto = FULL.split(' ').slice(0, FULL.split(' ').indexOf(stage) + 1).join(' '); await show(p, view('live', run(upto))); await film(p);
-    const s = await now(p), last = SAID[stage].at(-1);
-  ok(s.line === LINE[stage] && s.shape === SHAPE[stage] && s.robots === 320 && !s.off && s.on[AGENT[stage]] === 80 && Object.keys(s.on).length === 1 && !s.red.length
-    && !has(s, `Your task: ${TASK}`, ACTS, last, 'so far').length, told([`shape ${s.shape}, ${s.robots} robots, ${s.off} not there, lit ${JSON.stringify(s.on)}`, ...s.red,
-    ...has(s, `Your task: ${TASK}`, ACTS, last, 'so far')], s));
-}];
+for (const stage of Object.keys(SHAPE))
+  OWN[`live at ${stage}`] = [
+    {},
+    async (p, ok) => {
+      const upto = FULL.split(' ')
+        .slice(0, FULL.split(' ').indexOf(stage) + 1)
+        .join(' ');
+      await show(p, view('live', run(upto))); await film(p);
+      const s = await now(p), last = SAID[stage].at(-1);
+      ok(
+        s.line === LINE[stage] &&
+          s.shape === SHAPE[stage] &&
+          s.robots === 320 &&
+          !s.off &&
+          s.on[AGENT[stage]] === 80 &&
+          Object.keys(s.on).length === 1 &&
+          !s.red.length &&
+          !has(s, `Your task: ${TASK}`, ACTS, last, 'so far').length,
+        told(
+          [`shape ${s.shape}, ${s.robots} robots, ${s.off} not there, lit ${JSON.stringify(s.on)}`, ...s.red, ...has(s, `Your task: ${TASK}`, ACTS, last, 'so far')],
+          s,
+        ),
+      );
+    },
+  ];
 Object.assign(OWN, {
-  'ended, proven': [{}, async (p,
-    ok) => { await show(p, view('ended',
-    run(FULL, { state: 'proven', seconds: 125, reason: 'Proven: the test failed before the change and the whole suite passes after it.' }))); await film(p);
-    const s = await now(p), miss = has(s, `Your task: ${TASK}`, ACTS, '2:05');
-    ok(s.line === 'Proven. Your change is ready for you' && s.shape === 'body' && /^thumb/.test(s.stance) && !s.off && !s.red.length && !miss.length,
-    told([s.stance, s.off, ...s.red, ...miss], s)); }],
-  'ended, not proven': [{ frame: true },
-    async (p, ok) => { await show(p, view('ended', run('plan test code check', { state: 'unproven', reason: 'No tests ran after the change.' }))); await film(p);
-    const s = await now(p); ok(s.line === 'Not proven' && s.shape === 'body' && s.stance === 'proud' && !s.off && !s.red.length && !has(s, 'No tests ran after the change.',
-    TASK, ACTS).length && s.buttons.includes('Open the Review Desk') && s.buttons.includes('Play again'), told([s.stance, ...s.red, s.buttons], s)); }],
-  'ended, stopped': [{ frame: true }, async (p, ok) => { await show(p, view('live', run('plan test'))); await film(p);
-    await show(p, view('ended', run('plan test', { state: 'stopped', reason: 'The run failed before it finished: the model is gone' }))); await film(p, 3);
-    const s = await now(p); ok(s.line === 'The run stopped before its end' && s.stage === 'home' && !s.off && !s.red.length && !has(s, 'the model is gone', TASK, ACTS).length
-    && !s.buttons.includes('Open the Review Desk') && s.buttons.includes('Play again'), told([s.stage, s.off, ...s.red, s.buttons], s)); }],
-  'the running time counts up': [{}, async (p, ok) => { const r = run('plan test', { seconds: 69 }), time = async () => (await now(p)).text.match(/\d+:\d\d( so far)?/)?.[0];
-    await show(p, view('live', r)); const a = await time(); await wait(p, 2100); const b = await time(); await show(p, view('live', { ...r, seconds: 74 }));
-    const c = await time();
-    await show(p, view('live', { ...run('plan test code'), seconds: 90 }, { shown: 1 })); const d = await time();
-      ok(a === '0:48 so far' && /^0:(49|5[01]) so far$/.test(b) && c === '0:53 so far' && d === '0:20', JSON.stringify([a, b, c, d])); }],
-  'before the first stage': [{}, async (p, ok) => { await show(p, view('live', run(''))); await film(p); const s = await now(p);
-    ok(s.line === 'DevSquad is starting' && s.stage === 'home' && !s.off && !has(s, TASK, ACTS).length, told([s.stage], s)); }],
-  'silent, and DevSquad away': [{}, async (p, ok) => { await show(p, { ...view('live', run('plan')), kind: 'offline' }); await film(p); const first = await now(p);
-    ok(first.line === AWAY && first.shape === 'sphere' && !has(first, TASK, ACTS).length, told(['away from the start', first.shape], first));
-    const r = run('plan test', { state: 'silent', at: TODAY - 39 }); await show(p, view('live', r)); await film(p);
-    let s = await now(p); ok(s.line === LINE.test && !has(s, 'No news since 14:32', TASK, ACTS).length && !hasNot(s, 'so far', SAID.test[2]).length, told(['silent'], s));
-    await show(p, { ...view('live', run('plan test')), kind: 'offline' }); await film(p, 1); s = await now(p);
-      ok(s.line === AWAY && s.shape === 'wall' && !s.off && !has(s, TASK, ACTS).length && !hasNot(s, 'so far').length,
-      told(['offline', s.shape], s)); }],
-  'text from a run stays text': [{ frame: true }, async (p, ok, page) => { const r = run('plan test', { goal: NASTY, reason: NASTY });
-    r.steps.forEach(s => { s.agent = s.agent === 'System' ? NASTY : s.agent; s.text = NASTY; }); const seen = [], look = async what => { const s = await now(p);
-    if (s.hacked || !s.all.includes(NASTY)) seen.push(what + (s.hacked ? ' RAN' : ' missing')); };
-    await show(p, view('live', r, { others: [{ ...r, id: 'b' }] })); await look('live'); await show(p, view('ended', { ...r, state: 'unproven' })); await look('ended');
-      await press(p, 'My runs'); await look('My runs'); await p.press('body', 'Escape'); await openCrew(p, page); await look('the four'); await wait(p, 300);
-      ok(!seen.length && !(await p.evaluate("document.querySelector('#stage img, #stage b b')")) && !(await now(p)).hacked, seen); }],
-  'idle: 23 lit rooms, and a click replays one': [{ runs: () => past(23) }, async (p, ok, page) => { await film(p, 7); let s = await now(p);
-    const lit = await p.evaluate(() => { const S = dashcam.scene, c = i => S.lit(i).join(), dark = c(99);
-    return { lit: Array.from({ length: 100 }, (_, i) => i).filter(i => c(i) !== dark), same: [0, 1, 2].map(c), dark }; });
-    ok(s.line === 'Give DevSquad a task, and watch it happen' && s.stage === 'home' && !has(s, 'Each lit room is one of your finished runs.').length
-      && s.buttons.includes('Play my last run'), told([s.stage, s.buttons], s));
-      ok(lit.lit.join() === Array.from({ length: 23 }, (_, i) => i).join() && new Set(lit.same).size === 2 && !lit.same.some(c => { const [r, g, b] = c.split(',').map(Number);
-      return r > 150 && g < 100 && b < 100; }), JSON.stringify(lit));
-    /* the oldest is bottom left, so the second room is the second oldest */ const [x, y] = await p.evaluate(() => dashcam.scene.room(1)); await page.mouse.move(x, y);
-      await wait(p, 200); s = await now(p); ok(!has(s, 'Task number 21', 'Proven').length, told(['hover'], s)); await page.mouse.click(x, y); await wait(p, 1200);
-      s = await now(p); ok(s.line === LINE.plan && !has(s, 'Task number 21', 'Replay').length && s.buttons.includes('Stop'), told(['click', s.buttons], s)); }],
-  'a dark room does nothing, and a run that begins clears the note about a lit one': [{ runs: () => past(3) }, async (p, ok, page) => { await film(p, 7);
-    const [x, y] = await p.evaluate(() => dashcam.scene.room(47));
-    await page.mouse.click(x, y); await wait(p, 900); const s = await now(p); ok(s.line === 'Give DevSquad a task, and watch it happen' && !s.panel, told([s.panel], s));
-    /* a run begins while the pointer rests on a lit room */ const lit = await p.evaluate(() => dashcam.scene.room(0)); await page.mouse.move(...lit); await wait(p, 200);
-    const tip = () => p.evaluate("!document.getElementById('tip').hidden"), before = await tip(); await show(p, view('live', run('plan')));
-      ok(before && !(await tip()), `the note about a room: ${before}, ${await tip()}`); }],
-  'no run yet: the example': [{ tour: true, frame: true }, async (p, ok) => { await film(p, 8); let s = await now(p);
-    ok(!has(s, EXAMPLE, 'Give DevSquad a task in the chat, and your own run plays here.').length && !(await p.evaluate("!document.getElementById('tour').hidden")),
-    told(['start'], s)); const bad = [];
-    for (const i of [0, 4, 7]) { await p.evaluate(i => dashcam.goTo(i), i); await film(p, 6); s = await now(p); if (s.off && i !== 4) bad.push(`${i}: ${s.off}`);
-      if (!s.all.includes(EXAMPLE)) bad.push(`stage ${i} has no label`); if (/act out this one run/.test(s.all)) bad.push(`stage ${i} claims to be a run`); }
-    await p.evaluate("dashcam.open('D8',0)"); if (!(await now(p)).all.includes(EXAMPLE)) bad.push('a team'); await p.press('body', 'Escape');
-      for (const b of ['All results', 'What it does', 'Quick tour']) { await press(p, b); if (!(await now(p)).all.includes(EXAMPLE)) bad.push(b);
-      await p.press('body', 'Escape'); } await press(p, 'My runs'); if (!(await now(p)).all.includes('No runs yet. Give DevSquad a task in the chat.')) bad.push('My runs');
-      ok(!bad.length, bad); }],
-  'from the example to the first own run': [{}, async (p, ok) => { await p.evaluate("dashcam.goTo(3);dashcam.open('D8',0)"); await film(p, 2);
-    site.runs = [run('plan', { goal: 'My first task' })]; await until(p, LINE.plan); await film(p); const s = await now(p);
-    ok(s.line === LINE.plan && s.shape === 'sphere' && !s.off && !s.panel && !has(s, 'My first task', ACTS).length && !s.all.includes(EXAMPLE),
-    told([s.shape, s.off, s.panel], s)); }],
-  'the four agents, with this run\'s steps': [{ size: [950, 420] }, async (p, ok, page) => { const r = run('plan test code', { state: 'running' });
-    await show(p, view('live', r)); await film(p);
-    await openCrew(p, page); await film(p, 3); let s = await now(p);
-    const list = () => p.evaluate(() => [...document.querySelectorAll('#team [data-b]')].map(b => [b.querySelector('b').textContent,
-    b.querySelector('span').textContent].join(': ')));
-    const want = r.steps.map(x => `${x.agent}: ${x.text}`), got = await list(), crew = await p.evaluate(() => { const c = dashcam.scene.crew;
-      return { n: c.length, names: [...document.querySelectorAll('.who')].map(e => e.textContent).join(' '), near: c.every(r => r.p.z > 50) }; });
-      ok(got.join('|') === want.join('|') && crew.n === 4 && crew.near && crew.names === 'Apex Gamma Alpha Delta' && !has(s, TASK, 'Your run today at 14:32', 'Going on',
-      ACTS).length, told([JSON.stringify(crew), got], s));
-    /* new steps come while somebody reads */ await p.evaluate(() => { const b = document.querySelector('#team .script'); b.scrollTop = 31;
-      document.querySelectorAll('#team [data-b]')[1].focus({ preventScroll: true }); });
-      const place = () => p.evaluate(() => [document.querySelector('#team .script').scrollTop, document.activeElement.textContent,
-      document.querySelector('#team [aria-current]')?.textContent]), a = await place();
-    await show(p, view('live', run('plan test code check', { state: 'running' }))); await film(p, 3); const b = await place(); s = await now(p);
+  'ended, proven': [
+    {},
+    async (p, ok) => {
+      await show(
+        p,
+        view('ended', run(FULL, { state: 'proven', seconds: 125, reason: 'Proven: the test failed before the change and the whole suite passes after it.' })),
+      );
+      await film(p);
+      const s = await now(p), miss = has(s, `Your task: ${TASK}`, ACTS, '2:05');
+      ok(
+        s.line === 'Proven. Your change is ready for you' && s.shape === 'body' && /^thumb/.test(s.stance) && !s.off && !s.red.length && !miss.length,
+        told([s.stance, s.off, ...s.red, ...miss], s),
+      );
+    },
+  ],
+  'ended, not proven': [
+    { frame: true },
+    async (p, ok) => {
+      await show(p, view('ended', run('plan test code check', { state: 'unproven', reason: 'No tests ran after the change.' }))); await film(p);
+      const s = await now(p);
+      ok(
+        s.line === 'Not proven' &&
+          s.shape === 'body' &&
+          s.stance === 'proud' &&
+          !s.off &&
+          !s.red.length &&
+          !has(s, 'No tests ran after the change.', TASK, ACTS).length &&
+          s.buttons.includes('Open the Review Desk') &&
+          s.buttons.includes('Play again'),
+        told([s.stance, ...s.red, s.buttons], s),
+      );
+    },
+  ],
+  'ended, stopped': [
+    { frame: true },
+    async (p, ok) => {
+      await show(p, view('live', run('plan test'))); await film(p);
+      await show(p, view('ended', run('plan test', { state: 'stopped', reason: 'The run failed before it finished: the model is gone' })));
+      await film(p, 3); const s = await now(p);
+      ok(
+        s.line === 'The run stopped before its end' &&
+          s.stage === 'home' &&
+          !s.off &&
+          !s.red.length &&
+          !has(s, 'the model is gone', TASK, ACTS).length &&
+          !s.buttons.includes('Open the Review Desk') &&
+          s.buttons.includes('Play again'),
+        told([s.stage, s.off, ...s.red, s.buttons], s),
+      );
+    },
+  ],
+  'the running time counts up': [
+    {},
+    async (p, ok) => {
+      const r = run('plan test', { seconds: 69 }), time = async () => (await now(p)).text.match(/\d+:\d\d( so far)?/)?.[0];
+      await show(p, view('live', r)); const a = await time(); await wait(p, 2100); const b = await time();
+      await show(p, view('live', { ...r, seconds: 74 })); const c = await time();
+      await show(p, view('live', { ...run('plan test code'), seconds: 90 }, { shown: 1 })); const d = await time();
+      ok(a === '0:48 so far' && /^0:(49|5[01]) so far$/.test(b) && c === '0:53 so far' && d === '0:20', JSON.stringify([a, b, c, d]));
+    },
+  ],
+  'before the first stage': [
+    {},
+    async (p, ok) => {
+      await show(p, view('live', run(''))); await film(p); const s = await now(p);
+      ok(s.line === 'DevSquad is starting' && s.stage === 'home' && !s.off && !has(s, TASK, ACTS).length, told([s.stage], s));
+    },
+  ],
+  'silent, and DevSquad away': [
+    {},
+    async (p, ok) => {
+      await show(p, { ...view('live', run('plan')), kind: 'offline' }); await film(p); const first = await now(p);
+      ok(first.line === AWAY && first.shape === 'sphere' && !has(first, TASK, ACTS).length, told(['away from the start', first.shape], first));
+      const r = run('plan test', { state: 'silent', at: TODAY - 39 }); await show(p, view('live', r)); await film(p); let s = await now(p);
+      ok(s.line === LINE.test && !has(s, 'No news since 14:32', TASK, ACTS).length && !hasNot(s, 'so far', SAID.test[2]).length, told(['silent'], s));
+      await show(p, { ...view('live', run('plan test')), kind: 'offline' }); await film(p, 1); s = await now(p);
+      ok(s.line === AWAY && s.shape === 'wall' && !s.off && !has(s, TASK, ACTS).length && !hasNot(s, 'so far').length, told(['offline', s.shape], s));
+    },
+  ],
+  'text from a run stays text': [
+    { frame: true },
+    async (p, ok, page) => {
+      const r = run('plan test', { goal: NASTY, reason: NASTY });
+      r.steps.forEach(s => { s.agent = s.agent === 'System' ? NASTY : s.agent; s.text = NASTY; });
+      const seen = [],
+        look = async what => { const s = await now(p); if (s.hacked || !s.all.includes(NASTY)) seen.push(what + (s.hacked ? ' RAN' : ' missing')); };
+      await show(p, view('live', r, { others: [{ ...r, id: 'b' }] })); await look('live'); await show(p, view('ended', { ...r, state: 'unproven' }));
+      await look('ended'); await press(p, 'My runs'); await look('My runs'); await p.press('body', 'Escape'); await openCrew(p, page);
+      await look('the four'); await wait(p, 300);
+      ok(!seen.length && !(await p.evaluate("document.querySelector('#stage img, #stage b b')")) && !(await now(p)).hacked, seen);
+    },
+  ],
+  'idle: 23 lit rooms, and a click replays one': [
+    { runs: () => past(23) },
+    async (p, ok, page) => {
+      await film(p, 7); let s = await now(p);
+      const lit = await p.evaluate(() => {
+        const S = dashcam.scene, c = i => S.lit(i).join(), dark = c(99);
+        return { lit: Array.from({ length: 100 }, (_, i) => i).filter(i => c(i) !== dark), same: [0, 1, 2].map(c), dark };
+      });
+      ok(
+        s.line === 'Give DevSquad a task, and watch it happen' &&
+          s.stage === 'home' &&
+          !has(s, 'Each lit room is one of your finished runs.').length &&
+          s.buttons.includes('Play my last run'),
+        told([s.stage, s.buttons], s),
+      );
+      ok(
+        lit.lit.join() === Array.from({ length: 23 }, (_, i) => i).join() &&
+          new Set(lit.same).size === 2 &&
+          !lit.same.some(c => { const [r, g, b] = c.split(',').map(Number); return r > 150 && g < 100 && b < 100; }),
+        JSON.stringify(lit),
+      );
+      /* the oldest is bottom left, so the second room is the second oldest */ const [x, y] = await p.evaluate(() => dashcam.scene.room(1));
+      await page.mouse.move(x, y); await wait(p, 200); s = await now(p); ok(!has(s, 'Task number 21', 'Proven').length, told(['hover'], s));
+      await page.mouse.click(x, y); await wait(p, 1200); s = await now(p);
+      ok(s.line === LINE.plan && !has(s, 'Task number 21', 'Replay').length && s.buttons.includes('Stop'), told(['click', s.buttons], s));
+    },
+  ],
+  'a dark room does nothing, and a run that begins clears the note about a lit one': [
+    { runs: () => past(3) },
+    async (p, ok, page) => {
+      await film(p, 7); const [x, y] = await p.evaluate(() => dashcam.scene.room(47)); await page.mouse.click(x, y); await wait(p, 900);
+      const s = await now(p); ok(s.line === 'Give DevSquad a task, and watch it happen' && !s.panel, told([s.panel], s));
+      /* a run begins while the pointer rests on a lit room */ const lit = await p.evaluate(() => dashcam.scene.room(0));
+      await page.mouse.move(...lit); await wait(p, 200);
+      const tip = () => p.evaluate("!document.getElementById('tip').hidden"), before = await tip(); await show(p, view('live', run('plan')));
+      ok(before && !(await tip()), `the note about a room: ${before}, ${await tip()}`);
+    },
+  ],
+  'no run yet: the example': [
+    { tour: true, frame: true },
+    async (p, ok) => {
+      await film(p, 8); let s = await now(p);
+      ok(
+        !has(s, EXAMPLE, 'Give DevSquad a task in the chat, and your own run plays here.').length && !(await p.evaluate("!document.getElementById('tour').hidden")),
+        told(['start'], s),
+      );
+      const bad = [];
+      for (const i of [0, 4, 7]) {
+        await p.evaluate(i => dashcam.goTo(i), i); await film(p, 6); s = await now(p); if (s.off && i !== 4) bad.push(`${i}: ${s.off}`);
+        if (!s.all.includes(EXAMPLE)) bad.push(`stage ${i} has no label`);
+        if (/act out this one run/.test(s.all)) bad.push(`stage ${i} claims to be a run`);
+      }
+      await p.evaluate("dashcam.open('D8',0)"); if (!(await now(p)).all.includes(EXAMPLE)) bad.push('a team'); await p.press('body', 'Escape');
+      for (const b of ['All results', 'What it does', 'Quick tour']) {
+        await press(p, b); if (!(await now(p)).all.includes(EXAMPLE)) bad.push(b); await p.press('body', 'Escape');
+      }
+      await press(p, 'My runs'); if (!(await now(p)).all.includes('No runs yet. Give DevSquad a task in the chat.')) bad.push('My runs');
+      ok(!bad.length, bad);
+    },
+  ],
+  'from the example to the first own run': [
+    {},
+    async (p, ok) => {
+      await p.evaluate("dashcam.goTo(3);dashcam.open('D8',0)"); await film(p, 2); site.runs = [run('plan', { goal: 'My first task' })];
+      await until(p, LINE.plan); await film(p); const s = await now(p);
+      ok(
+        s.line === LINE.plan && s.shape === 'sphere' && !s.off && !s.panel && !has(s, 'My first task', ACTS).length && !s.all.includes(EXAMPLE),
+        told([s.shape, s.off, s.panel], s),
+      );
+    },
+  ],
+  "the four agents, with this run's steps": [
+    { size: [950, 420] },
+    async (p, ok, page) => {
+      const r = run('plan test code', { state: 'running' }); await show(p, view('live', r)); await film(p); await openCrew(p, page); await film(p, 3);
+      let s = await now(p);
+      const list = () =>
+        p.evaluate(() => [...document.querySelectorAll('#team [data-b]')].map(b => [b.querySelector('b').textContent, b.querySelector('span').textContent].join(': ')));
+      const want = r.steps.map(x => `${x.agent}: ${x.text}`), got = await list(),
+        crew = await p.evaluate(() => {
+          const c = dashcam.scene.crew;
+          return { n: c.length, names: [...document.querySelectorAll('.who')].map(e => e.textContent).join(' '), near: c.every(r => r.p.z > 50) };
+        });
+      ok(
+        got.join('|') === want.join('|') &&
+          crew.n === 4 &&
+          crew.near &&
+          crew.names === 'Apex Gamma Alpha Delta' &&
+          !has(s, TASK, 'Your run today at 14:32', 'Going on', ACTS).length,
+        told([JSON.stringify(crew), got], s),
+      );
+      /* new steps come while somebody reads */ await p.evaluate(() => {
+        const b = document.querySelector('#team .script'); b.scrollTop = 31;
+        document.querySelectorAll('#team [data-b]')[1].focus({ preventScroll: true });
+      });
+      const place = () =>
+          p.evaluate(() => [
+            document.querySelector('#team .script').scrollTop,
+            document.activeElement.textContent,
+            document.querySelector('#team [aria-current]')?.textContent,
+          ]),
+        a = await place();
+      await show(p, view('live', run('plan test code check', { state: 'running' }))); await film(p, 3); const b = await place(); s = await now(p);
       ok(a[0] > 0 && a.join() === b.join() && (await list()).length === want.length + 1 && s.stage === 'check', `lost the place: ${a} / ${b}, ${(await list()).length}`);
       await p.press('body', 'Escape'); await film(p, 3); s = await now(p);
-      ok(!s.panel && !s.off && s.shape === 'wall' && s.on.Gamma === 80, told([s.off, s.shape, JSON.stringify(s.on)], s)); }],
-  'without 3D, the same words': [{ no3d: true, frame: true }, async (p, ok) => { const bad = [];
-    for (const [v, ...texts] of [[view('live', run('plan test')), LINE.test, TASK, ACTS, SAID.test[2]], [view('ended', run(FULL, { state: 'proven' })),
-    'Proven. Your change is ready for you', 'Open the Review Desk', 'Play again'], [view('ended', run('plan', { state: 'stopped', reason: 'The model is gone.' })),
-    'The run stopped before its end', 'The model is gone.'], [view('idle', null, { runs: past(2) }), 'Give DevSquad a task, and watch it happen', 'Play my last run'],
-    [view('example', null), EXAMPLE, 'Give DevSquad a task in the chat, and your own run plays here.']]) { await show(p, v); bad.push(...has(await now(p), ...texts)); }
-    await show(p, view('idle', null, { runs: past(2) })); await press(p, 'My runs'); bad.push(...has(await now(p), 'Task number 0', 'Task number 1')); ok(!bad.length, bad); }],
-  'with reduced motion nobody flies': [{ calm: true }, async (p, ok) => { const bad = [];
-    for (const v of [view('live', run('plan')), view('live', run('plan test')), view('live', run('plan test check')), view('ended', run('plan test check', { state: 'proven' })),
-    view('ended', run('plan', { state: 'stopped' }))]) { await show(p, v); await frames(p, 6);
-    const s = await now(p), a = await p.evaluate(() => [dashcam.scene.R().map(r => r.p.toArray()), dashcam.scene.info().pages]); await frames(p, 4);
-    const moved = await p.evaluate(a => dashcam.scene.R().filter((r, i) => Math.hypot(...r.p.toArray().map((x, j) => x - a[i][j])) > .2).length, a[0]);
-    if (s.off || moved || a[1]) bad.push(`${s.line}: ${s.off} not there, ${moved} moving, ${a[1]} sheets`); } ok(!bad.length, bad); }],
-  'a shape stands within three seconds': [{}, async (p, ok) => { const bad = []; let steps = [];
-    for (const stage of [...FULL.split(' '), 'end']) { stage === 'end' ? await show(p, view('ended', run(FULL, { state: 'proven' }))) : (steps.push(stage),
-    await show(p, view('live', run(steps.join(' ')))));
-    const t = await p.evaluate(() => { const S = dashcam.scene, T = S.info().T; return Math.max(...S.R().map(r => r.t0 + r.dur)) - T; });
-    if (!(t <= 3)) bad.push(`${stage}: ${t.toFixed(2)} s`); const late = await p.evaluate(async () => { const S = dashcam.scene, T = S.info().T; let last = 0;
-    while (S.info().T < T + 3.9) { S.seek(.1); await new Promise(requestAnimationFrame); if (S.info().pages) last = S.info().T - T; } return last; });
-    if (late > 3.15) bad.push(`${stage}: paper still flies after ${late.toFixed(2)} s`); } ok(!bad.length, bad); }],
-  'nobody jumps, stands still in the air or lands on another': [{}, async (p, ok) => { const all = await p.evaluate(async views => {
-      const S = dashcam.scene, from = () => S.R().map(r => r.p.clone()); const rest = []; let speed = 0, air = 0, touch = 0; await new Promise(requestAnimationFrame);
-      const step = async dt => { const a = from(), T = S.info().T; S.seek(dt); while (S.info().T < T + dt + .0001) await new Promise(requestAnimationFrame);
-        const d = S.info().T - T; return S.R().map((r, i) => r.p.distanceTo(a[i]) / d); };
-      for (const [v, sec] of views) { await step(.04); const flew = S.R().map(r => S.info().T > r.t0 && S.info().T < r.t0 + r.dur * .9); dashcam.view(v);
-        await new Promise(requestAnimationFrame); let t = 0; while (t < sec) { const s = await step(.04), T = S.info().T; t += .04; speed = Math.max(speed, ...s);
-          /* turning round takes one picture, hanging in the air more */ S.R().forEach((r, i) => { const u = (T - r.t0) / r.dur;
-            rest[i] = s[i] < .4 && (u > .12 && u < .8 && r.far > 5 || t < .5 && flew[i] && r.p.distanceTo(r.f.at(r.i, T).p) > 3) ? (rest[i] || 0) + 1 : 0;
-            if (rest[i] === 3) air++; });
-          const R = S.R(), old = R.filter(r => T < r.t0), there = R.filter(r => T > r.t0 + r.dur);
-            for (const a of old) for (const b of there) if (a.p.distanceTo(b.p) < .5) touch++; } }
-      return { speed, air, touch }; }, [[view('live', run('plan test code')), 4], [view('live', run('plan test code check')), 4], [view('live', run('plan test code check fix')),
-        1.3], [view('live', run('plan test code check fix check')), 1.2], [view('live', run('plan test code check fix check review')), 4], [view('live', run(FULL)), 4],
-        [view('ended', run(FULL, { state: 'proven' })), 4], [view('live', run('plan', { id: 'next' })), 4], [view('ended', run('plan', { id: 'next', state: 'stopped' })), 4]]);
-    ok(all.speed < 110 && !all.air && !all.touch, JSON.stringify(all)); }],
-  'the same wall again: a ripple, and Gamma lights up again': [{}, async (p, ok) => { await show(p, view('live', run('plan test'))); await film(p, 4);
-    const before = await p.evaluate(() => dashcam.scene.R().map(r => r.p.toArray())); await show(p, view('live', run('plan test check')));
-    const got = await p.evaluate(async before => { const S = dashcam.scene, T = S.info().T; let dark = 0, high = 0, fly = 0; while (S.info().T < T + 3) { S.seek(.06);
-    await new Promise(requestAnimationFrame); dark = Math.max(dark, S.R().filter(r => r.k === 1 && r.work < .3).length);
-    S.R().forEach((r, i) => { const d = Math.hypot(...r.p.toArray().map((x, j) => x - before[i][j])); high = Math.max(high, d); });
-    fly += S.R().filter(r => r.fly).length; } return { dark, high, fly }; }, before), s = await now(p);
-    ok(got.dark > 20 && got.high > .4 && got.high < 2.5 && !got.fly && s.on.Gamma === 80 && !s.off && s.line === LINE.check, told([JSON.stringify(got), JSON.stringify(s.on)],
-    s)); }],
-  'a long stage stays alive': [{}, async (p, ok) => { const still = []; const steps = [];
-    for (const stage of ['plan', 'test', 'code', 'check', 'fix', 'check', 'review', 'pack']) { steps.push(stage); await show(p, view('live', run(steps.join(' '))));
-    await film(p, 14, .5); const d = await p.evaluate(async () => { const S = dashcam.scene, a = S.R().map(r => S.spot(r, 'chest')); S.seek(1.3);
-    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
-    return S.R().reduce((n, r, i) => { const [x, y] = S.spot(r, 'chest'); return n + Math.hypot(x - a[i][0], y - a[i][1]); }, 0) / 320; });
-    if (!(d > .25)) still.push(`${stage} moves ${d.toFixed(3)} px`); } ok(!still.length, still); }],
-  'opened in the middle, by itself': [{ runs: () => [run('plan test code check', { goal: 'Already going on' }), ...past(4)] }, async (p, ok) => { let s = await now(p);
-    ok(s.line === LINE.check && !has(s, 'Already going on', ACTS).length && s.stage === 'check', told([s.stage], s)); await film(p); s = await now(p);
-    ok(s.shape === 'wall' && !s.off, told([s.shape, s.off], s)); ok(site.asked.length > 1 && site.asked.every(a => /^runs(\/[\w-]+)?$/.test(a)), site.asked); }],
-  'messages to the Studio around it': [{ frame: true, runs: () => past(2) }, async (p, ok, page) => { const got = () => page.evaluate("JSON.stringify(got.splice(0))"),
-    one = d => JSON.stringify([{ devsquad: d, origin: true, frame: true }]); await press(p, 'Full screen'); await wait(p, 100); const a = await got();
-    await p.press('body', 'Escape'); await wait(p, 100); const b = await got();
-    await press(p, 'My runs'); await p.press('body', 'Escape'); await wait(p, 100); const c = await got(), shut = !(await now(p)).panel;
-      await show(p, view('ended', run(FULL, { state: 'proven' }))); await press(p, 'Open the Review Desk'); await wait(p, 100); const d = await got();
-      ok(a === one('full') && b === one('escape') && c === '[]' && shut && d === one('review'), [a, b, c, shut, d]); }],
-  'alone, without the Studio around it': [{}, async (p, ok, page) => { await show(p, view('ended', run(FULL, { state: 'unproven', reason: 'x' }))); const s = await now(p);
-    ok(!s.buttons.includes('Full screen') && !s.buttons.includes('Open the Review Desk') && s.buttons.includes('Open DevSquad'), s.buttons);
-    await p.getByText('Open DevSquad').click(); await wait(p, 400); ok(await page.title() === 'The Studio', await page.title()); }],
-  'My runs': [{ runs: () => [run('plan test', { id: 'going', goal: 'The new one', seconds: 65 }), run('plan', { id: 'quiet', goal: 'The quiet one', state: 'silent' }),
-    ...past(3)] }, async (p, ok) => { await press(p, 'My runs'); let s = await now(p);
-    const rows = await p.evaluate(() => [...document.querySelectorAll('#runs button')].filter(b => !b.matches('.close')).map(b => b.innerText.replace(/\s+/g, ' ').trim())),
-    want = [['The new one', 'today 14:32', '1:0', 'Going on'], ['The quiet one', 'today 14:32', '0:19', 'Silent'], ['Task number 0', '26 Dec 14:32', '2:05', 'Proven'],
-    ['Task number 1', '25 Dec 14:32', '2:06', 'Not proven'], ['Task number 2', '24 Dec 14:32', '2:07', 'Stopped']];
-    ok(rows.length === 5 && want.every((w, i) => w.every(t => rows[i].includes(t))) && !s.red.length && s.focus !== 'BODY' && s.all.includes(ACTS),
-      [JSON.stringify(rows), s.focus, ...s.red]); await p.focus('#runs button:not(.close) >> nth=2'); site.runs[0].goal = 'The new one, renamed'; await wait(p, 3300);
-      s = await now(p); ok(s.all.includes('The new one, renamed') && await p.evaluate("document.activeElement.innerText.includes('Task number 0')"),
-      'the list was rebuilt under the reader');
-    await p.press('#runs button:not(.close) >> nth=2', 'Enter'); await wait(p, 900); s = await now(p);
-      ok(s.line === LINE.plan && !s.panel && !has(s, 'Task number 0', 'Replay', '26 Dec 14:32').length && s.focus !== 'BODY', told([s.panel, s.focus], s)); }],
-  'a replay, to its end, again, and stop': [{ runs: () => past(2), }, async (p, ok) => { await press(p, 'Play my last run'); await wait(p, 700); let s = await now(p);
-    ok(s.line === LINE.plan && !has(s, 'Task number 0', 'Replay', '26 Dec 14:32', ACTS).length && s.buttons.includes('Stop') && !s.buttons.includes('Play again')
-    && !s.all.includes('so far'), told(s.buttons, s)); await press(p, 'Stop'); await wait(p, 500); await film(p); s = await now(p);
-    ok(s.line === 'Give DevSquad a task, and watch it happen' && s.stage === 'home' && !s.off && s.focus !== 'BODY', told([s.focus, s.off], s));
-    const r = past(1)[0]; await show(p, view('replay', r, { shown: r.stages.length })); s = await now(p);
-      ok(s.line === 'Proven. Your change is ready for you' && s.buttons.includes('Play again') && s.buttons.includes('Stop') && !has(s, 'Replay', ACTS).length,
-      told(s.buttons, s)); }],
-  'the other run': [{ runs: () => [run('plan', { id: 'b', goal: 'The second' }), run('plan test', { id: 'a', goal: 'The first', at: TODAY - 100, seconds: 9000 })] },
-    async (p, ok) => { let s = await now(p); const b = p.getByRole('button', { name: 'Show the other run' });
-    ok(s.all.includes('The second') && await b.count() === 1 && (await b.getAttribute('title')).includes('The first'), told(s.buttons, s)); await b.click(); await wait(p, 700);
-    s = await now(p); ok(s.line === LINE.test && s.all.includes('The first') && s.buttons.includes('Show the other run'), told(s.buttons, s)); }],
-  'the stages show where the run is': [{}, async (p, ok) => { await show(p, view('live', run('plan test code')));
-    const got = await p.evaluate(() => { const L = [...document.querySelectorAll('#stages > li')], dim = L.map(l => { let o = 1;
-    for (let e = l.querySelector('b'); e && e.id !== 'film'; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o < .8 ? 'dim' : 'on'; });
-    return { dim: dim.join(' '), buttons: document.querySelectorAll('#stages button').length, now: document.querySelector('#stages [aria-current]')?.innerText.replace(/\s+/g,
-    ' ') }; }); ok(got.dim === 'on on on dim dim dim dim dim' && !got.buttons && /^Code/.test(got.now), JSON.stringify(got)); }],
-  'at most 30 pictures a second, and none unseen': [{ frame: true, runs: () => [run('plan')] }, async (p, ok, page) => { const count = ms => p.evaluate(async ms => { let n = 0;
-    dashcam.scene.st.draw = () => { n++; }; const t = performance.now(); await new Promise(r => setTimeout(r, ms)); return +(n * 1000 / (performance.now() - t)).toFixed(1); },
-    ms); const live = await count(3000); await page.evaluate("document.querySelector('iframe').style.height='0'"); await wait(p, 200); const flat = await count(700);
-    await page.evaluate("document.querySelector('iframe').style.height=''"); await wait(p, 200); const back = await count(1000);
-    await p.evaluate("Object.defineProperty(document,'hidden',{configurable:true,get:()=>true})"); await wait(p, 300);
+      ok(!s.panel && !s.off && s.shape === 'wall' && s.on.Gamma === 80, told([s.off, s.shape, JSON.stringify(s.on)], s));
+    },
+  ],
+  'without 3D, the same words': [
+    { no3d: true, frame: true },
+    async (p, ok) => {
+      const bad = [];
+      for (const [v, ...texts] of [
+        [view('live', run('plan test')), LINE.test, TASK, ACTS, SAID.test[2]],
+        [view('ended', run(FULL, { state: 'proven' })), 'Proven. Your change is ready for you', 'Open the Review Desk', 'Play again'],
+        [view('ended', run('plan', { state: 'stopped', reason: 'The model is gone.' })), 'The run stopped before its end', 'The model is gone.'],
+        [view('idle', null, { runs: past(2) }), 'Give DevSquad a task, and watch it happen', 'Play my last run'],
+        [view('example', null), EXAMPLE, 'Give DevSquad a task in the chat, and your own run plays here.'],
+      ]) { await show(p, v); bad.push(...has(await now(p), ...texts)); }
+      await show(p, view('idle', null, { runs: past(2) })); await press(p, 'My runs');
+      bad.push(...has(await now(p), 'Task number 0', 'Task number 1')); ok(!bad.length, bad);
+    },
+  ],
+  'with reduced motion nobody flies': [
+    { calm: true },
+    async (p, ok) => {
+      const bad = [];
+      for (const v of [
+        view('live', run('plan')),
+        view('live', run('plan test')),
+        view('live', run('plan test check')),
+        view('ended', run('plan test check', { state: 'proven' })),
+        view('ended', run('plan', { state: 'stopped' })),
+      ]) {
+        await show(p, v); await frames(p, 6);
+        const s = await now(p), a = await p.evaluate(() => [dashcam.scene.R().map(r => r.p.toArray()), dashcam.scene.info().pages]);
+        await frames(p, 4);
+        const moved = await p.evaluate(a => dashcam.scene.R().filter((r, i) => Math.hypot(...r.p.toArray().map((x, j) => x - a[i][j])) > .2).length, a[0]);
+        if (s.off || moved || a[1]) bad.push(`${s.line}: ${s.off} not there, ${moved} moving, ${a[1]} sheets`);
+      }
+      ok(!bad.length, bad);
+    },
+  ],
+  'a shape stands within three seconds': [
+    {},
+    async (p, ok) => {
+      const bad = []; let steps = [];
+      for (const stage of [...FULL.split(' '), 'end']) {
+        stage === 'end' ? await show(p, view('ended', run(FULL, { state: 'proven' }))) : (steps.push(stage), await show(p, view('live', run(steps.join(' ')))));
+        const t = await p.evaluate(() => {
+          const S = dashcam.scene, T = S.info().T; return Math.max(...S.R().map(r => r.t0 + r.dur)) - T;
+        });
+        if (!(t <= 3)) bad.push(`${stage}: ${t.toFixed(2)} s`);
+        const late = await p.evaluate(async () => {
+          const S = dashcam.scene, T = S.info().T; let last = 0;
+          while (S.info().T < T + 3.9) { S.seek(.1); await new Promise(requestAnimationFrame); if (S.info().pages) last = S.info().T - T; }
+          return last;
+        });
+        if (late > 3.15) bad.push(`${stage}: paper still flies after ${late.toFixed(2)} s`);
+      }
+      ok(!bad.length, bad);
+    },
+  ],
+  'nobody jumps, stands still in the air or lands on another': [
+    {},
+    async (p, ok) => {
+      const all = await p.evaluate(
+        async views => {
+          const S = dashcam.scene, from = () => S.R().map(r => r.p.clone()); const rest = [];
+          let speed = 0, air = 0, touch = 0; await new Promise(requestAnimationFrame);
+          const step = async dt => {
+            const a = from(), T = S.info().T; S.seek(dt); while (S.info().T < T + dt + .0001) await new Promise(requestAnimationFrame);
+            const d = S.info().T - T; return S.R().map((r, i) => r.p.distanceTo(a[i]) / d);
+          };
+          for (const [v, sec] of views) {
+            await step(.04); const flew = S.R().map(r => S.info().T > r.t0 && S.info().T < r.t0 + r.dur * .9); dashcam.view(v);
+            await new Promise(requestAnimationFrame); let t = 0;
+            while (t < sec) {
+              const s = await step(.04), T = S.info().T; t += .04; speed = Math.max(speed, ...s);
+              /* turning round takes one picture, hanging in the air more */ S.R().forEach((r, i) => {
+                const u = (T - r.t0) / r.dur;
+                rest[i] = s[i] < .4 && ((u > .12 && u < .8 && r.far > 5) || (t < .5 && flew[i] && r.p.distanceTo(r.f.at(r.i, T).p) > 3)) ? (rest[i] || 0) + 1 : 0;
+                if (rest[i] === 3) air++;
+              });
+              const R = S.R(), old = R.filter(r => T < r.t0), there = R.filter(r => T > r.t0 + r.dur);
+              for (const a of old) for (const b of there) if (a.p.distanceTo(b.p) < .5) touch++;
+            }
+          }
+          return { speed, air, touch };
+        },
+        [
+          [view('live', run('plan test code')), 4],
+          [view('live', run('plan test code check')), 4],
+          [view('live', run('plan test code check fix')), 1.3],
+          [view('live', run('plan test code check fix check')), 1.2],
+          [view('live', run('plan test code check fix check review')), 4],
+          [view('live', run(FULL)), 4],
+          [view('ended', run(FULL, { state: 'proven' })), 4],
+          [view('live', run('plan', { id: 'next' })), 4],
+          [view('ended', run('plan', { id: 'next', state: 'stopped' })), 4],
+        ],
+      );
+      ok(all.speed < 110 && !all.air && !all.touch, JSON.stringify(all));
+    },
+  ],
+  'the same wall again: a ripple, and Gamma lights up again': [
+    {},
+    async (p, ok) => {
+      await show(p, view('live', run('plan test'))); await film(p, 4);
+      const before = await p.evaluate(() => dashcam.scene.R().map(r => r.p.toArray())); await show(p, view('live', run('plan test check')));
+      const got = await p.evaluate(async before => {
+          const S = dashcam.scene, T = S.info().T;
+          let dark = 0, high = 0, fly = 0;
+          while (S.info().T < T + 3) {
+            S.seek(.06); await new Promise(requestAnimationFrame); dark = Math.max(dark, S.R().filter(r => r.k === 1 && r.work < .3).length);
+            S.R().forEach((r, i) => { const d = Math.hypot(...r.p.toArray().map((x, j) => x - before[i][j])); high = Math.max(high, d); });
+            fly += S.R().filter(r => r.fly).length;
+          }
+          return { dark, high, fly };
+        }, before),
+        s = await now(p);
+      ok(
+        got.dark > 20 && got.high > .4 && got.high < 2.5 && !got.fly && s.on.Gamma === 80 && !s.off && s.line === LINE.check,
+        told([JSON.stringify(got), JSON.stringify(s.on)], s),
+      );
+    },
+  ],
+  'a long stage stays alive': [
+    {},
+    async (p, ok) => {
+      const still = []; const steps = [];
+      for (const stage of ['plan', 'test', 'code', 'check', 'fix', 'check', 'review', 'pack']) {
+        steps.push(stage); await show(p, view('live', run(steps.join(' ')))); await film(p, 14, .5);
+        const d = await p.evaluate(async () => {
+          const S = dashcam.scene, a = S.R().map(r => S.spot(r, 'chest')); S.seek(1.3);
+          for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+          return (S.R().reduce((n, r, i) => { const [x, y] = S.spot(r, 'chest'); return n + Math.hypot(x - a[i][0], y - a[i][1]); }, 0) / 320);
+        });
+        if (!(d > .25)) still.push(`${stage} moves ${d.toFixed(3)} px`);
+      }
+      ok(!still.length, still);
+    },
+  ],
+  'opened in the middle, by itself': [
+    { runs: () => [run('plan test code check', { goal: 'Already going on' }), ...past(4)] },
+    async (p, ok) => {
+      let s = await now(p); ok(s.line === LINE.check && !has(s, 'Already going on', ACTS).length && s.stage === 'check', told([s.stage], s));
+      await film(p); s = await now(p); ok(s.shape === 'wall' && !s.off, told([s.shape, s.off], s));
+      ok(site.asked.length > 1 && site.asked.every(a => /^runs(\/[\w-]+)?$/.test(a)), site.asked);
+    },
+  ],
+  'messages to the Studio around it': [
+    { frame: true, runs: () => past(2) },
+    async (p, ok, page) => {
+      const got = () => page.evaluate('JSON.stringify(got.splice(0))'), one = d => JSON.stringify([{ devsquad: d, origin: true, frame: true }]);
+      await press(p, 'Full screen'); await wait(p, 100); const a = await got(); await p.press('body', 'Escape'); await wait(p, 100);
+      const b = await got(); await press(p, 'My runs'); await p.press('body', 'Escape'); await wait(p, 100);
+      const c = await got(), shut = !(await now(p)).panel; await show(p, view('ended', run(FULL, { state: 'proven' })));
+      await press(p, 'Open the Review Desk'); await wait(p, 100); const d = await got();
+      ok(a === one('full') && b === one('escape') && c === '[]' && shut && d === one('review'), [a, b, c, shut, d]);
+    },
+  ],
+  'alone, without the Studio around it': [
+    {},
+    async (p, ok, page) => {
+      await show(p, view('ended', run(FULL, { state: 'unproven', reason: 'x' }))); const s = await now(p);
+      ok(!s.buttons.includes('Full screen') && !s.buttons.includes('Open the Review Desk') && s.buttons.includes('Open DevSquad'), s.buttons);
+      await p.getByText('Open DevSquad').click(); await wait(p, 400); ok((await page.title()) === 'The Studio', await page.title());
+    },
+  ],
+  'My runs': [
+    {
+      runs: () => [run('plan test', { id: 'going', goal: 'The new one', seconds: 65 }), run('plan', { id: 'quiet', goal: 'The quiet one', state: 'silent' }), ...past(3)],
+    },
+    async (p, ok) => {
+      await press(p, 'My runs'); let s = await now(p);
+      const rows = await p.evaluate(() =>
+          [...document.querySelectorAll('#runs button')].filter(b => !b.matches('.close')).map(b => b.innerText.replace(/\s+/g, ' ').trim()),
+        ),
+        want = [
+          ['The new one', 'today 14:32', '1:0', 'Going on'],
+          ['The quiet one', 'today 14:32', '0:19', 'Silent'],
+          ['Task number 0', '26 Dec 14:32', '2:05', 'Proven'],
+          ['Task number 1', '25 Dec 14:32', '2:06', 'Not proven'],
+          ['Task number 2', '24 Dec 14:32', '2:07', 'Stopped'],
+        ];
+      ok(rows.length === 5 && want.every((w, i) => w.every(t => rows[i].includes(t))) && !s.red.length && s.focus !== 'BODY' && s.all.includes(ACTS), [
+        JSON.stringify(rows),
+        s.focus,
+        ...s.red,
+      ]);
+      await p.focus('#runs button:not(.close) >> nth=2'); site.runs[0].goal = 'The new one, renamed'; await wait(p, 3300); s = await now(p);
+      ok(
+        s.all.includes('The new one, renamed') && (await p.evaluate("document.activeElement.innerText.includes('Task number 0')")),
+        'the list was rebuilt under the reader',
+      );
+      await p.press('#runs button:not(.close) >> nth=2', 'Enter'); await wait(p, 900); s = await now(p);
+      ok(s.line === LINE.plan && !s.panel && !has(s, 'Task number 0', 'Replay', '26 Dec 14:32').length && s.focus !== 'BODY', told([s.panel, s.focus], s));
+    },
+  ],
+  'a replay, to its end, again, and stop': [
+    { runs: () => past(2) },
+    async (p, ok) => {
+      await press(p, 'Play my last run'); await wait(p, 700); let s = await now(p);
+      ok(
+        s.line === LINE.plan &&
+          !has(s, 'Task number 0', 'Replay', '26 Dec 14:32', ACTS).length &&
+          s.buttons.includes('Stop') &&
+          !s.buttons.includes('Play again') &&
+          !s.all.includes('so far'),
+        told(s.buttons, s),
+      );
+      await press(p, 'Stop'); await wait(p, 500); await film(p); s = await now(p);
+      ok(s.line === 'Give DevSquad a task, and watch it happen' && s.stage === 'home' && !s.off && s.focus !== 'BODY', told([s.focus, s.off], s));
+      const r = past(1)[0]; await show(p, view('replay', r, { shown: r.stages.length })); s = await now(p);
+      ok(
+        s.line === 'Proven. Your change is ready for you' && s.buttons.includes('Play again') && s.buttons.includes('Stop') && !has(s, 'Replay', ACTS).length,
+        told(s.buttons, s),
+      );
+    },
+  ],
+  'the other run': [
+    { runs: () => [run('plan', { id: 'b', goal: 'The second' }), run('plan test', { id: 'a', goal: 'The first', at: TODAY - 100, seconds: 9000 })] },
+    async (p, ok) => {
+      let s = await now(p); const b = p.getByRole('button', { name: 'Show the other run' });
+      ok(s.all.includes('The second') && (await b.count()) === 1 && (await b.getAttribute('title')).includes('The first'), told(s.buttons, s));
+      await b.click(); await wait(p, 700); s = await now(p);
+      ok(s.line === LINE.test && s.all.includes('The first') && s.buttons.includes('Show the other run'), told(s.buttons, s));
+    },
+  ],
+  'the stages show where the run is': [
+    {},
+    async (p, ok) => {
+      await show(p, view('live', run('plan test code')));
+      const got = await p.evaluate(() => {
+        const L = [...document.querySelectorAll('#stages > li')],
+          dim = L.map(l => {
+            let o = 1; for (let e = l.querySelector('b'); e && e.id !== 'film'; e = e.parentElement) o *= +getComputedStyle(e).opacity;
+            return o < .8 ? 'dim' : 'on';
+          });
+        return {
+          dim: dim.join(' '),
+          buttons: document.querySelectorAll('#stages button').length,
+          now: document.querySelector('#stages [aria-current]')?.innerText.replace(/\s+/g, ' '),
+        };
+      });
+      ok(got.dim === 'on on on dim dim dim dim dim' && !got.buttons && /^Code/.test(got.now), JSON.stringify(got));
+    },
+  ],
+  'at most 30 pictures a second, and none unseen': [
+    { frame: true, runs: () => [run('plan')] },
+    async (p, ok, page) => {
+      const count = ms =>
+        p.evaluate(async ms => {
+          let n = 0; dashcam.scene.st.draw = () => { n++; }; const t = performance.now(); await new Promise(r => setTimeout(r, ms));
+          return +((n * 1000) / (performance.now() - t)).toFixed(1);
+        }, ms);
+      const live = await count(3000); await page.evaluate("document.querySelector('iframe').style.height='0'"); await wait(p, 200);
+      const flat = await count(700); await page.evaluate("document.querySelector('iframe').style.height=''"); await wait(p, 200);
+      const back = await count(1000); await p.evaluate("Object.defineProperty(document,'hidden',{configurable:true,get:()=>true})");
+      await wait(p, 300);
       const n = site.asked.length, hidden = await count(2500), asked = site.asked.length - n;
-      await p.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))"); await wait(p, 400); const after = site.asked.length - n;
-      await show(p, view('idle', null, { runs: past(3) })); const idle = await count(1000);
-      ok(live > 22 && live <= 30.5 && idle > 40 && !flat && back > 20 && back <= 31.1 && !hidden && !asked && after > 0,
-      JSON.stringify({ live, idle, flat, back, hidden, asked, after })); }],
-  'DevSquad answers nonsense, or not at all, and comes back': [{ runs: () => [run('plan')], no3d: true, init: SOON() }, async (p, ok) => { const bad = [];
-    for (const how of ['error', 'nonsense', 'down', 'hang']) {
-      site.how = how; const gone = await until(p, AWAY); if (gone !== AWAY) bad.push(`${how}: ${gone}`); site.how = 'ok'; const back = await until(p, LINE.plan);
-        if (back !== LINE.plan) bad.push(`after ${how}: ${back}`); }
-    site.runs = []; await until(p, 'Four AI agents plan, test, write and check your code'); const s = await now(p); if (!s.all.includes(EXAMPLE)) bad.push(`gone: ${s.line}`);
-      ok(!bad.length, bad); }],
-  'the keyboard stays in the chat when a run begins or ends': [{ frame: true, runs: () => past(2) }, async (p, ok, page) => { await p.focus('#again');
-    await page.evaluate("document.body.appendChild(document.createElement('input')).focus()"); const typing = () => page.evaluate("document.activeElement.tagName"), seen = [];
-    site.runs = [run('plan'), ...past(2)]; seen.push(await until(p, LINE.plan), await typing());
-    await p.evaluate('dashcam.crew()'); await page.evaluate("document.querySelector('input').focus()");
-    site.runs = [run('plan', { state: 'proven' }), ...past(2)]; seen.push(await until(p, 'Proven. Your change is ready for you'), await typing());
-      site.runs = []; await show(p, view('example', null)); await p.evaluate("dashcam.open('D8',0)"); await page.evaluate("document.querySelector('input').focus()");
+      await p.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))"); await wait(p, 400);
+      const after = site.asked.length - n; await show(p, view('idle', null, { runs: past(3) })); const idle = await count(1000);
+      ok(
+        live > 22 && live <= 30.5 && idle > 40 && !flat && back > 20 && back <= 31.1 && !hidden && !asked && after > 0,
+        JSON.stringify({ live, idle, flat, back, hidden, asked, after }),
+      );
+    },
+  ],
+  'DevSquad answers nonsense, or not at all, and comes back': [
+    { runs: () => [run('plan')], no3d: true, init: SOON() },
+    async (p, ok) => {
+      const bad = [];
+      for (const how of ['error', 'nonsense', 'down', 'hang']) {
+        site.how = how; const gone = await until(p, AWAY); if (gone !== AWAY) bad.push(`${how}: ${gone}`); site.how = 'ok';
+        const back = await until(p, LINE.plan); if (back !== LINE.plan) bad.push(`after ${how}: ${back}`);
+      }
+      site.runs = []; await until(p, 'Four AI agents plan, test, write and check your code'); const s = await now(p);
+      if (!s.all.includes(EXAMPLE)) bad.push(`gone: ${s.line}`); ok(!bad.length, bad);
+    },
+  ],
+  'the keyboard stays in the chat when a run begins or ends': [
+    { frame: true, runs: () => past(2) },
+    async (p, ok, page) => {
+      await p.focus('#again'); await page.evaluate("document.body.appendChild(document.createElement('input')).focus()");
+      const typing = () => page.evaluate('document.activeElement.tagName'), seen = []; site.runs = [run('plan'), ...past(2)];
+      seen.push(await until(p, LINE.plan), await typing()); await p.evaluate('dashcam.crew()');
+      await page.evaluate("document.querySelector('input').focus()"); site.runs = [run('plan', { state: 'proven' }), ...past(2)];
+      seen.push(await until(p, 'Proven. Your change is ready for you'), await typing()); site.runs = []; await show(p, view('example', null));
+      await p.evaluate("dashcam.open('D8',0)"); await page.evaluate("document.querySelector('input').focus()");
       await show(p, view('live', run('plan'))); seen.push(await typing(), (await now(p)).panel);
-      ok(seen.join() === [LINE.plan, 'INPUT', 'Proven. Your change is ready for you', 'INPUT', 'INPUT', ''].join(), seen.join(' | ')); }],
-  'open all day: nothing piles up': [{ init: TIMERS() }, async (p, ok, page) => { const day = n => p.evaluate(async ([n, stories]) => { for (let i = 0; i < n;
-    i++) { const s = stories[i % stories.length];
-    dashcam.view({ ...s, story: s.story && { ...s.story, id: `day-${i}`, seconds: i }, runs: s.runs.map(r => ({ ...r, id: `${r.id}-${i}` })) }); dashcam.scene.seek(4);
-    await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
-    if (i % 9 === 0) { dashcam.crew(); document.querySelector('#team .close')?.click(); } if (i % 9 === 4) { document.getElementById('openRuns').click();
-    document.querySelector('#runs .close').click(); } } }, [n, [view('live', run('plan')), view('live', run('plan test')), view('live', run('plan test check')),
-    view('ended', run('plan test check', { state: 'proven' })), view('idle', null, { runs: past(30) }), view('live', run('plan fix')),
-    view('ended', run('plan', { state: 'stopped' }))]]), cdp = await page.context().newCDPSession(page);
-    const size = async () => { await cdp.send('HeapProfiler.enable'); for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
-      const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters'), { usedSize } = await cdp.send('Runtime.getHeapUsage');
-      return { nodes, listeners: jsEventListeners, mb: usedSize / 1048576, timers: await p.evaluate('timers.size'),
-      all: await p.evaluate("document.querySelectorAll('*').length") }; };
-    await day(70); await wait(p, 500); const a = await size(); await day(280); await wait(p, 500); const b = await size();
-      ok(b.nodes - a.nodes < 60 && b.listeners - a.listeners < 20 && b.mb - a.mb < 1.5 && b.timers <= a.timers && b.all === a.all, JSON.stringify([a, b])); }],
+      ok(seen.join() === [LINE.plan, 'INPUT', 'Proven. Your change is ready for you', 'INPUT', 'INPUT', ''].join(), seen.join(' | '));
+    },
+  ],
+  'open all day: nothing piles up': [
+    { init: TIMERS() },
+    async (p, ok, page) => {
+      const day = n =>
+          p.evaluate(
+            async ([n, stories]) => {
+              for (let i = 0; i < n; i++) {
+                const s = stories[i % stories.length];
+                dashcam.view({ ...s, story: s.story && { ...s.story, id: `day-${i}`, seconds: i }, runs: s.runs.map(r => ({ ...r, id: `${r.id}-${i}` })) });
+                dashcam.scene.seek(4); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
+                if (i % 9 === 0) { dashcam.crew(); document.querySelector('#team .close')?.click(); }
+                if (i % 9 === 4) { document.getElementById('openRuns').click(); document.querySelector('#runs .close').click(); }
+              }
+            },
+            [
+              n,
+              [
+                view('live', run('plan')),
+                view('live', run('plan test')),
+                view('live', run('plan test check')),
+                view('ended', run('plan test check', { state: 'proven' })),
+                view('idle', null, { runs: past(30) }),
+                view('live', run('plan fix')),
+                view('ended', run('plan', { state: 'stopped' })),
+              ],
+            ],
+          ),
+        cdp = await page.context().newCDPSession(page);
+      const size = async () => {
+        await cdp.send('HeapProfiler.enable'); for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
+        const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters'), { usedSize } = await cdp.send('Runtime.getHeapUsage');
+        return {
+          nodes,
+          listeners: jsEventListeners,
+          mb: usedSize / 1048576,
+          timers: await p.evaluate('timers.size'),
+          all: await p.evaluate("document.querySelectorAll('*').length"),
+        };
+      };
+      await day(70); await wait(p, 500); const a = await size(); await day(280); await wait(p, 500); const b = await size();
+      ok(b.nodes - a.nodes < 60 && b.listeners - a.listeners < 20 && b.mb - a.mb < 1.5 && b.timers <= a.timers && b.all === a.all, JSON.stringify([a, b]));
+    },
+  ],
 });
 /* ten seconds without an answer pass in one, and the timers that wait are counted */
 function SOON() { return 'const st=self.setTimeout;self.setTimeout=(f,ms,...a)=>st(f,ms>=9000?ms/10:ms,...a);'; }
-function TIMERS() { return "self.timers=new Set();for(const[a,b]of[['setTimeout','clearTimeout'],['setInterval','clearInterval']]){const s=self[a],c=self[b];self[a]=(f,ms,...x)=>{const id=s((...y)=>{if(a==='setTimeout')timers.delete(id);f(...y);},ms,...x);timers.add(id);return id;};self[b]=id=>{timers.delete(id);c(id);};}"; }
+function TIMERS() {
+  return "self.timers=new Set();for(const[a,b]of[['setTimeout','clearTimeout'],['setInterval','clearInterval']]){const s=self[a],c=self[b];self[a]=(f,ms,...x)=>{const id=s((...y)=>{if(a==='setTimeout')timers.delete(id);f(...y);},ms,...x);timers.add(id);return id;};self[b]=id=>{timers.delete(id);c(id);};}";
+}
 /* a click on a robot that nobody stands in front of */
-async function openCrew(p, page) { for (let i = 0; i < 6; i++) { const [x, y] = await p.evaluate(i => { const S = dashcam.scene, R = S.R(); return S.screen(R[40 * i + 1]); },
-  i); await page.mouse.click(x, y); await wait(p, 150); if ((await now(p)).panel) return; } throw Error('no robot could be clicked'); }
+async function openCrew(p, page) {
+  for (let i = 0; i < 6; i++) {
+    const [x, y] = await p.evaluate(i => {
+      const S = dashcam.scene, R = S.R(); return S.screen(R[40 * i + 1]);
+    }, i);
+    await page.mouse.click(x, y); await wait(p, 150); if ((await now(p)).panel) return;
+  }
+  throw Error('no robot could be clicked');
+}
 
 async function own() {
   for (const name of mine(Object.keys(OWN).filter(n => n.includes(MORE.join(' '))))) {
-    const [how, check] = OWN[name]; Object.assign(site, { runs: how.runs?.() || [], how: 'ok', asked: [] }); let o, n = 0;
-      try { o = await open(how); await check(o.p, (ok, more) => say(name + (n++ ? ` (${n})` : ''), ok, more), o.page);
-      if (o.errs.length) say(`${name} (errors)`, false, [...new Set(o.errs)].join(' | ')); } catch (e) { say(name, false, e.message.split('\n')[0]); } await o?.c.close();
+    const [how, check] = OWN[name]; Object.assign(site, { runs: how.runs?.() || [], how: 'ok', asked: [] });
+    let o, n = 0;
+    try {
+      o = await open(how); await check(o.p, (ok, more) => say(name + (n++ ? ` (${n})` : ''), ok, more), o.page);
+      if (o.errs.length) say(`${name} (errors)`, false, [...new Set(o.errs)].join(' | '));
+    } catch (e) { say(name, false, e.message.split('\n')[0]); }
+    await o?.c.close();
   }
 }
 
 /* ---------- layout: on every kind of screen, does anything cover what it shouldn't? ---------- */
-const SIZES = [[1000, 523], [320, 568, 1], [390, 664, 1], [844, 390, 1], [1280, 600], [390, 844, 1], [768, 1024, 1], [1366, 657], [430, 932, 1], [740, 360, 1], [568, 320, 1],
-  [667, 375, 1], [1024, 768, 1], [1440, 900], [360, 740, 1], [820, 1180, 1], [1728, 1000], [2560, 1300], [950, 775], [640, 620]];
-const PUBLIC = [['start', 'dashcam.endTour()'], ...[0, 1, 2, 3, 4, 5].map(i => [`tour ${i}`, `dashcam.tour(${i})`]), ['stage plan', 'dashcam.endTour();dashcam.goTo(0)'],
-  ['stage test', 'dashcam.goTo(1)'], ['stage review', 'dashcam.goTo(5)'], ['result', 'dashcam.goTo(7)'], ['team', "dashcam.open('D6',0)"],
-  ['long team', "dashcam.open('D10',0)"], ['results', "document.querySelector('#team .close').click();document.getElementById('openResults').click()"],
-  ['what it does', 'dashcam.about()']];
-const longRun = (stages, more) => { const r = run(stages, { goal: LONG, ...more }); r.steps.forEach((s, i) => { if (i % 3 === 2) s.text = REASON; });
-  r.steps.at(-1).text = REASON; return r; }, seeOwn = v => `document.querySelector('.sheet:not([hidden]) .close')?.click();dashcam.view(${JSON.stringify(v)})`;
-const MINE = () => { const other = [run('plan', { id: 'b', goal: LONG })], hundred = [longRun('plan test', { id: 'task-1' }), ...past(98),
-  run('plan', { id: 'z', goal: LONG, state: 'unproven' })]; return [
-  ['idle', seeOwn(view('idle', null, { runs: past(23) }))], ['idle, another run', seeOwn(view('idle', null, { runs: past(23), others: other }))],
-    ['starting', seeOwn(view('live', longRun('')))], ['plan', seeOwn(view('live', run('plan')))],
-    ['fix', seeOwn(view('live', longRun('plan test code check fix'), { others: other }))], ['silent', seeOwn(view('live', longRun('plan test', { state: 'silent' })))],
+const SIZES = [
+  [1000, 523],
+  [320, 568, 1],
+  [390, 664, 1],
+  [844, 390, 1],
+  [1280, 600],
+  [390, 844, 1],
+  [768, 1024, 1],
+  [1366, 657],
+  [430, 932, 1],
+  [740, 360, 1],
+  [568, 320, 1],
+  [667, 375, 1],
+  [1024, 768, 1],
+  [1440, 900],
+  [360, 740, 1],
+  [820, 1180, 1],
+  [1728, 1000],
+  [2560, 1300],
+  [950, 775],
+  [640, 620],
+];
+const PUBLIC = [
+  ['start', 'dashcam.endTour()'],
+  ...[0, 1, 2, 3, 4, 5].map(i => [`tour ${i}`, `dashcam.tour(${i})`]),
+  ['stage plan', 'dashcam.endTour();dashcam.goTo(0)'],
+  ['stage test', 'dashcam.goTo(1)'],
+  ['stage review', 'dashcam.goTo(5)'],
+  ['result', 'dashcam.goTo(7)'],
+  ['team', "dashcam.open('D6',0)"],
+  ['long team', "dashcam.open('D10',0)"],
+  ['results', "document.querySelector('#team .close').click();document.getElementById('openResults').click()"],
+  ['what it does', 'dashcam.about()'],
+];
+const longRun = (stages, more) => {
+    const r = run(stages, { goal: LONG, ...more }); r.steps.forEach((s, i) => { if (i % 3 === 2) s.text = REASON; }); r.steps.at(-1).text = REASON;
+    return r;
+  },
+  seeOwn = v => `document.querySelector('.sheet:not([hidden]) .close')?.click();dashcam.view(${JSON.stringify(v)})`;
+const MINE = () => {
+  const other = [run('plan', { id: 'b', goal: LONG })],
+    hundred = [longRun('plan test', { id: 'task-1' }), ...past(98), run('plan', { id: 'z', goal: LONG, state: 'unproven' })];
+  return [
+    ['idle', seeOwn(view('idle', null, { runs: past(23) }))],
+    ['idle, another run', seeOwn(view('idle', null, { runs: past(23), others: other }))],
+    ['starting', seeOwn(view('live', longRun('')))],
+    ['plan', seeOwn(view('live', run('plan')))],
+    ['fix', seeOwn(view('live', longRun('plan test code check fix'), { others: other }))],
+    ['silent', seeOwn(view('live', longRun('plan test', { state: 'silent' })))],
     ['pack', seeOwn(view('live', longRun(FULL)))],
-  ['proven', seeOwn(view('ended', longRun(FULL, { state: 'proven', reason: 'Proven: the test failed before the change and the whole suite passes after it.' }),
-    { others: other }))], ['not proven', seeOwn(view('ended', longRun(FULL, { state: 'unproven', reason: REASON }), { others: other }))],
+    [
+      'proven',
+      seeOwn(
+        view('ended', longRun(FULL, { state: 'proven', reason: 'Proven: the test failed before the change and the whole suite passes after it.' }), { others: other }),
+      ),
+    ],
+    ['not proven', seeOwn(view('ended', longRun(FULL, { state: 'unproven', reason: REASON }), { others: other }))],
     ['stopped', seeOwn(view('ended', longRun('plan', { state: 'stopped', reason: REASON }), { others: other }))],
-  ['replay', seeOwn(view('replay', longRun(FULL, { state: 'unproven' }), { shown: 5, others: other }))],
+    ['replay', seeOwn(view('replay', longRun(FULL, { state: 'unproven' }), { shown: 5, others: other }))],
     ['end of a replay', seeOwn(view('replay', longRun(FULL, { state: 'unproven', reason: REASON }), { shown: 8, others: other }))],
     ['away', seeOwn({ ...view('live', longRun('plan test')), kind: 'offline' })],
     ['the four', `${seeOwn(view('live', longRun('plan test code'), { runs: hundred }))};dashcam.crew()`],
     ['my runs', "document.querySelector('.sheet:not([hidden]) .close')?.click();document.getElementById('openRuns').click()"],
-  ['example', seeOwn(view('example', null))], ['example, tour 5', 'dashcam.tour(5)'], ['example, test', 'dashcam.endTour();dashcam.goTo(1)'],
-    ['example, result', 'dashcam.goTo(7)'], ['example, team', "dashcam.open('D10',0)"],
-    ['example, results', "document.querySelector('#team .close').click();document.getElementById('openResults').click()"]]; };
+    ['example', seeOwn(view('example', null))],
+    ['example, tour 5', 'dashcam.tour(5)'],
+    ['example, test', 'dashcam.endTour();dashcam.goTo(1)'],
+    ['example, result', 'dashcam.goTo(7)'],
+    ['example, team', "dashcam.open('D10',0)"],
+    ['example, results', "document.querySelector('#team .close').click();document.getElementById('openResults').click()"],
+  ];
+};
 const cover = () => {
-  const out = [], W = innerWidth, H = innerHeight, vis = e => { if (!e || !e.getClientRects().length) return false;
-    for (let n = e; n && n !== document; n = n.parentElement) { const s = getComputedStyle(n); if (s.visibility === 'hidden' || +s.opacity < .1) return false; } return true; },
+  const out = [], W = innerWidth, H = innerHeight,
+    vis = e => {
+      if (!e || !e.getClientRects().length) return false;
+      for (let n = e; n && n !== document; n = n.parentElement) {
+        const s = getComputedStyle(n); if (s.visibility === 'hidden' || +s.opacity < .1) return false;
+      }
+      return true;
+    },
     box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   /* where the letters are, as far as the box around them lets them be seen */
-  const ink = e => { const g = document.createRange(), B = box(e); g.selectNodeContents(e); const q = [...g.getClientRects()].filter(r => r.width > 1 && r.top < B.b - 2);
-    return q.length ? { l: Math.min(...q.map(r => r.left)), t: Math.min(...q.map(r => r.top)), r: Math.max(...q.map(r => r.right)),
-    b: Math.min(B.b, Math.max(...q.map(r => r.bottom))) } : B; };
+  const ink = e => {
+    const g = document.createRange(), B = box(e); g.selectNodeContents(e);
+    const q = [...g.getClientRects()].filter(r => r.width > 1 && r.top < B.b - 2);
+    return q.length
+      ? {
+          l: Math.min(...q.map(r => r.left)),
+          t: Math.min(...q.map(r => r.top)),
+          r: Math.max(...q.map(r => r.right)),
+          b: Math.min(B.b, Math.max(...q.map(r => r.bottom))),
+        }
+      : B;
+  };
   const hit = (a, b, by = 2) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > by && Math.min(a.b, b.b) - Math.max(a.t, b.t) > by,
-    $ = s => [...document.querySelectorAll(s)].filter(vis), n = b => `${b.l | 0},${b.t | 0} to ${b.r | 0},${b.b | 0}`;
-  const tour = $('#tour')[0], sheet = $('.sheet')[0], film = $('#film')[0], name = $('.name')[0], heads = $('main > header .quiet'), h1 = $('#line')[0], note = $('#note')[0],
-    tags = $('.tag'), who = $('.who'), floor = $('.floor'), add = (a, A, b, B, by) => hit(A, B, by) && out.push(`${a} (${n(A)}) meets ${b} (${n(B)})`);
+    $ = s => [...document.querySelectorAll(s)].filter(vis),
+    n = b => `${b.l | 0},${b.t | 0} to ${b.r | 0},${b.b | 0}`;
+  const tour = $('#tour')[0], sheet = $('.sheet')[0], film = $('#film')[0], name = $('.name')[0], heads = $('main > header .quiet'),
+    h1 = $('#line')[0],
+    note = $('#note')[0],
+    tags = $('.tag'),
+    who = $('.who'),
+    floor = $('.floor'),
+    add = (a, A, b, B, by) => hit(A, B, by) && out.push(`${a} (${n(A)}) meets ${b} (${n(B)})`);
   if (document.documentElement.scrollWidth > W || document.documentElement.scrollHeight > H + 1) out.push('the page scrolls');
-    if (document.body.dataset.own !== undefined && !sheet && !h1 && !tour) out.push('no headline');
-    if (document.body.dataset.own !== undefined && !sheet && !tour && h1?.closest('#say').getBoundingClientRect().bottom > H) out.push('the text leaves the screen');
-  const solid = [['the name', name && ink(name)], ...heads.map(e => [`button ${e.textContent}`, box(e)]), ['the headline', h1 && ink(h1)],
-    ['the note', note && note.textContent && ink(note)], ...$('#time').map(e => ['the time', ink(e)]), ...$('#mine > *').map(e => [`"${e.textContent.slice(0, 16)}"`, ink(e)]),
-    ...$('#acts button, #acts a').map(e => [`button ${e.textContent}`, box(e)]), ['the stage bar', film && box(film)]].filter(x => x[1]);
+  if (document.body.dataset.own !== undefined && !sheet && !h1 && !tour) out.push('no headline');
+  if (document.body.dataset.own !== undefined && !sheet && !tour && h1?.closest('#say').getBoundingClientRect().bottom > H) out.push('the text leaves the screen');
+  const solid = [
+    ['the name', name && ink(name)],
+    ...heads.map(e => [`button ${e.textContent}`, box(e)]),
+    ['the headline', h1 && ink(h1)],
+    ['the note', note && note.textContent && ink(note)],
+    ...$('#time').map(e => ['the time', ink(e)]),
+    ...$('#mine > *').map(e => [`"${e.textContent.slice(0, 16)}"`, ink(e)]),
+    ...$('#acts button, #acts a').map(e => [`button ${e.textContent}`, box(e)]),
+    ['the stage bar', film && box(film)],
+  ].filter(x => x[1]);
   for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) add(...solid[i], ...solid[j]);
-    const top = sheet && box(sheet), card = tour && box(tour), step = document.body.dataset.tour;
-  for (const [a, A] of solid) { if (card && !(step === '5' && /^button/.test(a))) add('the tour card', card, a, A);
+  const top = sheet && box(sheet), card = tour && box(tour), step = document.body.dataset.tour;
+  for (const [a, A] of solid) {
+    if (card && !(step === '5' && /^button/.test(a))) add('the tour card', card, a, A);
     if (step === '5' && card && /^button (Quick|What|All)/.test(a)) add('the tour card', card, a, A);
-    if (top) { const cut = hit(A, top) && !(A.l >= top.l - 1 && A.t >= top.t - 1 && A.r <= top.r + 1 && A.b <= top.b + 1); if (cut) out.push(`the panel cuts ${a}`); } }
-  if (card && top) add('the tour card', card, 'the panel', top); if (card && (card.l < 0 || card.t < 0 || card.r > W || card.b > H)) out.push('the tour card leaves the screen');
-  const ring = $('#ring')[0]; if (ring && tour) { const R = box(ring), at = step === '3' ? film : step === '4' ? sheet : null;
-    if (at) { const q = box(at), d = Math.max(Math.abs(R.l - q.l), Math.abs(R.r - q.r), Math.abs(R.t - q.t), Math.abs(R.b - q.b));
-    if (d > 14) out.push(`the frame is ${d | 0} px off (${n(R)}, should be ${n(q)})`); } if (step === '5') for (const e of heads.filter(e =>
-    /^(Quick|What|All)/.test(e.textContent))) { const q = box(e);
-    if (q.l < R.l - 1 || q.r > R.r + 1 || q.t < R.t - 1 || q.b > R.b + 1) out.push(`the frame misses ${e.textContent}`); } }
-  for (const g of [tags, who, floor]) for (let i = 0; i < g.length; i++) { const A = box(g[i]);
-    if (A.l < -1 || A.r > W + 1 || A.t < -1 || A.b > H + 1) out.push(`label ${g[i].textContent.slice(0, 24)} leaves the screen`);
-    for (let j = i + 1; j < g.length; j++) add(`label ${g[i].textContent.slice(0, 20)}`, A, `label ${g[j].textContent.slice(0, 20)}`, box(g[j]), 1);
-    for (const [b, B] of solid) add(`label ${g[i].textContent.slice(0, 24)}`, A, b, B); if (card) add(`label ${g[i].textContent.slice(0, 24)}`, A, 'the tour card', card);
-    if (top) add(`label ${g[i].textContent.slice(0, 24)}`, A, 'the panel', top); }
-  const S = dashcam.scene; if (S) { for (const g of tags) { const G = box(g); let c = 0; for (const r of S.R()) { const [x, y] = S.spot(r, 'chest');
-    if (x > G.l + 6 && x < G.r - 6 && y > G.t + 6 && y < G.b - 6) c++; } if (c > 5) out.push(`label ${g.textContent.slice(0, 20)} covers ${c} robots`); }
-    const crew = S.crew || []; if (crew.length && sheet && sheet.id === 'team') { const bad = [];
-      for (const r of crew) { const a = S.spot(r, 'head', .12), f = S.spot(r, 'foot.L', -.06), m = { l: a[0] - 4, r: a[0] + 4, t: a[1], b: f[1] };
-      if (a[0] < 0 || a[0] > W || a[1] < 0 || f[1] > H) bad.push('leaves the screen'); if (hit(m, top, 0)) bad.push('is behind the panel');
-      if (card && hit(m, card, 0)) bad.push('is behind the tour card');
-      for (const e of [name, ...heads].filter(Boolean)) if (hit(m, box(e),
-      0)) bad.push('is behind the header'); } if (bad.length) out.push(`${bad.length} times a robot of the team ${[...new Set(bad)].join(', ')}`); }
-    if (card && ['1', '2'].includes(step)) { const b = S.subject(), c = Math.max(0, Math.min(b.r, card.r) - Math.max(b.l, card.l)) * Math.max(0,
-      Math.min(b.b, card.b) - Math.max(b.t, card.t)) / ((b.r - b.l) * (b.b - b.t)); if (c > .04) out.push(`the tour card covers ${Math.round(c * 100)}% of what it explains`); }
-    if (!sheet && (S.info().stage !== 'home' || document.body.dataset.own !== undefined && !card)) { const b = S.subject(), own = document.body.dataset.own !== undefined;
+    if (top) {
+      const cut = hit(A, top) && !(A.l >= top.l - 1 && A.t >= top.t - 1 && A.r <= top.r + 1 && A.b <= top.b + 1);
+      if (cut) out.push(`the panel cuts ${a}`);
+    }
+  }
+  if (card && top) add('the tour card', card, 'the panel', top);
+  if (card && (card.l < 0 || card.t < 0 || card.r > W || card.b > H)) out.push('the tour card leaves the screen'); const ring = $('#ring')[0];
+  if (ring && tour) {
+    const R = box(ring), at = step === '3' ? film : step === '4' ? sheet : null;
+    if (at) {
+      const q = box(at), d = Math.max(Math.abs(R.l - q.l), Math.abs(R.r - q.r), Math.abs(R.t - q.t), Math.abs(R.b - q.b));
+      if (d > 14) out.push(`the frame is ${d | 0} px off (${n(R)}, should be ${n(q)})`);
+    }
+    if (step === '5')
+      for (const e of heads.filter(e => /^(Quick|What|All)/.test(e.textContent))) {
+        const q = box(e); if (q.l < R.l - 1 || q.r > R.r + 1 || q.t < R.t - 1 || q.b > R.b + 1) out.push(`the frame misses ${e.textContent}`);
+      }
+  }
+  for (const g of [tags, who, floor])
+    for (let i = 0; i < g.length; i++) {
+      const A = box(g[i]);
+      if (A.l < -1 || A.r > W + 1 || A.t < -1 || A.b > H + 1) out.push(`label ${g[i].textContent.slice(0, 24)} leaves the screen`);
+      for (let j = i + 1; j < g.length; j++) add(`label ${g[i].textContent.slice(0, 20)}`, A, `label ${g[j].textContent.slice(0, 20)}`, box(g[j]), 1);
+      for (const [b, B] of solid) add(`label ${g[i].textContent.slice(0, 24)}`, A, b, B);
+      if (card) add(`label ${g[i].textContent.slice(0, 24)}`, A, 'the tour card', card);
+      if (top) add(`label ${g[i].textContent.slice(0, 24)}`, A, 'the panel', top);
+    }
+  const S = dashcam.scene;
+  if (S) {
+    for (const g of tags) {
+      const G = box(g); let c = 0;
+      for (const r of S.R()) { const [x, y] = S.spot(r, 'chest'); if (x > G.l + 6 && x < G.r - 6 && y > G.t + 6 && y < G.b - 6) c++; }
+      if (c > 5) out.push(`label ${g.textContent.slice(0, 20)} covers ${c} robots`);
+    }
+    const crew = S.crew || [];
+    if (crew.length && sheet && sheet.id === 'team') {
+      const bad = [];
+      for (const r of crew) {
+        const a = S.spot(r, 'head', .12), f = S.spot(r, 'foot.L', -.06), m = { l: a[0] - 4, r: a[0] + 4, t: a[1], b: f[1] };
+        if (a[0] < 0 || a[0] > W || a[1] < 0 || f[1] > H) bad.push('leaves the screen'); if (hit(m, top, 0)) bad.push('is behind the panel');
+        if (card && hit(m, card, 0)) bad.push('is behind the tour card');
+        for (const e of [name, ...heads].filter(Boolean)) if (hit(m, box(e), 0)) bad.push('is behind the header');
+      }
+      if (bad.length) out.push(`${bad.length} times a robot of the team ${[...new Set(bad)].join(', ')}`);
+    }
+    if (card && ['1', '2'].includes(step)) {
+      const b = S.subject(),
+        c = (Math.max(0, Math.min(b.r, card.r) - Math.max(b.l, card.l)) * Math.max(0, Math.min(b.b, card.b) - Math.max(b.t, card.t))) / ((b.r - b.l) * (b.b - b.t));
+      if (c > .04) out.push(`the tour card covers ${Math.round(c * 100)}% of what it explains`);
+    }
+    if (!sheet && (S.info().stage !== 'home' || (document.body.dataset.own !== undefined && !card))) {
+      const b = S.subject(), own = document.body.dataset.own !== undefined;
       if (b.t < -2 || b.l < -2 || b.r > W + 2) out.push(`the shape leaves the screen (${n(b)})`);
-      for (const [a, A] of solid.filter(([a]) => a === 'the note' || own && /^("|the headline|the time)/.test(a))) if (hit(A,
-      { l: b.l + (b.r - b.l) * .12, r: b.r - (b.r - b.l) * .12, t: b.t + (b.b - b.t) * .12, b: b.b })) out.push(`the shape (${n(b)}) runs into ${a} (${n(A)})`);
-      if (own && b.b - b.t < H * .12) out.push(`the robots are tiny (${n(b)})`); } }
-  for (const e of $('button, .acts a')) { if (sheet && !sheet.contains(e) && !(tour && tour.contains(e))) continue; const r = e.getBoundingClientRect();
+      for (const [a, A] of solid.filter(([a]) => a === 'the note' || (own && /^("|the headline|the time)/.test(a))))
+        if (hit(A, { l: b.l + (b.r - b.l) * .12, r: b.r - (b.r - b.l) * .12, t: b.t + (b.b - b.t) * .12, b: b.b }))
+          out.push(`the shape (${n(b)}) runs into ${a} (${n(A)})`);
+      if (own && b.b - b.t < H * .12) out.push(`the robots are tiny (${n(b)})`);
+    }
+  }
+  for (const e of $('button, .acts a')) {
+    if (sheet && !sheet.contains(e) && !(tour && tour.contains(e))) continue; const r = e.getBoundingClientRect();
     if (e.scrollWidth > e.clientWidth + 2 && !e.closest('ol')) out.push(`text spills: ${e.textContent.slice(0, 24)}`);
-    if (!e.closest('.runs,.script,.table') && (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1)) out.push(`button ${e.textContent.slice(0, 20)
-    || e.id} leaves the screen`); if (document.body.dataset.own !== undefined && !e.closest('.runs,ol') && r.height < 43.5) out.push(`button ${e.textContent.slice(0, 20)
-    || e.id} is only ${r.height | 0} px high`); }
-  return [...new Set(out)]; };
+    if (!e.closest('.runs,.script,.table') && (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1))
+      out.push(`button ${e.textContent.slice(0, 20) || e.id} leaves the screen`);
+    if (document.body.dataset.own !== undefined && !e.closest('.runs,ol') && r.height < 43.5)
+      out.push(`button ${e.textContent.slice(0, 20) || e.id} is only ${r.height | 0} px high`);
+  }
+  return [...new Set(out)];
+};
 /* On a small phone on its side, the tour's card leaves no room above it for the four robots. The public page is online like that and stays as it is,
    so this one is known and not counted. Take it out when the page may change */
 const KNOWN = 'public 568x320 tour 4';
 async function layout() {
   const which = MORE.filter(m => /^(own|public)$/.test(m)), only = MORE.filter(m => /^\d+x\d+$/.test(m)),
     jobs = SIZES.filter(s => !only.length || only.includes(`${s[0]}x${s[1]}`)).flatMap(s => (which.length ? which : ['public', 'own']).map(w => [s, w]));
-  for (const [[w, h, touch], kind] of mine(jobs)) { const it = kind === 'own', { c, p, errs } = await open({ place: 'public', data: 'failures', frame: it, size: [w, h],
-    touch: !!touch });
-    for (const [name, js] of it ? MINE() : PUBLIC) { try { await p.evaluate(js); await wait(p, it && !/^example/.test(name) ? 150 : 480);
-      await p.evaluate(async () => { const S = dashcam.scene; for (let i = 0; i < 4; i++) { S.seek(1.6); S.still(); await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame); } S.still(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); });
-      if (it && /^example/.test(name)) await wait(p, 340);   /* labels fade for 0.3 seconds */ const out = await p.evaluate(cover);
-      if (`${kind} ${w}x${h} ${name}` === KNOWN && out.length) continue;
-      say(`${kind} ${w}x${h} ${name}`, !out.length, out.slice(0, 5).join(' | ')); } catch (e) { say(`${kind} ${w}x${h} ${name}`, false, e.message.split('\n')[0]); } }
-    if (errs.length) say(`${kind} ${w}x${h} errors`, false, errs[0]); await c.close(); }
+  for (const [[w, h, touch], kind] of mine(jobs)) {
+    const it = kind === 'own', { c, p, errs } = await open({ place: 'public', data: 'failures', frame: it, size: [w, h], touch: !!touch });
+    for (const [name, js] of it ? MINE() : PUBLIC) {
+      try {
+        await p.evaluate(js); await wait(p, it && !/^example/.test(name) ? 150 : 480);
+        await p.evaluate(async () => {
+          const S = dashcam.scene;
+          for (let i = 0; i < 4; i++) { S.seek(1.6); S.still(); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }
+          S.still(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+        });
+        if (it && /^example/.test(name)) await wait(p, 340);
+        /* labels fade for 0.3 seconds */ const out = await p.evaluate(cover);
+        if (`${kind} ${w}x${h} ${name}` === KNOWN && out.length) continue; say(`${kind} ${w}x${h} ${name}`, !out.length, out.slice(0, 5).join(' | '));
+      } catch (e) { say(`${kind} ${w}x${h} ${name}`, false, e.message.split('\n')[0]); }
+    }
+    if (errs.length) say(`${kind} ${w}x${h} errors`, false, errs[0]); await c.close();
+  }
 }
 
 /* ---------- use: odd recordings, rough use and every way in, on the public page ---------- */
-const state = p => p.evaluate(() => ({ line: document.getElementById('line').textContent, note: document.getElementById('note').textContent,
-  team: !document.getElementById('team').hidden, results: !document.getElementById('results').hidden, stage: dashcam.scene?.info().stage, red: dashcam.scene?.info().red,
-  focus: document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName }));
-const card = p => p.evaluate(() => ({ open: !document.getElementById('tour').hidden, title: document.getElementById('tourName')?.textContent, focus: document.activeElement?.id,
-  veil: !document.getElementById('veil').hidden, team: !document.getElementById('team').hidden, stage: dashcam.scene?.info().stage }));
+const state = p =>
+  p.evaluate(() => ({
+    line: document.getElementById('line').textContent,
+    note: document.getElementById('note').textContent,
+    team: !document.getElementById('team').hidden,
+    results: !document.getElementById('results').hidden,
+    stage: dashcam.scene?.info().stage,
+    red: dashcam.scene?.info().red,
+    focus: document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName,
+  }));
+const card = p =>
+  p.evaluate(() => ({
+    open: !document.getElementById('tour').hidden,
+    title: document.getElementById('tourName')?.textContent,
+    focus: document.activeElement?.id,
+    veil: !document.getElementById('veil').hidden,
+    team: !document.getElementById('team').hidden,
+    stage: dashcam.scene?.info().stage,
+  }));
 const USE = {
-  'six quick presses start it once': [{}, async (p, ok) => { await p.evaluate("for(let i=0;i<6;i++)document.getElementById('go').click()"); await wait(p, 200);
-    const s = await state(p); ok(s.focus === 'play' && s.stage === 'plan' && await p.getAttribute('#play', 'aria-label') === 'Pause', JSON.stringify(s)); }],
-  'every Show me button': [{}, async (p, ok) => { await p.click('#openAbout'); const n = await p.locator('#about [data-a]').count(), out = [];
-    for (let i = 0; i < n; i++) { if (await p.evaluate("document.getElementById('about').hidden")) { await p.keyboard.press('Escape');
-    await p.evaluate('dashcam.about()'); } const name = await p.locator('#about [data-a]').nth(i).getAttribute('aria-label'); await p.locator('#about [data-a]').nth(i).click();
-    await wait(p, 250); const s = await state(p); if (!(s.team || s.stage !== 'home') || s.focus === 'BODY') out.push(name + JSON.stringify(s)); } ok(n >= 8 && !out.length,
-    `${n} buttons, ${out.join(' | ')}`); }],
-  'no version is shown': [{}, async (p, ok) => { const t = await p.evaluate(() => { dashcam.about(); const t = document.body.innerText;
-    document.getElementById('openResults').click(); return t + document.body.innerText + document.title; });
-    ok(!/0\.\d\.|DevSquad \d/.test(t) && /DevSquad\s+Swarm/.test(t), (t.match(/.{20}0\.\d\..{10}/) || ['name missing'])[0]); }],
-  'the tour, by keyboard': [{ tour: true }, async (p, ok) => { const seen = []; for (let i = 0; i < 6; i++) { const c = await card(p); seen.push(c.title);
-    if (!c.open || c.focus !== 'tourNext') return ok(false, `step ${i}: ${JSON.stringify(c)}`); await p.keyboard.press('Enter'); await wait(p, 350); } const c = await card(p);
-    ok(new Set(seen).size === 6 && !c.open && !c.veil && !c.team && c.stage === 'home' && c.focus === 'go', JSON.stringify(c));
-    await p.evaluate("document.getElementById('openTour').click()"); await wait(p, 200); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowLeft');
-    await wait(p, 200); ok((await card(p)).title === seen[1], `arrows: ${(await card(p)).title}`); }],
-  'skip at every step': [{ tour: true }, async (p, ok) => { for (let i = 0; i < 6; i++) { await p.evaluate(i => dashcam.tour(i), i); await wait(p, 250);
-    if (i % 2 || i === 5) await p.keyboard.press('Escape'); else await p.click('#skip'); await wait(p, 300); const c = await card(p);
-    if (c.open || c.veil || c.team || c.stage !== 'home' || !c.focus) return ok(false, `step ${i}: ${JSON.stringify(c)}`); } await p.click('#go'); await wait(p, 400);
-    ok((await card(p)).stage === 'plan', 'the page is stuck after skipping'); }],
-  'the tour comes once': [{ tour: true }, async (p, ok) => { ok((await card(p)).open, 'not offered to a new visitor'); await p.click('#skip'); await p.reload();
-    await wait(p, 100); await ready(p); await wait(p, 800); ok(!(await card(p)).open, 'offered again'); }],
-  'the tour without 3D': [{ tour: true, no3d: true }, async (p, ok) => { await wait(p, 300); let n = 0; while ((await card(p)).open && n < 9) { await p.click('#tourNext');
-    await wait(p, 200); n++; } const c = await card(p); ok(n === 3 && !c.team && c.focus === 'openResults', n + JSON.stringify(c)); }],
-  'another agent while a team plays': [{}, async (p, ok) => { await p.evaluate("dashcam.open('D5',2);document.getElementById('run').click()"); await wait(p, 300);
-    await p.evaluate('dashcam.data().push(structuredClone(dashcam.data()[0]));dashcam.choose(1)'); await wait(p, 2600); const s = await state(p);
-    ok(!s.team && s.stage === 'home' && !/undefined|NaN/.test(s.line + s.note), JSON.stringify(s)); }],
-  'leave while it plays': [{}, async (p, ok) => { await p.evaluate("dashcam.goTo(7);dashcam.open('D8',1);document.getElementById('run').click()"); await wait(p, 200);
-    await p.keyboard.press('Escape'); await wait(p, 2600); const s = await state(p); ok(!s.team && s.stage === 'result' && s.focus !== 'BODY', JSON.stringify(s)); }],
-  'team, other team, stage': [{}, async (p, ok) => { await p.evaluate("dashcam.goTo(7);dashcam.open('D5',0);dashcam.open('D8',4);dashcam.goTo(2)"); await wait(p, 1500);
-    const s = await state(p), far = await p.evaluate('dashcam.scene.R().filter(r=>r.p.z>44).length');
-    ok(!s.team && s.stage === 'code' && far === 0, JSON.stringify({ ...s, far })); }],
-  'click a robot': [{}, async (p, ok) => { await p.evaluate('dashcam.goTo(7)'); await wait(p, 1200);
-    const [x, y] = await p.evaluate("dashcam.scene.screen(dashcam.scene.R().find(r=>r.part==='chest'))"); await p.mouse.click(x, y); await wait(p, 500);
-    ok((await state(p)).team, `nothing opened at ${x | 0},${y | 0}`); }],
-  'a drag opens nothing': [{}, async (p, ok) => { await p.evaluate('dashcam.goTo(7)'); await wait(p, 900); await p.mouse.move(500, 300); await p.mouse.down();
-    await p.mouse.move(560, 320, { steps: 4 }); await p.mouse.up(); await wait(p, 300); ok(!(await state(p)).team, 'a team opened'); }],
-  'only the keyboard': [{}, async (p, ok) => { await p.focus('#openResults'); await p.keyboard.press('Enter'); await wait(p, 200);
-    ok((await state(p)).results, 'results stay shut'); await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); await wait(p, 400);
-    let s = await state(p); ok(s.team && s.focus !== 'BODY', `open: ${JSON.stringify(s)}`); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Escape');
-    await wait(p, 300); s = await state(p); ok(!s.team && s.focus === 'openResults', `close: ${JSON.stringify(s)}`); }],
-  'what went wrong': [{ data: 'failures' }, async (p, ok) => { await p.click('#wrong'); await wait(p, 600);
-    const a = await p.innerText('#teamName'), why = await p.locator('.beat[aria-current] .why').count(); await p.click('#next'); await wait(p, 400);
-    const b = await p.innerText('#teamName'); ok(why === 1 && a !== b, `${a} | ${why} | ${b}`); }],
-  'every run opens': [{}, async (p, ok) => { const bad = await p.evaluate(() => { const out = []; for (const t of dashcam.data()[0].tests) for (let n = 0; n < t.runs.length;
-    n++) { dashcam.open(t.id, n); const x = document.getElementById('team').innerText;
-    if (/undefined|NaN|null/.test(x) || !document.querySelector('.beat')) out.push(t.id + n); } return out; }); ok(!bad.length, bad.join()); }],
-  'graphics card lost and back': [{ draw: true, size: [600, 420] },
-    async (p, ok) => { const look = async () => { const b = await p.screenshot({ clip: { x: 300, y: 140, width: 240, height: 180 } });
-    return p.evaluate(async u => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = 30; c.height = 24;
-    const x = c.getContext('2d'); x.drawImage(i, 0, 0, 30, 24); return [...x.getImageData(0, 0, 30, 24).data]; }, `data:image/png;base64,${b.toString('base64')}`); };
-    await film(p, .4); const before = await look();
-    await p.evaluate("(()=>{const g=document.getElementById('view').getContext('webgl2');self.X=g.getExtension('WEBGL_lose_context');X.loseContext()})()"); await wait(p, 600);
-    await p.evaluate('X.restoreContext()'); await wait(p, 2500);
-    ok(await p.evaluate("!document.getElementById('view').getContext('webgl2').isContextLost()&&document.body.dataset.mode==='ready'"), 'did not come back');
-    const after = await look(), diff = before.reduce((s, v, i) => s + Math.abs(v - after[i]), 0) / before.length;
-    ok(diff < 6, `the picture came back different: ${diff.toFixed(1)}`); }],
-  'window shrinks to nothing': [{}, async (p, ok) => { await p.evaluate("document.getElementById('stage').style.cssText='height:0;min-height:0'"); await wait(p, 400);
-    await p.evaluate("document.getElementById('stage').style.cssText=''"); await wait(p, 700);
-    ok(await p.evaluate('dashcam.scene.screen(dashcam.scene.R()[0]).every(Number.isFinite)'), 'lost its place'); }],
-  'no 3D': [{ no3d: true }, async (p, ok) => { await p.click('#openResults'); await p.click('.runs button >> nth=3'); await wait(p, 200); const t = await state(p);
-    ok(t.team && /can't show/.test(t.line), JSON.stringify(t)); }] };
-for (const name of Object.keys(ODD)) USE[`recordings: ${name}`] = [{ data: name, size: [420, 320] }, async (p, ok) => { const said = [];
-  for (let i = 0; i < 8; i++) { await p.evaluate(i => dashcam.goTo(i), i); await wait(p, 160); const t = await state(p);
-  if (/undefined|NaN/.test(t.line + t.note)) said.push(t.line + t.note); } const lost = await p.evaluate(() =>
-  dashcam.scene.R().filter(r => !Number.isFinite(r.p.x + r.p.y + r.p.z)).length); await p.evaluate(() => { const t = dashcam.data()[0].tests.find(t => t.runs.length);
-  if (t) dashcam.open(t.id, 0); }); await wait(p, 200); await p.evaluate("document.getElementById('openResults').click()"); await wait(p, 100);
-  const hacked = await p.evaluate('!!self.hacked');
-  ok(!said.length && !lost && !hacked, [...said, lost && `${lost} robots nowhere`, hacked && 'RAN CODE'].filter(Boolean).join(' | ')); }];
+  'six quick presses start it once': [
+    {},
+    async (p, ok) => {
+      await p.evaluate("for(let i=0;i<6;i++)document.getElementById('go').click()"); await wait(p, 200); const s = await state(p);
+      ok(s.focus === 'play' && s.stage === 'plan' && (await p.getAttribute('#play', 'aria-label')) === 'Pause', JSON.stringify(s));
+    },
+  ],
+  'every Show me button': [
+    {},
+    async (p, ok) => {
+      await p.click('#openAbout');
+      const n = await p.locator('#about [data-a]').count(), out = [];
+      for (let i = 0; i < n; i++) {
+        if (await p.evaluate("document.getElementById('about').hidden")) { await p.keyboard.press('Escape'); await p.evaluate('dashcam.about()'); }
+        const name = await p.locator('#about [data-a]').nth(i).getAttribute('aria-label'); await p.locator('#about [data-a]').nth(i).click();
+        await wait(p, 250); const s = await state(p); if (!(s.team || s.stage !== 'home') || s.focus === 'BODY') out.push(name + JSON.stringify(s));
+      }
+      ok(n >= 8 && !out.length, `${n} buttons, ${out.join(' | ')}`);
+    },
+  ],
+  'no version is shown': [
+    {},
+    async (p, ok) => {
+      const t = await p.evaluate(() => {
+        dashcam.about(); const t = document.body.innerText; document.getElementById('openResults').click();
+        return t + document.body.innerText + document.title;
+      });
+      ok(!/0\.\d\.|DevSquad \d/.test(t) && /DevSquad\s+Swarm/.test(t), (t.match(/.{20}0\.\d\..{10}/) || ['name missing'])[0]);
+    },
+  ],
+  'the tour, by keyboard': [
+    { tour: true },
+    async (p, ok) => {
+      const seen = [];
+      for (let i = 0; i < 6; i++) {
+        const c = await card(p); seen.push(c.title); if (!c.open || c.focus !== 'tourNext') return ok(false, `step ${i}: ${JSON.stringify(c)}`);
+        await p.keyboard.press('Enter'); await wait(p, 350);
+      }
+      const c = await card(p);
+      ok(new Set(seen).size === 6 && !c.open && !c.veil && !c.team && c.stage === 'home' && c.focus === 'go', JSON.stringify(c));
+      await p.evaluate("document.getElementById('openTour').click()"); await wait(p, 200); await p.keyboard.press('ArrowRight');
+      await p.keyboard.press('ArrowLeft'); await wait(p, 200); ok((await card(p)).title === seen[1], `arrows: ${(await card(p)).title}`);
+    },
+  ],
+  'skip at every step': [
+    { tour: true },
+    async (p, ok) => {
+      for (let i = 0; i < 6; i++) {
+        await p.evaluate(i => dashcam.tour(i), i); await wait(p, 250); if (i % 2 || i === 5) await p.keyboard.press('Escape');
+        else await p.click('#skip'); await wait(p, 300); const c = await card(p);
+        if (c.open || c.veil || c.team || c.stage !== 'home' || !c.focus) return ok(false, `step ${i}: ${JSON.stringify(c)}`);
+      }
+      await p.click('#go'); await wait(p, 400); ok((await card(p)).stage === 'plan', 'the page is stuck after skipping');
+    },
+  ],
+  'the tour comes once': [
+    { tour: true },
+    async (p, ok) => {
+      ok((await card(p)).open, 'not offered to a new visitor'); await p.click('#skip'); await p.reload(); await wait(p, 100); await ready(p);
+      await wait(p, 800); ok(!(await card(p)).open, 'offered again');
+    },
+  ],
+  'the tour without 3D': [
+    { tour: true, no3d: true },
+    async (p, ok) => {
+      await wait(p, 300); let n = 0; while ((await card(p)).open && n < 9) { await p.click('#tourNext'); await wait(p, 200); n++; }
+      const c = await card(p); ok(n === 3 && !c.team && c.focus === 'openResults', n + JSON.stringify(c));
+    },
+  ],
+  'another agent while a team plays': [
+    {},
+    async (p, ok) => {
+      await p.evaluate("dashcam.open('D5',2);document.getElementById('run').click()"); await wait(p, 300);
+      await p.evaluate('dashcam.data().push(structuredClone(dashcam.data()[0]));dashcam.choose(1)'); await wait(p, 2600); const s = await state(p);
+      ok(!s.team && s.stage === 'home' && !/undefined|NaN/.test(s.line + s.note), JSON.stringify(s));
+    },
+  ],
+  'leave while it plays': [
+    {},
+    async (p, ok) => {
+      await p.evaluate("dashcam.goTo(7);dashcam.open('D8',1);document.getElementById('run').click()"); await wait(p, 200);
+      await p.keyboard.press('Escape'); await wait(p, 2600); const s = await state(p);
+      ok(!s.team && s.stage === 'result' && s.focus !== 'BODY', JSON.stringify(s));
+    },
+  ],
+  'team, other team, stage': [
+    {},
+    async (p, ok) => {
+      await p.evaluate("dashcam.goTo(7);dashcam.open('D5',0);dashcam.open('D8',4);dashcam.goTo(2)"); await wait(p, 1500);
+      const s = await state(p), far = await p.evaluate('dashcam.scene.R().filter(r=>r.p.z>44).length');
+      ok(!s.team && s.stage === 'code' && far === 0, JSON.stringify({ ...s, far }));
+    },
+  ],
+  'click a robot': [
+    {},
+    async (p, ok) => {
+      await p.evaluate('dashcam.goTo(7)'); await wait(p, 1200);
+      const [x, y] = await p.evaluate("dashcam.scene.screen(dashcam.scene.R().find(r=>r.part==='chest'))"); await p.mouse.click(x, y);
+      await wait(p, 500); ok((await state(p)).team, `nothing opened at ${x | 0},${y | 0}`);
+    },
+  ],
+  'a drag opens nothing': [
+    {},
+    async (p, ok) => {
+      await p.evaluate('dashcam.goTo(7)'); await wait(p, 900); await p.mouse.move(500, 300); await p.mouse.down();
+      await p.mouse.move(560, 320, { steps: 4 }); await p.mouse.up(); await wait(p, 300); ok(!(await state(p)).team, 'a team opened');
+    },
+  ],
+  'only the keyboard': [
+    {},
+    async (p, ok) => {
+      await p.focus('#openResults'); await p.keyboard.press('Enter'); await wait(p, 200); ok((await state(p)).results, 'results stay shut');
+      await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); await wait(p, 400); let s = await state(p);
+      ok(s.team && s.focus !== 'BODY', `open: ${JSON.stringify(s)}`); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Escape');
+      await wait(p, 300); s = await state(p); ok(!s.team && s.focus === 'openResults', `close: ${JSON.stringify(s)}`);
+    },
+  ],
+  'what went wrong': [
+    { data: 'failures' },
+    async (p, ok) => {
+      await p.click('#wrong'); await wait(p, 600);
+      const a = await p.innerText('#teamName'), why = await p.locator('.beat[aria-current] .why').count(); await p.click('#next'); await wait(p, 400);
+      const b = await p.innerText('#teamName'); ok(why === 1 && a !== b, `${a} | ${why} | ${b}`);
+    },
+  ],
+  'every run opens': [
+    {},
+    async (p, ok) => {
+      const bad = await p.evaluate(() => {
+        const out = [];
+        for (const t of dashcam.data()[0].tests)
+          for (let n = 0; n < t.runs.length; n++) {
+            dashcam.open(t.id, n); const x = document.getElementById('team').innerText;
+            if (/undefined|NaN|null/.test(x) || !document.querySelector('.beat')) out.push(t.id + n);
+          }
+        return out;
+      });
+      ok(!bad.length, bad.join());
+    },
+  ],
+  'graphics card lost and back': [
+    { draw: true, size: [600, 420] },
+    async (p, ok) => {
+      const look = async () => {
+        const b = await p.screenshot({ clip: { x: 300, y: 140, width: 240, height: 180 } });
+        return p.evaluate(
+          async u => {
+            const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = 30; c.height = 24;
+            const x = c.getContext('2d'); x.drawImage(i, 0, 0, 30, 24); return [...x.getImageData(0, 0, 30, 24).data];
+          },
+          `data:image/png;base64,${b.toString('base64')}`,
+        );
+      };
+      await film(p, .4); const before = await look();
+      await p.evaluate("(()=>{const g=document.getElementById('view').getContext('webgl2');self.X=g.getExtension('WEBGL_lose_context');X.loseContext()})()");
+      await wait(p, 600); await p.evaluate('X.restoreContext()'); await wait(p, 2500);
+      ok(await p.evaluate("!document.getElementById('view').getContext('webgl2').isContextLost()&&document.body.dataset.mode==='ready'"), 'did not come back');
+      const after = await look(), diff = before.reduce((s, v, i) => s + Math.abs(v - after[i]), 0) / before.length;
+      ok(diff < 6, `the picture came back different: ${diff.toFixed(1)}`);
+    },
+  ],
+  'window shrinks to nothing': [
+    {},
+    async (p, ok) => {
+      await p.evaluate("document.getElementById('stage').style.cssText='height:0;min-height:0'"); await wait(p, 400);
+      await p.evaluate("document.getElementById('stage').style.cssText=''"); await wait(p, 700);
+      ok(await p.evaluate('dashcam.scene.screen(dashcam.scene.R()[0]).every(Number.isFinite)'), 'lost its place');
+    },
+  ],
+  'no 3D': [
+    { no3d: true },
+    async (p, ok) => {
+      await p.click('#openResults'); await p.click('.runs button >> nth=3'); await wait(p, 200); const t = await state(p);
+      ok(t.team && /can't show/.test(t.line), JSON.stringify(t));
+    },
+  ],
+};
+for (const name of Object.keys(ODD))
+  USE[`recordings: ${name}`] = [
+    { data: name, size: [420, 320] },
+    async (p, ok) => {
+      const said = [];
+      for (let i = 0; i < 8; i++) {
+        await p.evaluate(i => dashcam.goTo(i), i); await wait(p, 160); const t = await state(p);
+        if (/undefined|NaN/.test(t.line + t.note)) said.push(t.line + t.note);
+      }
+      const lost = await p.evaluate(() => dashcam.scene.R().filter(r => !Number.isFinite(r.p.x + r.p.y + r.p.z)).length);
+      await p.evaluate(() => { const t = dashcam.data()[0].tests.find(t => t.runs.length); if (t) dashcam.open(t.id, 0); }); await wait(p, 200);
+      await p.evaluate("document.getElementById('openResults').click()"); await wait(p, 100); const hacked = await p.evaluate('!!self.hacked');
+      ok(!said.length && !lost && !hacked, [...said, lost && `${lost} robots nowhere`, hacked && 'RAN CODE'].filter(Boolean).join(' | '));
+    },
+  ];
 async function use() {
-  for (const name of mine(Object.keys(USE).filter(n => n.includes(MORE.join(' '))))) { const [how, check] = USE[name]; let o, n = 0;
-    try { o = await open({ place: 'public', size: [900, 600], calm: true, ...how }); await check(o.p, (ok, more) => say(name + (n++ ? ` (${n})` : ''), ok, more));
-    if (o.errs.length) say(`${name} (errors)`, false, o.errs[0]); } catch (e) { say(name, false, e.message.split('\n')[0]); } await o?.c.close(); }
+  for (const name of mine(Object.keys(USE).filter(n => n.includes(MORE.join(' '))))) {
+    const [how, check] = USE[name];
+    let o, n = 0;
+    try {
+      o = await open({ place: 'public', size: [900, 600], calm: true, ...how });
+      await check(o.p, (ok, more) => say(name + (n++ ? ` (${n})` : ''), ok, more));
+      if (o.errs.length) say(`${name} (errors)`, false, o.errs[0]);
+    } catch (e) { say(name, false, e.message.split('\n')[0]); }
+    await o?.c.close();
+  }
 }
 
 /* ---------- public: the page without DevSquad behind it is the page in FOLDER, word for word, place for place and picture for picture ---------- */
 /* Chance and time are the same for both: a fixed row of random numbers, and pictures that come when the check says so, 40 ms apart */
 const SAME = `{let s=7;Math.random=()=>{s=(s*16807)%2147483647;return s/2147483647;};const q=[];let ms=1000;self.requestAnimationFrame=f=>{q.push(f);return q.length;};performance.now=()=>ms;self.pictures=n=>{for(let i=0;i<n;i++){ms+=40;for(const f of q.splice(0))f(ms);}for(const a of document.getAnimations())a.finish();};const go=Element.prototype.scrollTo;Element.prototype.scrollTo=function(o){go.call(this,{...o,behavior:'auto'});};}`;
-const facts = () => { const S = dashcam.scene, near = v => Math.round(v * 1000) / 1000;
-  return { title: document.title, words: document.body.innerText, page: document.body.outerHTML.replace(/ data-own(="")?/, ''),
-  places: [...document.querySelectorAll('body *')].map(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-    return [e.tagName, near(r.left), near(r.top), near(r.width), near(r.height), s.color, s.backgroundColor, s.font, s.opacity, s.visibility].join(' '); }).join('\n'),
-    robots: S ? S.R().map(r => [r.p.x, r.p.y, r.p.z, r.q.x, r.q.w, r.work, r.red, r.doubt || 0].map(near).join(' ')).join('\n') : '',
-    camera: S ? S.R().slice(0, 9).map(r => S.spot(r, 'head').map(near).join()).join(' ') : '' }; };
+const facts = () => {
+  const S = dashcam.scene, near = v => Math.round(v * 1000) / 1000;
+  return {
+    title: document.title,
+    words: document.body.innerText,
+    page: document.body.outerHTML.replace(/ data-own(="")?/, ''),
+    places: [...document.querySelectorAll('body *')]
+      .map(e => {
+        const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+        return [e.tagName, near(r.left), near(r.top), near(r.width), near(r.height), s.color, s.backgroundColor, s.font, s.opacity, s.visibility].join(' ');
+      })
+      .join('\n'),
+    robots: S
+      ? S.R()
+          .map(r => [r.p.x, r.p.y, r.p.z, r.q.x, r.q.w, r.work, r.red, r.doubt || 0].map(near).join(' '))
+          .join('\n')
+      : '',
+    camera: S
+      ? S.R()
+          .slice(0, 9)
+          .map(r => S.spot(r, 'head').map(near).join())
+          .join(' ')
+      : '',
+  };
+};
 async function samePublic() {
   site.other = path.resolve(MORE[0] || '');
-    if (!MORE[0] || !fs.existsSync(path.join(site.other, 'index.html'))) { console.log('public needs the FOLDER of the page to compare with'); process.exitCode = 2; return; }
-  const press = id => `document.getElementById('${id}').click()`, SCENES = [['start', ''], ...[0, 1, 2, 3, 4, 5].map(i => [`tour ${i}`, `dashcam.tour(${i})`]),
-    ['after the tour', 'dashcam.endTour()'], ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => [`stage ${i}`, `dashcam.goTo(${i})`]), ['a team', "dashcam.open('D8',0)"],
-    ['another', "dashcam.open('D10',3)"], ['its next step', "document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))"],
-    ['closed', "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))"], ['all results', press('openResults')], ['what it does', press('openAbout')],
-    ['play', `document.querySelector('#about .close').click();${press('play')}`], ['pause', press('play')]];
-  const JOBS = mine([{ size: [1280, 800] }, { size: [950, 775], draw: true }, { size: [640, 620], data: 'failures' }, { size: [390, 844], tour: true },
-    { size: [900, 600], no3d: true }, { size: [844, 390], calm: true }]);
-  for (const job of JOBS) { const two = []; for (const place of ['other', 'public']) two.push(await open({ ...job, place, init: SAME }));
+  if (!MORE[0] || !fs.existsSync(path.join(site.other, 'index.html'))) {
+    console.log('public needs the FOLDER of the page to compare with'); process.exitCode = 2; return;
+  }
+  const press = id => `document.getElementById('${id}').click()`,
+    SCENES = [
+      ['start', ''],
+      ...[0, 1, 2, 3, 4, 5].map(i => [`tour ${i}`, `dashcam.tour(${i})`]),
+      ['after the tour', 'dashcam.endTour()'],
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => [`stage ${i}`, `dashcam.goTo(${i})`]),
+      ['a team', "dashcam.open('D8',0)"],
+      ['another', "dashcam.open('D10',3)"],
+      ['its next step', "document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))"],
+      ['closed', "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))"],
+      ['all results', press('openResults')],
+      ['what it does', press('openAbout')],
+      ['play', `document.querySelector('#about .close').click();${press('play')}`],
+      ['pause', press('play')],
+    ];
+  const JOBS = mine([
+    { size: [1280, 800] },
+    { size: [950, 775], draw: true },
+    { size: [640, 620], data: 'failures' },
+    { size: [390, 844], tour: true },
+    { size: [900, 600], no3d: true },
+    { size: [844, 390], calm: true },
+  ]);
+  for (const job of JOBS) {
+    const two = []; for (const place of ['other', 'public']) two.push(await open({ ...job, place, init: SAME }));
     if (job.draw) for (const { p } of two) await p.evaluate('{const S=dashcam.scene.st,d=S.draw;S.draw=(...a)=>{if(self.drawing)d(...a);};}');
-    for (const [name, js] of SCENES) { const got = [];
-      for (const { p } of two) { if (js) await p.evaluate(js).catch(e => got.push(e.message)); /* once on the way and once there */ await p.evaluate('pictures(45)');
-      const way = (await p.evaluate(facts)).robots; await p.evaluate(() => { dashcam.scene?.seek(3); pictures(60); });
-      got.push({ way, ...await p.evaluate(facts) }); } const [a, b] = got, off = Object.keys(a).filter(k => a[k] !== b[k]);
-      say(`${job.size.join('x')} ${name}`, !off.length, off.map(k => { const x = String(a[k]).split('\n'), y = String(b[k]).split('\n'), i = x.findIndex((l, i) => l !== y[i]);
-      return `${k}: "${String(x[i]).slice(0, 160)}" is now "${String(y[i]).slice(0, 160)}"`; }).join(' | '));
-      if (job.draw && /start|stage [147]|a team/.test(name)) { const [x,
-        y] = await Promise.all(two.map(({ p }) => p.evaluate(() => { const c = document.getElementById('view'), k = document.createElement('canvas'); k.width = 475;
-        k.height = 388; self.drawing = true; pictures(1); self.drawing = false; const g = k.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, 475, 388);
-        return [...g.getImageData(0, 0, 475, 388).data]; }))); let n = 0, bright = 0; for (let i = 0; i < x.length; i++) { n += Math.abs(x[i] - y[i]) > 2;
-        bright = Math.max(bright, x[i % 4 === 3 ? 0 : i]); } say(`${job.size.join('x')} ${name}, the picture`, !n && bright > 60,
-        `${n} of ${x.length} values differ, brightest ${bright}`); } }
-    const [before, after] = await Promise.all(two.map(({ p }) =>
-      p.evaluate("performance.getEntriesByType('resource').map(e=>e.name.split('/').slice(4).join('/')).sort().join(' ')")));
-    say(`${job.size.join('x')} asks for the same files, and for nothing else`, before === after && !/api|own|words/.test(after) && !two[1].errs.length, [after, ...two[1].errs]);
-      for (const { c } of two) await c.close(); }
+    for (const [name, js] of SCENES) {
+      const got = [];
+      for (const { p } of two) {
+        if (js) await p.evaluate(js).catch(e => got.push(e.message));
+        /* once on the way and once there */ await p.evaluate('pictures(45)');
+        const way = (await p.evaluate(facts)).robots; await p.evaluate(() => { dashcam.scene?.seek(3); pictures(60); });
+        got.push({ way, ...(await p.evaluate(facts)) });
+      }
+      const [a, b] = got, off = Object.keys(a).filter(k => a[k] !== b[k]);
+      say(
+        `${job.size.join('x')} ${name}`,
+        !off.length,
+        off
+          .map(k => {
+            const x = String(a[k]).split('\n'), y = String(b[k]).split('\n'), i = x.findIndex((l, i) => l !== y[i]);
+            return `${k}: "${String(x[i]).slice(0, 160)}" is now "${String(y[i]).slice(0, 160)}"`;
+          })
+          .join(' | '),
+      );
+      if (job.draw && /start|stage [147]|a team/.test(name)) {
+        const [x, y] = await Promise.all(
+          two.map(({ p }) =>
+            p.evaluate(() => {
+              const c = document.getElementById('view'), k = document.createElement('canvas'); k.width = 475; k.height = 388; self.drawing = true;
+              pictures(1); self.drawing = false; const g = k.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, 475, 388);
+              return [...g.getImageData(0, 0, 475, 388).data];
+            }),
+          ),
+        );
+        let n = 0, bright = 0;
+        for (let i = 0; i < x.length; i++) { n += Math.abs(x[i] - y[i]) > 2; bright = Math.max(bright, x[i % 4 === 3 ? 0 : i]); }
+        say(`${job.size.join('x')} ${name}, the picture`, !n && bright > 60, `${n} of ${x.length} values differ, brightest ${bright}`);
+      }
+    }
+    const [before, after] = await Promise.all(
+      two.map(({ p }) => p.evaluate("performance.getEntriesByType('resource').map(e=>e.name.split('/').slice(4).join('/')).sort().join(' ')")),
+    );
+    say(`${job.size.join('x')} asks for the same files, and for nothing else`, before === after && !/api|own|words/.test(after) && !two[1].errs.length, [
+      after,
+      ...two[1].errs,
+    ]);
+    for (const { c } of two) await c.close();
+  }
 }
 
 const KINDS = { own, layout, use, public: samePublic };
 if (!KINDS[KIND]) { console.log('node tools/swarm/check.js own|layout|use|public [PART PARTS] [more]'); process.exit(2); }
 server.listen(0, '127.0.0.1', async () => {
   home = `http://127.0.0.1:${server.address().port}`;
-    browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  try { await KINDS[KIND](); } catch (e) { say('the check itself', false, e.stack); } finally { await browser.close(); server.close(); server.closeAllConnections(); }
+  browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  try { await KINDS[KIND](); } catch (e) {
+    say('the check itself', false, e.stack);
+  } finally { await browser.close(); server.close(); server.closeAllConnections(); }
   if (!process.exitCode) { console.log(`${KIND} ${PART}: ${good} right, ${wrong} wrong`); process.exitCode = wrong || !good ? 1 : 0; }
 });
