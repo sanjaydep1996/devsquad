@@ -9,15 +9,44 @@
 
 **[▶ Open the live demo of DevSquad Swarm](https://devsquad-swarm.sanjaydeep22ai.workers.dev)**: free, in your browser, on a phone or a computer. It replays recorded runs, so nothing you do there changes any code.
 
-**New in version 0.9:** tests written by the AI are locked in, and several DevSquads can work on one project. Version 0.9.1 closes loopholes in both. Details in the [changelog](CHANGELOG.md).
+**New in version 0.10:** [the Swarm in DevSquad's window](#-watch-your-run-the-swarm). 320 robots act out your own run while it happens. Details in the [changelog](CHANGELOG.md).
 
 **What works today, what's partial, what's a simulation, and how each part is checked: [docs/STATUS.md](docs/STATUS.md).**
 
 <p align="center">
-  <a href="https://devsquad-swarm.sanjaydeep22ai.workers.dev"><img src="docs/swarm-building.jpg" alt="DevSquad Swarm: an office building by the water at sunrise. Each floor is one safety test, each bay is one recorded run with four robots, and a list on the right says how many runs passed" width="100%" /></a>
+  <img src="docs/swarm-view-fix.jpg" alt="DevSquad's window during a run. Between the menu and the chat, the Swarm says: A test failed. Alpha fixes the code, try 1 of 3. A big robot stands in a wheel of small ones with welding sparks, on the water in front of an office building" width="100%" />
 </p>
 
-## 🐝 DevSquad Swarm
+## 🎬 Watch your run: the Swarm
+
+**Click "Swarm" in the Studio's menu, and give DevSquad a task in the chat as always.** All 320 robots act out that one run while it happens:
+
+| DevSquad is... | The robots build... |
+| --- | --- |
+| planning | a ball |
+| writing the test, and running all tests | a wall |
+| writing the code | a tower |
+| repairing the code after a failed test | a wheel, with sparks |
+| reading the change with fresh eyes | an eye |
+| packing it up | an open hand |
+| finished | a giant: thumb up when the change is proven, hands on his hips when it isn't |
+
+<p align="center">
+  <img src="docs/swarm-view-proven.jpg" alt="The same run at its end. The Swarm says: Proven. Your change is ready for you. A giant with sunglasses, made of all 320 robots, gives a thumbs up, and a button opens the Review Desk" width="100%" />
+</p>
+
+- **Nothing is made up.** Every shape stands for a step that DevSquad recorded. A shape stays for at least four seconds. When a run is faster than that, the show catches up, but it never leaves out a repair.
+- **Click a robot** to read what each of the four agents said. **My runs** lists your runs, and each finished one lights a room of the building. Click it to see the run again.
+- **You decide on the Review Desk, as before.** A button takes you there at the end.
+- Runs from the command line show up too. Before your first run, it plays the 80 recordings of the [public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev), labelled "Example, not your runs".
+- **What it needs:** `devsquad up` and a browser with 3D graphics (WebGL). Without 3D, the same story is told in words. The page loads nothing from the internet, and the 3D office rests while it's open.
+- **Not tried yet:** a real AI model (the pictures show a real run with a stand-in for the model), a Mac, Safari, Firefox and Windows. More in [docs/STATUS.md](docs/STATUS.md).
+
+## 🐝 DevSquad Swarm, the public page
+
+<p align="center">
+  <a href="https://devsquad-swarm.sanjaydeep22ai.workers.dev"><img src="docs/swarm-building.jpg" alt="DevSquad Swarm: an office building by the water at sunrise. Each floor is one safety test, each bay is one recorded run with four robots, and a list on the right says how many runs passed" width="100%" /></a>
+</p>
 
 **DevSquad Swarm shows what the four agents really did, as a 3D scene in your browser.** Every bay of the building is one recorded test run, with a team of four robots: **Apex** plans, **Gamma** tests, **Alpha** writes the code and **Delta** packs it up. Release the swarm, and the robots build one shape for each step of the work.
 
@@ -247,10 +276,11 @@ DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible l
 | --- | --- |
 | Review Desk (diffs, apply, rollback), command guard, contract drift, flaky tests, git bisect, licences & SBOM, UAE data guard, standups, test data, alerts, task board, flight recorder, replay | Run a relay (`devsquad task`), fix failing tests (`devsquad fix`), fresh-eyes review, plan then build, new app, research desk, code review |
 
-**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`. It doesn't have every route yet (no relays or Review Desk there); `devsquad up` is the full Studio. See [docs/STATUS.md](docs/STATUS.md).
+**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`. It doesn't have every route yet (no tasks, relays or Review Desk there); `devsquad up` is the full Studio. See [docs/STATUS.md](docs/STATUS.md).
 
 Open `http://localhost:8080` to access the **DevSquad Studio**:
 - **Virtual Office Floor**: Watch Apex, Alpha, Beta, Gamma, Delta, and Zeta collaborate in real-time.
+- **Swarm**: Watch your own run, [acted out by 320 robots](#-watch-your-run-the-swarm).
 - **Terminal Sidecar**: Click any desk to open a terminal that runs a few real commands on your project (`help` lists them).
 - **The Negotiation Table**: Click the conference room to merge two agents' versions of a file, with what was kept and dropped spelled out.
 - **The Review Desk**: Inspect side-by-side diffs and the proof behind each change, then click **"Apply to Workspace"** or **"Rollback"**.
@@ -480,7 +510,7 @@ It's for people who trust each other: anyone who can push to the project can add
 The Studio can be published as a free demo website on Cloudflare. **It isn't online at the moment.** Everything is set up in `wrangler.jsonc`:
 
 - **Free:** it serves static files only, with no Worker script, and Cloudflare serves static files free and without limit on every plan. The site is a few dozen files against the Free plan's 20,000, and the largest 3D model is well under the 25 MiB limit. `tests/test_cloudflare_site.py` checks both.
-- **The full 3D office:** it includes the rigged people and the Blender office and city.
+- **The full 3D office:** it includes the rigged people and the Blender office and city, and the Swarm with its 80 recordings.
 - **Honest data:** the repository's mock `data/usage.json` is left out, so the page shows no cost or token numbers ("No usage data") instead of made-up ones.
 - **What needs your computer:** agents, relays, tests and the terminal run with `devsquad up`; on the website those panels say they're not connected.
 
@@ -491,6 +521,8 @@ To publish it (once, by the repository owner):
 3. Every push to `main` then updates the site. A custom domain is optional and is the only part that costs money.
 
 To try the same build locally: `npx wrangler dev` (serves http://localhost:8787).
+
+The [Swarm's public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev) is a website of its own, with its settings in `cloudflare/swarm`. It's made from the same files as the Swarm in DevSquad. To publish it: `npx wrangler deploy`, in that folder.
 
 ## 🧪 Testing & Verification
 

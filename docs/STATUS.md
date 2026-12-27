@@ -1,6 +1,6 @@
 # DevSquad: what works today
 
-Checked against the code on 24 Dec 2026 (version 0.8.1), and again for everything that changed on 26 Dec 2026 (version 0.9.0) and 27 Dec 2026 (version 0.9.1). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
+Checked against the code on 24 Dec 2026 (version 0.8.1), and again for everything that changed on 26 Dec 2026 (version 0.9.0) and 27 Dec 2026 (versions 0.9.1 and 0.10.0). This page says what each part really does, how it was checked, and where it stops. When the README and this page disagree, this page is right; please open an issue.
 
 ## How to read the status
 
@@ -50,6 +50,7 @@ Two rules hold everywhere (see `tests/test_honest_results.py`):
 
 | Part | Status | What it really does | Checked by |
 | --- | --- | --- | --- |
+| Swarm (your own run, acted out by 320 robots) | Works | Reads what DevSquad records about a run, also one from the command line, and shows one shape for each recorded step, at least four seconds each. When it falls behind it leaves out steps, but never a repair. The ending is the Review Desk's: proven, not proven, or stopped. A run of less than about three seconds only lights its room. When DevSquad itself is stopped in the middle of a run, the page says so, goes on by itself, and says after five minutes that there's no news. Without 3D it tells the same in words. Tried with real runs, real tests and a stand-in for the AI model, in Chromium on Linux without a graphics card. Not yet with a real model, on a Mac, in Safari or Firefox, or on Windows, and nobody has measured how much it slows a run down. | `test_swarm_view.py`, `test_swarm_js.py`, `test_swarm_real.py`, and by hand `tools/swarm/check.js` and `tools/swarm/real.py` |
 | Merge arena | Partial | Finds conflicts with Python's AST and combines both sides' imports. Where both changed the same function or lines, it keeps **one version whole** and names the dropped side (`NEEDS_REVIEW`). Only syntax is checked. A real line-level three-way merge isn't built yet. | `test_v2_features.py` |
 | Chaos Lab | Simulation | Simulated faults and template resilience patches. Nothing runs or is applied, so nothing is verified. | `test_v2_features.py` |
 | Local model router | Works | Lists the models Ollama or vLLM serve on this computer. It never calls a cloud model, and with none found it says agents use templates. "Savings" is an estimate: local tokens priced at frontier API rates. | `test_v2_features.py`, `test_endpoints.py` |
@@ -68,10 +69,10 @@ Two rules hold everywhere (see `tests/test_honest_results.py`):
 | Part | Status | Notes |
 | --- | --- | --- |
 | `devsquad up` (standard library server) | Works | The full Studio. |
-| `devsquad up --fastapi` | Partial | 15 routes of the standard server are missing (`/api/dispatch`, `/api/spawn`, `/api/pipeline`, `/api/apply`, `/api/rollback`, `/api/tasks`, `/api/task`, `/api/stream`, `/api/events`, `/api/blast-radius`, `/api/bug-swarm`, `/api/memory`, `/api/memory/ingest`, `/api/sessions`, `/api/worktrees`), so Run a relay, the Review Desk and live events don't work there. Use `devsquad up` for the full Studio. Its tests now run in CI (they used to be skipped). |
+| `devsquad up --fastapi` | Partial | 15 routes of the standard server are missing (`/api/dispatch`, `/api/spawn`, `/api/pipeline`, `/api/apply`, `/api/rollback`, `/api/tasks`, `/api/task`, `/api/stream`, `/api/events`, `/api/blast-radius`, `/api/bug-swarm`, `/api/memory`, `/api/memory/ingest`, `/api/sessions`, `/api/worktrees`), so Run a relay, tasks in the chat, the Review Desk and live events don't work there, and the chat says so. The Swarm opens and shows runs from the command line. Use `devsquad up` for the full Studio. Its tests now run in CI (they used to be skipped). |
 | 3D office look (Blender) | Works | Furniture, floors, facades, rooftops and the tall tower come from `tools/blender/build_office_city.py`. Checked in Chromium by day and night, with `?blender=off`, at phone size and with a file missing (the built-in look stays). The camera stays out of solid things and the fish never overlap anything: checked by scripted zooms and walks, and 5 simulated minutes of swimming. Not checked on a real phone or GPU. |
-| [DevSquad Swarm page](https://devsquad-swarm.sanjaydeep22ai.workers.dev) | Demo only | Replays 80 recorded runs as a 3D scene. The AI's answers in them were scripted. Its smoothness hasn't been measured on real phones. |
-| Studio as a public website | Demo only, not online at the moment | Set up in `wrangler.jsonc`. The office and panels load, but with no server nothing runs. Panels say "not connected" instead of showing results. |
+| [DevSquad Swarm page](https://devsquad-swarm.sanjaydeep22ai.workers.dev) | Demo only | Replays 80 recorded runs as a 3D scene. The AI's answers in them were scripted. Its smoothness hasn't been measured on real phones. It's the same page as in DevSquad, without DevSquad behind it; its settings are in `cloudflare/swarm`. |
+| Studio as a public website | Demo only, not online at the moment | Set up in `wrangler.jsonc`. The office, the panels and the Swarm load, but with no server nothing runs. Panels say "not connected" instead of showing results, and the Swarm plays the 80 recordings. |
 
 ## How this is checked
 
@@ -81,4 +82,11 @@ pip install -e ".[server]" "starlette[full]"     # then again with FastAPI: noth
 python3 -m unittest discover tests -v
 ```
 
-CI runs both on Python 3.10 to 3.13. On 3.10 three packaging tests skip because they need `tomllib` (Python 3.11+); a skipped FastAPI test fails the build.
+The Swarm is also checked in a real browser, by hand, because that takes minutes and needs Playwright:
+
+```bash
+node tools/swarm/check.js own                    # and layout, use, public, inside: what each one needs is in the file
+python3 tools/swarm/real.py                      # five real runs, watched headline by headline, in about ten minutes
+```
+
+CI runs the unit tests both ways on Python 3.10 to 3.13. On 3.10 three packaging tests skip because they need `tomllib` (Python 3.11+); a skipped FastAPI test fails the build.
