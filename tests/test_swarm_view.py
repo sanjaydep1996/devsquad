@@ -12,7 +12,7 @@ from unittest import mock
 from devsquad.core.flight_recorder import FlightRecorder
 from devsquad.core.runner import TestRunResult
 from devsquad.core.show import SILENT_AFTER, runs, story
-from devsquad.core.staging import StagingDeck
+from devsquad.core.staging import StagingDeck, is_proven
 
 
 class StoryTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class StoryTests(unittest.TestCase):
         for status, state in (("tested_green", "proven"), ("applied", "proven"), ("tested_red", "unproven"), ("unproven", "unproven")):
             with self.subTest(status):
                 self.record(f"task-{status}", "PLANNING", "STAGED", ago=600)
-                self.outcome(f"task-{status}", status)
+                self.outcome(f"task-{status}", status, **({"applied_from": "tested_green"} if status == "applied" else {}))
                 s = story(self.root, f"task-{status}")
                 self.assertEqual((s["state"], s["reason"]), (state, "The verdict."))
                 self.assertAlmostEqual(s["seconds"], 1, delta=0.1)   # a finished run stops counting
@@ -75,6 +75,12 @@ class StoryTests(unittest.TestCase):
                     self.record(f"{name}-{status}", "PLANNING", "STAGED")
                     self.outcome(f"{name}-{status}", status, **record)
                     self.assertEqual(self.state(f"{name}-{status}"), "unproven")
+
+    def test_applied_means_proven_only_where_the_review_desk_says_so(self):
+        self.record("task-1", "PLANNING", "STAGED")
+        self.outcome("task-1", "applied")   # no record of what it was applied from
+        self.assertFalse(is_proven(StagingDeck(self.root).load_task("task-1")))
+        self.assertEqual(self.state("task-1"), "unproven")
 
     def test_a_run_rejected_after_installed_packages_changed_is_unproven(self):
         self.record("task-1", "PLANNING", "DEPENDENCIES_CHANGED", "STAGED")
@@ -103,19 +109,23 @@ class StoryTests(unittest.TestCase):
         self.outcome("task-1", "failed")
         self.assertEqual(story(self.root, "task-1")["reason"], "RUN_FAILED happened")
 
+    def test_a_silent_run_stops_counting_at_its_last_news(self):
+        self.record("task-1", "PLANNING", "CODING", "VERIFYING", ago=4000)
+        self.assertAlmostEqual(story(self.root, "task-1")["seconds"], 2, delta=0.1)
+        self.assertAlmostEqual(runs(self.root)[0]["seconds"], 2, delta=0.1)
+
     def test_five_minutes_without_news_is_silent(self):
         self.assertEqual(SILENT_AFTER, 300.0)
         self.record("task-1", "PLANNING", ago=301)
         self.record("task-2", "PLANNING", ago=290)
         self.assertEqual((self.state("task-1"), self.state("task-2")), ("silent", "running"))
-        self.assertAlmostEqual(story(self.root, "task-1")["seconds"], 301, delta=2)
 
     def test_a_half_written_line_and_a_foreign_file_are_skipped(self):
         self.record("task-1", "PLANNING")
         logs = FlightRecorder(self.root).logs_dir
         with open(logs / "task-1.jsonl", "ab") as f:
             f.write(b'[1]\n"text"\n{"action": "CODING"}\n{"action": "CODING", "timestamp": "soon"}\n{"action": "CODING", "timestamp": NaN}\n'
-                    b'{"action": 7, "timestamp": 1}\n' + b"[" * 100000 + b'\n\xff\xfe\n{"step": 2, "action": "COD\xc3')
+                    b'{"action": 7, "timestamp": 1}\n' + b'{"action": "CODING", "timestamp": 1' + b"0" * 400 + b'}\n' + b"[" * 100000 + b'\n\xff\xfe\n{"step": 2, "action": "COD\xc3')
         (logs / "notes.txt").write_text("hello", encoding="utf-8")
         (logs / "junk.jsonl").write_bytes(b"not json\n{}\n")
         (logs / "empty.jsonl").write_bytes(b"")

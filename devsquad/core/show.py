@@ -4,7 +4,6 @@
 """A run's record as a story: what happened, when, and how it ended. Read from the flight recorder and the Review Desk."""
 
 import json
-import math
 import pathlib
 import re
 import stat
@@ -14,7 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from .flight_recorder import FlightRecorder
 from .runner import ran_nothing
-from .staging import StagedTask, StagingDeck
+from .staging import StagedTask, StagingDeck, is_proven
 
 SILENT_AFTER = 300.0   # seconds without a new step before an unfinished run counts as silent
 STAGES = {"PLANNING": "plan", "TEST_DESIGN": "test", "CODING": "code", "VERIFYING": "check", "REVERIFYING": "check",
@@ -44,7 +43,7 @@ def _events(log: pathlib.Path) -> Iterator[Dict[str, Any]]:
                 try:
                     event = json.loads(line)
                     when = event["timestamp"]
-                    if not (isinstance(event["action"], str) and type(when) in (int, float) and math.isfinite(when) and 0 <= when < 1e11):
+                    if not (isinstance(event["action"], str) and type(when) in (int, float) and 0 <= when < 1e11):
                         continue
                 except (ValueError, KeyError, TypeError, RecursionError):
                     continue
@@ -57,6 +56,8 @@ def _events(log: pathlib.Path) -> Iterator[Dict[str, Any]]:
 
 def _proven(task: StagedTask, events: List[Dict[str, Any]]) -> bool:
     """For an applied or rejected run. A person can force an unproven change onto the project, so only the run's own evidence counts."""
+    if task.status == "applied" and not is_proven(task):   # the Review Desk's own definition
+        return False
     tdd, result = task.tdd, task.test_result
     if tdd.get("proven") is not True or result is None or result.passed is not True or not isinstance(result.output, str) or tdd.get("applied_from", "tested_green") != "tested_green":
         return False
@@ -83,7 +84,7 @@ def _summary(run_id: str, events: List[Dict[str, Any]], deck: StagingDeck) -> Di
     start = events[0]["timestamp"]
     goal = next((e["payload"]["goal"] for e in events if e["payload"].get("goal")), task.goal if task else "")
     return {"id": run_id, "goal": _clean(goal, 140), "state": state, "at": start,
-            "seconds": max(0.0, (time.time() if state in ("running", "silent") else events[-1]["timestamp"]) - start), "reason": _clean(reason, 400)}
+            "seconds": max(0.0, (time.time() if state == "running" else events[-1]["timestamp"]) - start), "reason": _clean(reason, 400)}
 
 
 def _stamp(path: pathlib.Path) -> Optional[Tuple[int, int]]:
