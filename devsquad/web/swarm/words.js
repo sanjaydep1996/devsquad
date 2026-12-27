@@ -3,11 +3,13 @@
 /* The texts about a person's own run: the headline of each stage, of each ending, and the times. */
 const LINES = new Map([["plan", "Apex plans your task"], ["test", "Gamma writes a test that has to fail first"], ["code", "Alpha writes the code"],
   ["check", "Gamma runs all your tests"], ["fix", "A test failed. Alpha fixes the code"], ["review", "Apex reads the change with fresh eyes"], ["pack", "Delta packs it up for you"]]);
-const ENDINGS = new Map([["proven", "Proven. Your change is ready for you"], ["unproven", "Not proven"], ["stopped", "The run stopped before its end"]]);
+const ENDINGS = new Map([["proven", "Proven. Your change is ready for you"], ["proven applied", "Proven, and applied"], ["proven rejected", "Proven, and rejected"],
+  ["unproven", "Not proven"], ["unproven applied", "Not proven, but applied"], ["unproven rejected", "Not proven, and rejected"], ["stopped", "The run stopped before its end"]]);
 
 /* DevSquad can be set to more than three tries, so from the fourth on no highest number is named */
 export const line = (stage, tryNo) => (LINES.get(stage) ?? "") + (stage === "fix" ? `, try ${tryNo}${tryNo > 3 ? "" : " of 3"}` : "");
-export const ending = state => ENDINGS.get(state) ?? "";
+/* decision: what a person did with the change, "applied" or "rejected". Anything else means that it's still waiting */
+export const ending = (state, decision) => ENDINGS.get(`${state} ${decision}`) ?? ENDINGS.get(state) ?? "";
 
 export function duration(seconds) {
   const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0, two = n => String(n).padStart(2, "0"), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
@@ -22,11 +24,16 @@ export function spent(story, shown) {
 }
 
 export const TEXT = {
-  acts: "320 robots act out this one run.", example: "Example, not your runs",
+  acts: "320 robots act out this one run.", task: "Your task:", replay: "Replay:", example: "Example, not your runs", loading: "The city is loading.",
   give: "Give DevSquad a task in the chat, and your own run plays here.",
   idle: "Give DevSquad a task, and watch it happen",
   rooms: "Each lit room is one of your finished runs.", starting: "DevSquad is starting",
-  away: "DevSquad isn't answering. This goes on when it's back.", empty: "No runs yet. Give DevSquad a task in the chat." };
+  away: "DevSquad isn't answering. This goes on when it's back.", empty: "No runs yet. Give DevSquad a task in the chat.",
+  desk: "Open the Review Desk", open: "Open DevSquad", last: "Play my last run", again: "Play again", stop: "Stop", play: "Play", other: "Show the other run",
+  mine: "My runs", full: "Full screen", close: "Close", crew: "See what each agent did", step: "Play this run", back: "Back to the swarm",
+  nothing: "Said nothing about this.", all: "All four",
+  picture: "An office by a reflecting pool at sunrise. 320 robots stand on its terraces and act out your run in front of it. " +
+    "The headline, the stages and My runs say the same in words." };
 const OUTCOMES = new Map([["proven", "Proven"], ["unproven", "Not proven"], ["stopped", "Stopped"], ["silent", "Silent"], ["running", "Going on"]]);
 export const outcome = state => OUTCOMES.get(state) ?? "";
 
@@ -47,17 +54,34 @@ export function said(story, shown) {
   return (there.findLast(s => s.agent === AGENT.get(stages[shown]?.stage)) ?? there.at(-1))?.text ?? "";
 }
 
+/* What a person decided about the change of the run on show. That can happen after the run's end, and then only the list knows */
+const DECISIONS = ["applied", "rejected"];
+export function decided({ story, runs }) {
+  const listed = Array.isArray(runs) && story ? runs.find(r => r?.id === story.id)?.decision : "";
+  return [listed, story?.decision].find(d => DECISIONS.includes(d)) ?? "";
+}
+
+/* What the four agents said, one after another: { agent, text, from }. from: whose work comes before, where a stage begins and another agent had the last one */
+export function script(story) {
+  const stages = (Array.isArray(story?.stages) ? story.stages : []).filter(Boolean).map(s => ({ at: s.at, agent: AGENT.get(s.stage) })); let next = 0;
+  return (Array.isArray(story?.steps) ? story.steps : []).filter(Boolean).map(({ at, agent, text }) => {
+    while (stages[next]?.at < at) next++;   // a stage whose own step is missing
+    const stage = stages[next], begins = !!stage && stage.at === at && stage.agent === agent, before = begins ? stages[next++ - 1]?.agent : "";
+    return { agent: String(agent ?? ""), text: typeof text === "string" ? text : "", from: before && before !== agent ? before : "" };
+  });
+}
+
 /* Why it ended like this, in the run's own words. The page says "Proven" already, so the reason needn't */
 export const why = story => String(story?.reason ?? "").replace(/^Proven: (.)/, (_, c) => c.toUpperCase());
 
 /* Everything the page says beside the picture: { line, note, time }. since: the seconds that passed since DevSquad's last answer */
-export function tell({ kind, story, shown }, since = 0) {
+export function tell({ kind, story, shown, runs }, since = 0) {
   const say = (line, note = "", time = "") => ({ line, note, time });
   if (kind === "offline") return say(TEXT.away);
   if (kind === "example") return say("", TEXT.give);
   if (!story) return say(TEXT.idle, TEXT.rooms);
   const { state, stages } = story;
-  if (shown >= stages.length) return say(ending(state), state === "proven" ? `${why(story)} It took ${duration(story.seconds)}.`.trim() : why(story));
+  if (shown >= stages.length) return say(ending(state, decided({ story, runs })), state === "proven" ? `${why(story)} It took ${duration(story.seconds)}.`.trim() : why(story));
   const line_ = shown < 0 ? TEXT.starting : line(stages[shown]?.stage, stages[shown]?.try);
   if (kind === "live" && state === "silent") return say(line_, `No news since ${clockTime(story.at + story.seconds)}`);
   const going = kind === "live" && state === "running" && shown === stages.length - 1, took = spent(story, shown) + (going ? since : 0);

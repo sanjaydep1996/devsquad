@@ -2,10 +2,11 @@
    Licensed under the MIT License. See LICENSE in the project root. */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { load } from "./load.mjs";
 
 process.env.TZ = "Asia/Dubai";   // the times on the page are the reader's own
-const { line, ending, duration, spent, said, clockTime, when, dated, outcome, tell, TEXT } = await load("words");
+const { line, ending, duration, spent, said, clockTime, when, dated, outcome, decided, script, tell, TEXT } = await load("words");
 
 test("the headlines are the design's", () => {
   assert.equal(line("plan", 0), "Apex plans your task");
@@ -88,4 +89,38 @@ test("nothing on show, and nobody there", () => {
   assert.deepEqual(tell(live({}, { kind: "offline" })), none("offline"));
   assert.equal(none("example").note, "Give DevSquad a task in the chat, and your own run plays here.");
   assert.deepEqual([TEXT.acts, TEXT.example, TEXT.empty], ["320 robots act out this one run.", "Example, not your runs", "No runs yet. Give DevSquad a task in the chat."]);
+});
+
+test("an ending says what was decided about the change", () => {
+  assert.deepEqual(["", "applied", "rejected"].map(d => ending("proven", d)), ["Proven. Your change is ready for you", "Proven, and applied", "Proven, and rejected"]);
+  assert.deepEqual(["", "applied", "rejected"].map(d => ending("unproven", d)), ["Not proven", "Not proven, but applied", "Not proven, and rejected"]);
+  assert.equal(ending("stopped", "applied"), "The run stopped before its end");
+  for (const odd of [undefined, null, "soon", "constructor", {}]) assert.equal(ending("proven", odd), "Proven. Your change is ready for you");
+});
+test("the newest word about the decision counts: the list's, and the story's when the list says nothing", () => {
+  const list = decision => decision === undefined ? [] : [{ id: "a", decision }];
+  const of = (inStory, inList) => decided({ story: { id: "a", decision: inStory }, runs: [{ id: "b", decision: "rejected" }, ...list(inList)] });
+  assert.deepEqual([of("", ""), of("", "applied"), of("applied", "rejected"), of("applied", ""), of("applied"), of(undefined, null), of("odd", "odd")],
+    ["", "applied", "rejected", "applied", "applied", "", ""]);
+  assert.deepEqual([decided({ story: null, runs: [] }), decided({ story: { id: "a" } })], ["", ""]);
+  const end = decision => tell(live({ state: "proven" }, { kind: "ended", shown: 2, runs: [{ id: "a", decision }] }));
+  assert.deepEqual([end("").line, end("applied").line, end("rejected").line], ["Proven. Your change is ready for you", "Proven, and applied", "Proven, and rejected"]);
+  assert.equal(end("applied").note, end("").note);
+});
+test("the four agents' script: who said what, and paper only where a stage of another agent begins", () => {
+  const at = (at, agent, text) => ({ at, agent, text }), stage = (stage, at) => ({ stage, at });
+  const told = { stages: [stage("plan", 1), stage("test", 5), stage("code", 9), stage("check", 9), stage("fix", 12), stage("check", 14), stage("test", 15)],
+    steps: [at(0, "System", "Hello"), at(1, "Apex", "Plan"), at(3, "Gamma", "I listen"), at(5, "Gamma", "Test"), at(6, "Apex", "Reading"),
+      at(9, "Alpha", "Code"), at(9, "Gamma", "Check"), at(12, "Alpha", "Fix"), at(13, "System", "Locked"), at(14, "Gamma", "Again"), at(15, "Gamma", "Once more")] };
+  assert.deepEqual(script(told).map(b => b.from), ["", "", "", "Apex", "", "Gamma", "Alpha", "Gamma", "", "Alpha", ""]);
+  assert.deepEqual(script({ ...told, steps: told.steps.filter(s => s.text !== "Check") }).map(b => b.from),
+    ["", "", "", "Apex", "", "Gamma", "Gamma", "", "Alpha", ""]);   // a stage's own step is missing
+  assert.deepEqual(script(told)[0], { agent: "System", text: "Hello", from: "" });
+  assert.deepEqual(script({ steps: [null, {}, { agent: 7, text: null }] }), [{ agent: "", text: "", from: "" }, { agent: "7", text: "", from: "" }]);
+  for (const odd of [null, {}, { steps: 3 }, { stages: [null], steps: [] }]) assert.deepEqual(script(odd), []);
+});
+test("own.js holds no text of its own: whatever a person reads comes from here", () => {
+  const code = readFileSync(new URL("../../devsquad/web/swarm/own.js", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  assert.deepEqual([...code.matchAll(/"([^"\n]*)"|`([^`]*)`/g)].map(m => m[1] ?? m[2]).filter(t => /^[A-Z][a-z]/.test(t)), []);
+  for (const text of Object.values(TEXT)) assert.ok(typeof text === "string" && text);
 });

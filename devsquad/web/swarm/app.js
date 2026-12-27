@@ -162,8 +162,9 @@ async function film() {
   function build(shape) {
     const still = calm.matches, f = alive(SHAPES[shape](R.length, R, look2), shape), to = R.map((r, i) => f.at(i, T).p), crew = api.crew || [], one = V(), two = V();
     const lo = Math.min(...to.map(p => p.y)), hi = Math.max(...to.map(p => p.y), lo + 1);
-    /* the big thing of the last stage sinks into the pool first. The new one stands after 1.6 seconds, before the first robot arrives */
-    sinking = props.which && !still ? { ...props, end: T } : null; props = { which: f.prop || null, stance: f.stance, rim: f.rim, t0: T + (sinking ? SINK : .25), fast: 1.6 }; if (f.prop) st.dress(() => false);
+    /* the big thing of the last stage sinks into the pool first. The new one stands a second and a half after the stage began, before the first robot arrives,
+       and what the giant wears is on him before three seconds are over */
+    sinking = props.which && !still ? { ...props, end: T } : null; props = { which: f.prop || null, stance: f.stance, rim: f.rim, t0: T + (sinking ? SINK : .25), fast: 1.8 }; if (f.prop) st.dress(() => false);
     R.forEach((r, i) => {
       if (crew.includes(r)) { r.homeF = f; r.homeI = i; return; }   // the four in front stay there, and go to their place in the new shape afterwards
       const air = inAir(r), far = r.p.distanceTo(to[i]), up = (to[i].y - lo) / (hi - lo), u = clamp((T - r.t0) / r.dur), from = { p: r.p.clone(), q: r.q.clone(), out: r.out.clone(), wrap: r.wrap };
@@ -269,7 +270,7 @@ async function film() {
 function plain() { S3 = null; body.dataset.mode = "plain"; $("film").hidden = true; $("go").hidden = true; $("load").hidden = true; $("line").textContent = "This device can't show the 3D city"; $("note").textContent = "All results and every run are here in words."; $("wrong").disabled = false; if (tour >= 0) endTour(); offerTour(); if (OWN) words(); }
 DATA = await (await fetch("data.json")).json(); recruit(); $("film").hidden = true;
 /* DevSquad is behind the page: own.js follows the person's own runs. The public page never asks for it */
-if (body.hasAttribute("data-own")) OWN = (await import("./own.js")).makeOwn({ $, TEAM, STAGES, CROSS, calm, body, tidy, words, beats, step, playTeam, closeTeam, closeResults, stopPlaying, endTour,
+if (body.hasAttribute("data-own")) OWN = (await import("./own.js")).makeOwn({ $, TEAM, STAGES, CROSS, calm, body, tidy, words, step, playTeam, closeTeam, closeResults, stopPlaying, endTour,
   get S3() { return S3; }, get R() { return R; }, get stage() { return stage; }, set stage(i) { stage = i; }, get team() { return team; }, get reading() { return { at, clock }; },
   jump(j) { clearTimeout(clock); clock = 0; step(j); },
   enter(run, list, from) { const first = !team; closeResults(true); stopPlaying(); if (first) back = from || document.activeElement; clearTimeout(clock); clock = 0; team = { run, list }; body.dataset.panel = "team"; if (S3) S3.meet(run); return first; } });

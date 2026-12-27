@@ -163,7 +163,8 @@ async function open({
     ${no3d ? 'HTMLCanvasElement.prototype.getContext=()=>null;' : ''}${init}`);
   await page.goto(`${home}/${frame ? 'frame' : place}${data && `+${encodeURIComponent(data)}`}/`);
   const p = frame ? page.frames()[1] : page;
-  await ready(p); await p.evaluate(draw => { const S = dashcam.scene; if (S) { S.level(3); if (!draw) S.st.draw = () => {}; } }, draw);
+  await ready(p);
+  await p.evaluate(draw => { const S = dashcam.scene; if (S) { S.level(3); self.paint = S.st.draw; if (!draw) S.st.draw = () => {}; } }, draw);
   await p.evaluate('Promise.all([...document.fonts].map(f=>f.load())).then(()=>0)'); return { c, page, p, errs };
 }
 const frames = (p, n = 4) =>
@@ -212,7 +213,7 @@ function run(stages = '', more = {}) {
     const at = 1 + i * 20, [agent, ...texts] = SAID[stage]; tries += stage === 'fix';
     texts.forEach((text, j) => steps.push({ at: at + j * 5, agent, text })); return { stage, at, try: tries };
   });
-  return { id: 'task-1', goal: TASK, state: 'running', at: TODAY, seconds: names.length * 20 - 1, reason: '', stages: list, steps, ...more };
+  return { id: 'task-1', goal: TASK, state: 'running', at: TODAY, seconds: names.length * 20 - 1, reason: '', decision: '', stages: list, steps, ...more };
 }
 const view = (kind, story, more = {}) => ({
   kind,
@@ -367,6 +368,51 @@ Object.assign(OWN, {
       );
     },
   ],
+  'what was decided about the change': [
+    { frame: true, runs: () => [run(FULL, { state: 'proven', at: TODAY - 200 })] },
+    async (p, ok) => {
+      const seen = async () => {
+        const s = await now(p); return [s.line, s.buttons.includes('Open the Review Desk'), s.buttons.includes('Play again')].join(' | ');
+      };
+      const WAITS = 'Proven. Your change is ready for you', want = (line, desk) => [line, desk, true].join(' | '), bad = [];
+      const expect = async (line, desk) => { const got = await seen(); if (got !== want(line, desk)) bad.push(`${got}, not ${want(line, desk)}`); };
+      /* a person decides while the ending is on show: the list says so, and nothing else on the page moves */
+      site.runs[0].state = 'running'; await until(p, LINE.pack); site.runs[0].state = 'proven'; await until(p, WAITS); await film(p);
+      await expect(WAITS, true);
+      const place = () => p.evaluate(() => JSON.stringify([dashcam.scene.t0, dashcam.scene.R().map(r => [r.t0, r.i])])), before = await place(),
+        asked = site.asked.filter(a => a !== 'runs').length;
+      for (const [decision, line] of [['applied', 'Proven, and applied'], ['rejected', 'Proven, and rejected']]) {
+        site.runs[0].decision = decision; await until(p, line); await expect(line, false);
+      }
+      if ((await place()) !== before) bad.push('the robots moved');
+      if (site.asked.filter(a => a !== 'runs').length !== asked) bad.push('the story was asked for again');
+      /* a replay of a run that was decided long ago, and the ones that aren't proven */
+      const end = async (more, line, desk, kind = 'ended') => {
+        const r = run(FULL, more); await show(p, view(kind, r, { shown: r.stages.length, runs: [] })); await expect(line, desk);
+      };
+      await end({ state: 'proven', decision: 'applied' }, 'Proven, and applied', false, 'replay');
+      await end({ state: 'unproven' }, 'Not proven', true); await end({ state: 'unproven', decision: 'applied' }, 'Not proven, but applied', false);
+      await end({ state: 'unproven', decision: 'rejected' }, 'Not proven, and rejected', false);
+      await end({ state: 'proven', decision: 'later' }, WAITS, true); ok(!bad.length, bad);
+    },
+  ],
+  '"No runs yet" only when DevSquad has said so': [
+    { how: 'error', no3d: true },
+    async (p, ok) => {
+      const none = 'No runs yet. Give DevSquad a task in the chat.', bad = []; await until(p, AWAY); await press(p, 'My runs');
+      const panel = () => p.evaluate("document.getElementById('runs').innerText.replace(/\\s+/g, ' ')"); let t = await panel();
+      if (t.includes(none) || !t.includes(AWAY)) bad.push(`away: ${t}`); site.how = 'ok';
+      await until(p, 'Four AI agents plan, test, write and check your code'); await press(p, 'My runs'); t = await panel();
+      if (!t.includes(none)) bad.push(`a list without runs: ${t}`); site.how = 'error'; await until(p, AWAY); t = await panel();
+      if (!t.includes(none)) bad.push(`away again: ${t}`); ok(!bad.length, bad);
+    },
+  ],
+  'a slow first answer is no example': [
+    { how: 'hang', no3d: true },
+    async (p, ok) => {
+      await wait(p, 1200); const s = await now(p); ok(!s.all.includes(EXAMPLE) && s.line === '' && s.text === 'The city is loading.', told([], s));
+    },
+  ],
   'the running time counts up': [
     {},
     async (p, ok) => {
@@ -516,6 +562,72 @@ Object.assign(OWN, {
       ok(!s.panel && !s.off && s.shape === 'wall' && s.on.Gamma === 80, told([s.off, s.shape, JSON.stringify(s.on)], s));
     },
   ],
+  'the four agents without a mouse': [
+    { frame: true },
+    async (p, ok, page) => {
+      const bad = [], SEE = 'See what each agent did', b = p.getByRole('button', { name: SEE });
+      const seen = () =>
+        p.evaluate(() => {
+          const e = document.getElementById('crew'), r = e?.getBoundingClientRect();
+          return e && !e.hidden && +getComputedStyle(e).opacity > .9 && r.width > 80 && r.height > 43 && r.left >= 0 && r.right <= innerWidth;
+        });
+      await show(p, view('idle', null, { runs: past(2) })); if (await b.count()) bad.push('there without a run');
+      await show(p, view('live', run('plan test'))); await film(p); if (await seen()) bad.push('in view without the keyboard');
+      await p.focus('#openFull'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab');
+      if (!(await seen())) bad.push('not in view with the keyboard on it'); await page.keyboard.press('Enter'); await film(p, 3);
+      let s = await now(p);
+      if (s.panel !== 'team' || !s.all.includes(SAID.test[2]) || !(await p.evaluate('dashcam.scene.crew?.length'))) bad.push('the panel stays shut');
+      await page.keyboard.press('Escape');
+      if ((await now(p)).focus !== 'crew' || !(await seen())) bad.push(`the keyboard is on ${(await now(p)).focus} afterwards`); ok(!bad.length, bad);
+    },
+  ],
+  'the four agents without 3D': [
+    { frame: true, no3d: true },
+    async (p, ok, page) => {
+      await show(p, view('ended', run('plan test code', { state: 'proven' }))); let s = await now(p);
+      const there = s.buttons.includes('See what each agent did'); await press(p, 'See what each agent did'); s = await now(p);
+      const open = s.panel === 'team' && !has(s, 'Analyzing repository', SAID.plan[2], SAID.code[1], ACTS).length;
+      await page.keyboard.press('Escape'); s = await now(p);
+      ok(there && open && !s.panel && s.focus === 'crew', told([there, open, s.panel, s.focus], s));
+    },
+  ],
+  "paper between the four flies only where another agent's stage begins": [
+    {},
+    async (p, ok) => {
+      const r = run('plan test code');
+      r.steps.splice(4, 0, { at: 23, agent: 'System', text: 'Locked in.' }, { at: 24, agent: 'Apex', text: 'I look over it.' });
+      r.steps.push({ at: 50, agent: 'Gamma', text: 'I wait.' }); await show(p, view('live', r)); await film(p); await p.evaluate('dashcam.crew()');
+      await film(p, 2);
+      const flew = await p.evaluate(async () => {
+        const S = dashcam.scene, out = [], buttons = [...document.querySelectorAll('#team [data-b]')]; buttons[0].click(); S.seek(4);
+        await new Promise(requestAnimationFrame);
+        for (const b of buttons.slice(1)) {
+          b.click(); let n = 0;
+          for (let i = 0; i < 24; i++) {
+            S.seek(.1); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); n = Math.max(n, S.info().pages);
+          }
+          out.push(n);
+        }
+        return out.join('');
+      });
+      const want = r.steps
+        .slice(1)
+        .map(x => +(x.text === SAID.test[1] || x.text === SAID.code[1]))
+        .join('');
+      ok(flew === want, `${flew}, not ${want}`);
+    },
+  ],
+  "the time a hidden page slept isn't counted": [
+    { frame: true, no3d: true, runs: () => [run('plan')] },
+    async (p, ok, page) => {
+      await until(p, LINE.plan);
+      const height = h =>
+          page.evaluate(h => { document.querySelector('iframe').style.height = h; }, h),
+        time = async () => +(await now(p)).text.match(/0:(\d\d) so far/)?.[1];
+      const before = await time(); await height('0'); await wait(p, 5000); site.how = 'hang'; await height(''); await wait(p, 900);
+      const after = await time(); ok(before >= 18 && after - before <= 2, `${before} s before, ${after} s after`);
+    },
+  ],
   'without 3D, the same words': [
     { no3d: true, frame: true },
     async (p, ok) => {
@@ -554,21 +666,30 @@ Object.assign(OWN, {
   'a shape stands within three seconds': [
     {},
     async (p, ok) => {
-      const bad = []; let steps = [];
+      const bad = [], steps = [], took = {};
       for (const stage of [...FULL.split(' '), 'end']) {
-        stage === 'end' ? await show(p, view('ended', run(FULL, { state: 'proven' }))) : (steps.push(stage), await show(p, view('live', run(steps.join(' ')))));
-        const t = await p.evaluate(() => {
-          const S = dashcam.scene, T = S.info().T; return Math.max(...S.R().map(r => r.t0 + r.dur)) - T;
+        steps.push(stage); await show(p, stage === 'end' ? view('ended', run(FULL, { state: 'proven' })) : view('live', run(steps.join(' '))));
+        /* when the last of everything came to rest: robots, paper, and what's big: the giant with his glasses, the hand with its package, Alpha with the sparks */
+        const last = await p.evaluate(async () => {
+          const S = dashcam.scene, T = S.info().T, scene = S.st.scene, at = {},
+            near = (o, x, y, z) => Math.hypot(o.position.x - x, o.position.y - y, o.position.z - z) < .01;
+          at.robots = Math.max(...S.R().map(r => r.t0 + r.dur)) - T;
+          while (S.info().T < T + 3.9) {
+            S.seek(.03); await new Promise(requestAnimationFrame);
+            const now = S.info().T - T, { prop, pages } = S.info(), big = name => scene.getObjectByName(name);
+            const moving = { paper: pages > 0, giant: prop && prop !== 'hand' && Math.abs(S.st.giant.p.y) > .02 };
+            if (prop === 'giant') {
+              const g = big('glasses'); moving.glasses = !g.visible || !near(g, 0, 1.69, .15) || Math.abs(g.rotation.x) > .02;
+            }
+            if (prop === 'hand') { moving.hand = Math.abs(big('hand').position.y) > .02; moving.package = big('package').scale.x < .995; }
+            if (prop === 'alpha') moving.sparks = !big('sparks').visible; for (const k in moving) if (moving[k]) at[k] = now;
+          }
+          return at;
         });
-        if (!(t <= 3)) bad.push(`${stage}: ${t.toFixed(2)} s`);
-        const late = await p.evaluate(async () => {
-          const S = dashcam.scene, T = S.info().T; let last = 0;
-          while (S.info().T < T + 3.9) { S.seek(.1); await new Promise(requestAnimationFrame); if (S.info().pages) last = S.info().T - T; }
-          return last;
-        });
-        if (late > 3.15) bad.push(`${stage}: paper still flies after ${late.toFixed(2)} s`);
+        took[stage] = last; for (const [what, t] of Object.entries(last)) if (!(t <= 3)) bad.push(`${stage}, ${what}: ${t.toFixed(2)} s`);
       }
-      ok(!bad.length, bad);
+      const all = ['fix giant', 'fix sparks', 'pack hand', 'pack package', 'end giant', 'end glasses'].filter(x => !((x = x.split(' ')), took[x[0]][x[1]] > .5));
+      ok(!bad.length && !all.length, [...bad, ...all.map(x => `${x} was never seen moving`)]);
     },
   ],
   'nobody jumps, stands still in the air or lands on another': [
@@ -865,7 +986,7 @@ async function openCrew(p, page) {
 
 async function own() {
   for (const name of mine(Object.keys(OWN).filter(n => n.includes(MORE.join(' '))))) {
-    const [how, check] = OWN[name]; Object.assign(site, { runs: how.runs?.() || [], how: 'ok', asked: [] });
+    const [how, check] = OWN[name]; Object.assign(site, { runs: how.runs?.() || [], how: how.how || 'ok', asked: [] });
     let o, n = 0;
     try {
       o = await open(how); await check(o.p, (ok, more) => say(name + (n++ ? ` (${n})` : ''), ok, more), o.page);
@@ -938,6 +1059,7 @@ const MINE = () => {
     ['end of a replay', seeOwn(view('replay', longRun(FULL, { state: 'unproven', reason: REASON }), { shown: 8, others: other }))],
     ['away', seeOwn({ ...view('live', longRun('plan test')), kind: 'offline' })],
     ['the four', `${seeOwn(view('live', longRun('plan test code'), { runs: hundred }))};dashcam.crew()`],
+    ['the button for the keyboard', `${seeOwn(view('live', longRun('plan test code'), { others: other }))};document.getElementById('crew').focus()`],
     ['my runs', "document.querySelector('.sheet:not([hidden]) .close')?.click();document.getElementById('openRuns').click()"],
     ['example', seeOwn(view('example', null))],
     ['example, tour 5', 'dashcam.tour(5)'],
@@ -947,6 +1069,8 @@ const MINE = () => {
     ['example, results', "document.querySelector('#team .close').click();document.getElementById('openResults').click()"],
   ];
 };
+const ENDED = 'for(const a of document.getAnimations())a.finish()';
+const PLAIN = () => MINE().filter(([name]) => /^(fix|end of a replay|the four|idle|example)$/.test(name));
 const cover = () => {
   const out = [], W = innerWidth, H = innerHeight,
     vis = e => {
@@ -1067,28 +1191,93 @@ const cover = () => {
   }
   return [...new Set(out)];
 };
-/* On a small phone on its side, the tour's card leaves no room above it for the four robots. The public page is online like that and stays as it is,
-   so this one is known and not counted. Take it out when the page may change */
-const KNOWN = 'public 568x320 tour 4';
+/* On a small phone on its side, the tour's card leaves no room above it for the four robots. The public page is online like that and stays as it is, so exactly
+   this is let through, and said. Take it out when the page may change */
+const KNOWN = {
+  where: 'public 568x320 tour 4',
+  what: /^(label (Apex|Gamma|Alpha|Delta) leaves the screen|\d+ times a robot of the team is behind the tour card, is behind the header)$/,
+};
+/* How well the name and the logo can be read: the lowest contrast of the dark letters with what is behind them, over the whole line. With the robots out, a black scene
+   counts, because nothing can be worse. At home the sky is behind the name, so there the page draws a real picture */
+let lens; // a page of its own that looks at the pictures
+async function contrast(page, p) {
+  const { lines, home } = await p.evaluate(() => {
+    const name = document.querySelector('.name'), lines = [], S = dashcam.scene;
+    if (getComputedStyle(name).visibility === 'hidden' || document.body.dataset.tour) return { lines }; // the tour makes everything dark but what it points at
+    for (const t = document.createTreeWalker(name, NodeFilter.SHOW_TEXT); t.nextNode();)
+      if (t.currentNode.data.trim()) {
+        const g = document.createRange(); g.selectNodeContents(t.currentNode);
+        for (const r of g.getClientRects()) if (r.width > 1) lines.push([r.left, r.top, r.right, r.bottom].map(Math.round));
+      }
+    for (const a of document.getAnimations()) a.finish(); for (const e of name.querySelectorAll('*')) e.style.webkitTextFillColor = 'transparent';
+    name.style.webkitTextFillColor = 'transparent'; return { lines, home: !!S && S.info().stage === 'home' && !document.body.dataset.panel };
+  });
+  if (!lines.length) return 99;
+  if (home)
+    await p.evaluate(async () => {
+      const S = dashcam.scene; let n = 0; S.st.draw = (...a) => { if (!n++) paint(...a); }; while (!n) await new Promise(requestAnimationFrame);
+      S.st.draw = () => {};
+    });
+  else await p.evaluate("if(dashcam.scene){document.getElementById('view').style.visibility='hidden';document.getElementById('stage').style.background='#000'}");
+  const W = Math.max(...lines.map(l => l[2])) + 1, H = Math.max(...lines.map(l => l[3])) + 1,
+    shot = await page.screenshot({ clip: { x: 0, y: 0, width: W, height: H } });
+  await p.evaluate(
+    "document.getElementById('view').style.visibility='';document.getElementById('stage').style.background='';for(const e of document.querySelectorAll('.name,.name *'))e.style.webkitTextFillColor=''",
+  );
+  lens ||= await browser.newPage();
+  return lens.evaluate(
+    async ([u, lines]) => {
+      const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
+      const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+      const light = (r, g, b) =>
+          [.2126, .7152, .0722].reduce((s, k, j) => {
+            const v = [r, g, b][j] / 255; return s + k * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+          }, 0),
+        ink = light(18, 32, 46);
+      let low = 99;
+      for (const [l, t, r, b] of lines) {
+        const d = x.getImageData(l, t, r - l, b - t).data;
+        for (let k = 0; k < d.length; k += 4) low = Math.min(low, (light(d[k], d[k + 1], d[k + 2]) + .05) / (ink + .05));
+      }
+      return low;
+    },
+    [`data:image/png;base64,${shot.toString('base64')}`, lines],
+  );
+}
+/* the views that differ behind the name: at home, with the robots out, and with each panel */
+const LIT = /^(idle|plan|proven|stopped|the four|my runs|example|example, team)$/;
 async function layout() {
   const which = MORE.filter(m => /^(own|public)$/.test(m)), only = MORE.filter(m => /^\d+x\d+$/.test(m)),
     jobs = SIZES.filter(s => !only.length || only.includes(`${s[0]}x${s[1]}`)).flatMap(s => (which.length ? which : ['public', 'own']).map(w => [s, w]));
   for (const [[w, h, touch], kind] of mine(jobs)) {
-    const it = kind === 'own', { c, p, errs } = await open({ place: 'public', data: 'failures', frame: it, size: [w, h], touch: !!touch });
+    const it = kind === 'own', { c, page, p, errs } = await open({ place: 'public', data: 'failures', frame: it, size: [w, h], touch: !!touch });
     for (const [name, js] of it ? MINE() : PUBLIC) {
       try {
-        await p.evaluate(js); await wait(p, it && !/^example/.test(name) ? 150 : 480);
+        await p.evaluate(js); await wait(p, it ? 100 : 480);
         await p.evaluate(async () => {
           const S = dashcam.scene;
           for (let i = 0; i < 4; i++) { S.seek(1.6); S.still(); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }
           S.still(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
         });
-        if (it && /^example/.test(name)) await wait(p, 340);
-        /* labels fade for 0.3 seconds */ const out = await p.evaluate(cover);
-        if (`${kind} ${w}x${h} ${name}` === KNOWN && out.length) continue; say(`${kind} ${w}x${h} ${name}`, !out.length, out.slice(0, 5).join(' | '));
+        if (it) await p.evaluate(ENDED); // nothing is still fading or sliding
+        const where = `${kind} ${w}x${h} ${name}`, known = where === KNOWN.where ? KNOWN.what : /^$/;
+        const all = await p.evaluate(cover), out = all.filter(m => !known.test(m));
+        if (all.length > out.length) console.log(`KNOWN  ${where}: ${all.filter(m => known.test(m)).join(' | ')}`);
+        if (it && LIT.test(name)) {
+          const c = await contrast(page, p); if (c < 4.5) out.push(`the name has a contrast of only ${c.toFixed(1)} to 1`);
+        }
+        say(where, !out.length, out.slice(0, 5).join(' | '));
       } catch (e) { say(`${kind} ${w}x${h} ${name}`, false, e.message.split('\n')[0]); }
     }
-    if (errs.length) say(`${kind} ${w}x${h} errors`, false, errs[0]); await c.close();
+    if (errs.length) say(`${kind} ${w}x${h} errors`, false, errs[0]); await c.close(); if (!it) continue;
+    const flat = await open({ frame: true, size: [w, h], touch: !!touch, no3d: true });
+    for (const [name, js] of PLAIN()) {
+      await flat.p.evaluate(js); await wait(flat.p, 80); await flat.p.evaluate(ENDED);
+      const out = await flat.p.evaluate(cover), c = await contrast(flat.page, flat.p);
+      if (c < 4.5) out.push(`the name has a contrast of only ${c.toFixed(1)} to 1`);
+      say(`own ${w}x${h} without 3D, ${name}`, !out.length, out.slice(0, 5).join(' | '));
+    }
+    await flat.c.close();
   }
 }
 

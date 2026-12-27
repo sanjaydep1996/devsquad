@@ -64,6 +64,11 @@ progress { display: block; width: 240px; height: 3px; margin-top: calc(3 * var(-
 
 /* ---------- inside DevSquad: the person's own runs. Nothing here touches the public page, which has no data-own ---------- */
 [data-own]:not([data-kind]) .say { visibility: hidden; }   /* until it's known what to say */
+/* the name stands dark on whatever the scene shows behind it, so while the robots are out it gets some of the light that the headline has */
+#glow { --half: 224px; --mid: 46px; position: absolute; left: calc(var(--edge) - 190px); top: calc(var(--mid) - 100px); width: calc(2 * var(--half) + 380px); height: 200px; pointer-events: none; transition: opacity 1.2s; background: radial-gradient(closest-side, #fdf4e8d9 55%, #fdf4e8b8 68%, #fdf4e800); }
+[data-stage="-1"]:not([data-panel], [data-intro]) #glow, [data-mode=plain] #glow { opacity: 0; } @media (max-width: 1099px) { #glow { --half: 108px; } } @media (max-width: 760px), (max-height: 520px) { #glow { --mid: 33px; } }
+/* for whoever has no mouse: in view only while the keyboard is on it, and always when there are no robots to click */
+#crew { position: absolute; opacity: 0; pointer-events: none; } #crew:focus, [data-mode=plain] #crew { position: static; opacity: 1; pointer-events: auto; }
 [data-own] .say > div:first-child { display: flex; flex-wrap: wrap; column-gap: .4em; align-items: baseline; } [data-own] .say h1 { width: 100%; margin-bottom: calc(2 * var(--u)); } [data-own] .say > div > p { margin: 0; } #time { white-space: nowrap; font-weight: 560; font-variant-numeric: tabular-nums; }
 [data-own]:not([data-kind=example]) #note, .task, [data-own] .sheet h2, .sheet header .how { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; } [data-own]:not([data-kind=example]) #note.why { -webkit-line-clamp: 5; }
 .mine { display: flex; flex-wrap: wrap; column-gap: 1em; max-width: 400px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #12202e38; } .mine .task { width: 100%; } .say .mine p, .sheet header .mine p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink); } .mine b { font-weight: 640; }
@@ -85,7 +90,12 @@ progress { display: block; width: 240px; height: 3px; margin-top: calc(3 * var(-
   [data-own] .say h1 { margin-bottom: 8px; } [data-own]:not([data-kind=example]) #note.why { -webkit-line-clamp: 3; } .mine { max-width: none; margin-top: 10px; padding-top: 8px; } [data-own]:not([data-kind=example]) .acts { margin-top: 14px; gap: 8px; } [data-own]:not([data-kind=example]) .acts > * { padding-inline: 14px !important; min-height: 46px; }
   .step { min-height: 52px; } .film li:not(:has([aria-current])) b { opacity: 0; } .row { grid-template-columns: 12px auto auto minmax(0, 1fr); gap: 2px 12px; } .row .what { grid-column: 2 / -1; } .row .when { grid-column: 2; } .row .how { text-align: end; }
 }
-@media (min-width: 440px) and (max-width: 539px), (min-width: 440px) and (max-width: 760px) and (min-height: 521px) { [data-own]:not([data-kind=example]) .name { width: auto; } [data-own]:not([data-kind=example]) main > header .quiet { flex: none; padding-inline: 14px; } [data-own]:not([data-kind=example]) .say { top: 76px; } }   /* two buttons fit beside the name */
+@media (min-width: 540px) and (max-width: 760px) and (min-height: 521px) { [data-own]:not([data-kind=example]) .name { width: auto; } [data-own]:not([data-kind=example]) main > header .quiet { flex: none; padding-inline: 14px; } [data-own]:not([data-kind=example]) .say { top: 76px; } }   /* two buttons fit beside the name */
+@media (max-width: 760px) { main > header #crew { flex: none; white-space: normal; width: 108px; padding-inline: 6px; font-size: 14px; line-height: 1.15; } }
+@media (max-width: 539px) { main > header #crew:focus, [data-mode=plain] main > header #crew { position: absolute; top: 10px; right: var(--edge); width: min(108px, 100% - 2 * var(--edge) - 192px); outline-offset: 0; } }
+@media (max-width: 359px) { main > header #crew { font-stretch: 78%; padding-inline: 4px; } }
+@media (max-width: 539px) { [data-own] #team footer { gap: 8px; } [data-own] #team footer button { padding-inline: 6px; white-space: nowrap; } }
+@media (max-width: 539px) and (max-height: 700px) { .sheet header .how { -webkit-line-clamp: 1; } }
 @media (max-width: 539px) { [data-kind=example] main > header { gap: 6px 4px; } [data-kind=example] main > header .quiet { white-space: normal; padding-inline: 3px; font-size: 14px; line-height: 1.15; } }
 @media (max-width: 539px) and (max-height: 700px) { [data-own] .say h1 { font-size: 25px; } [data-own] .say p { font-size: 15px; line-height: 1.4; } .say .mine p { font-size: 14px; line-height: 1.42; } .say .task { -webkit-line-clamp: 1; } [data-own]:not([data-kind=example]) .acts { margin-top: 10px; } [data-own]:not([data-kind=example]) .acts > * { padding-inline: 11px !important; min-height: 44px; font-size: 15px; } }
 /* a very low window: what there is to do goes to the bottom, beside the stages while a run is going on and in their place otherwise */
