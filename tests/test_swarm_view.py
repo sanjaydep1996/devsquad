@@ -1,10 +1,14 @@
 # Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.
 # Licensed under the MIT License. See LICENSE in the project root.
 
-"""The Swarm view: a run's record told as a story."""
+"""The Swarm view: a run's record told as a story, and the page that plays it."""
 
+import http.client
+import json
 import pathlib
+import re
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -13,6 +17,30 @@ from devsquad.core.flight_recorder import FlightRecorder
 from devsquad.core.runner import TestRunResult
 from devsquad.core.show import SILENT_AFTER, runs, story
 from devsquad.core.staging import StagingDeck, is_proven
+from devsquad.server import swarm_page
+from devsquad.server.server import start_studio_server
+
+try:
+    from fastapi.testclient import TestClient
+    from devsquad.server.fastapi_app import create_app
+except (ImportError, RuntimeError):  # FastAPI is optional
+    TestClient = None
+
+try:
+    import tomllib   # Python 3.11+
+except ImportError:  # 3.10 has no TOML reader in the standard library
+    tomllib = None
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PAGE = ROOT / "devsquad" / "web" / "swarm"
+# The page's files and the headers they must carry
+FILES = {"": "text/html; charset=utf-8", "app.js": "text/javascript", "scene.js": "text/javascript", "style.css": "text/css", "robot.json": "application/json",
+         "pano.webp": "image/webp", "preview.jpg": "image/jpeg", "archivo.woff2": "font/woff2", "credits.txt": "text/plain", "three/three.module.min.js": "text/javascript"}
+
+
+def brought():
+    """Every file that came with the page, without what running the scripts leaves behind."""
+    return [p for folder in (PAGE, ROOT / "tools" / "swarm") for p in folder.rglob("*") if p.is_file() and not {"__pycache__", "work"} & set(p.relative_to(ROOT).parts)]
 
 
 class StoryTests(unittest.TestCase):
@@ -180,6 +208,149 @@ class StoryTests(unittest.TestCase):
             self.assertEqual([r["id"] for r in found], [f"task-{i:03}" for i in range(499, 399, -1)])
         self.assertEqual(sorted(found[0]), ["at", "goal", "id", "seconds", "state"])
         self.assertEqual(len(runs(self.root, limit=3)), 3)
+
+
+class PageTests(unittest.TestCase):
+    """The standard server."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.serve()
+
+    def serve(self):
+        server = start_studio_server(root=self.root, port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_address[1]
+
+    def get(self, path, **headers):
+        """(status, headers, body) for the path exactly as written. A header sent twice comes back with both values."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("GET", path, headers=headers)
+        response = connection.getresponse()
+        names = {name for name, _ in response.getheaders()}
+        return response.status, {name.lower(): ", ".join(response.headers.get_all(name)) for name in names}, response.read()
+
+    def test_the_page_and_its_files_are_served(self):
+        for name, kind in FILES.items():
+            with self.subTest(name):
+                status, headers, body = self.get("/swarm/" + name)
+                self.assertEqual(status, 200)
+                self.assertTrue(headers["content-type"].startswith(kind), headers["content-type"])
+                self.assertEqual(headers["cache-control"], "no-cache")
+                if name:
+                    self.assertEqual(body, (PAGE / name).read_bytes())
+        status, _, body = self.get("/swarm/?run=task-1")
+        self.assertEqual(status, 200)
+        self.assertIn(b"<body data-own ", body)   # DevSquad is behind it
+        self.assertNotIn(b"<body data-own", (PAGE / "index.html").read_bytes())   # the file, which the public site serves, doesn't say so
+        status, headers, _ = self.get("/swarm")
+        self.assertEqual((status, headers["location"]), (301, "/swarm/"))
+
+    def test_only_the_pages_own_files_are_served(self):
+        for path in ("/swarm/../studio.html", "/swarm/%2e%2e/", "/swarm/%2e%2e/studio.html", "/swarm/%2e%2e%2fstudio.html",
+                     "/swarm/nothing.js", "/swarm/three", "/swarm/three/", "/swarm//index.html"):
+            with self.subTest(path):
+                status, _, body = self.get(path)
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"DevSquad Studio", body)
+        for path in ("/swarm/../studio.html", "/swarm/three/../index.html", "/swarm/" + str(PAGE / "app.js"), "/swarm/..", "/other/app.js"):
+            self.assertEqual(swarm_page.page(path)[0], 404, path)
+
+    def test_the_studio_may_frame_it_and_nobody_else(self):
+        for name in ("", "app.js"):
+            _, headers, _ = self.get("/swarm/" + name)
+            policy = headers["content-security-policy"]
+            self.assertEqual(policy, "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                                     "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+            self.assertIn("frame-ancestors 'self'", policy)
+            self.assertEqual((headers["x-frame-options"], headers["x-content-type-options"], headers["referrer-policy"]), ("SAMEORIGIN", "nosniff", "no-referrer"))
+        self.check_the_studio(self.get("/")[1])
+
+    def check_the_studio(self, headers):
+        self.assertEqual(headers["x-frame-options"], "DENY")
+        self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
+
+    def test_the_news_of_a_run(self):
+        status, _, body = self.get("/api/v7/swarm/runs")
+        self.assertEqual((status, json.loads(body)), (200, {"runs": []}))
+        rec = FlightRecorder(self.root)
+        for i, action in enumerate(("PLANNING", "CODING")):
+            rec.record_event("task-1", i + 1, "Apex", action, payload={"message": f"{action} happened", "goal": "Add <login>"})
+        status, _, body = self.get("/api/v7/swarm/runs")
+        self.assertEqual(status, 200)
+        self.assertEqual([(r["id"], r["goal"], r["state"]) for r in json.loads(body)["runs"]], [("task-1", "Add <login>", "running")])
+        status, _, body = self.get("/api/v7/swarm/runs/task-1")
+        self.assertEqual(status, 200)
+        found = json.loads(body)
+        self.assertEqual(([s["stage"] for s in found["stages"]], [s["text"] for s in found["steps"]]), (["plan", "code"], ["PLANNING happened", "CODING happened"]))
+        for bad in ("task-2", "..", "a%2Fb", "task-1/more", "x" * 81):
+            with self.subTest(bad):
+                self.assertEqual(self.get("/api/v7/swarm/runs/" + bad)[0], 404)
+
+    def test_other_websites_get_nothing(self):
+        paths = ("/swarm", "/swarm/", "/swarm/app.js", "/api/v7/swarm/runs", "/api/v7/swarm/runs/task-1", "/api/v7//swarm/runs")
+        for path in paths:
+            for headers in ({"Origin": "https://example.com"}, {"Origin": "null"}, {"Host": "example.com"}):
+                with self.subTest(path=path, **headers):
+                    self.assertEqual(self.get(path, **headers)[0], 403)
+        own = {"Origin": f"http://127.0.0.1:{self.port}"}   # browsers name the origin for a page's own modules and fonts
+        self.assertEqual([self.get(p, **own)[0] for p in ("/swarm/app.js", "/api/v7/swarm/runs")], [200, 200])
+
+    def test_the_page_asks_no_other_website_for_anything(self):
+        """Its own policy would block it, so an address may only be a link a person clicks or a note about the page for others."""
+        for path in PAGE.rglob("*"):
+            if path.suffix not in (".html", ".css", ".js") or path.parent.name == "three":
+                continue
+            text = path.read_text(encoding="utf-8")
+            text = re.sub(r'<a\b[^>]*>|<meta property="og:[^>]*>', "", text)
+            self.assertEqual(re.findall(r"(?i)(?:https?:|wss?:|(?<=[\"'(=]))//[a-z0-9-]+\.[a-z]{2,}[^\"' )<]*", text), [], path.name)
+        for path in PAGE.rglob("*.js"):
+            if path.name == "three.module.min.js":   # loads nothing; its own text only looks like it in places
+                continue
+            for wanted in re.findall(r"""(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']""", path.read_text(encoding="utf-8")):
+                self.assertTrue(wanted.startswith("."), f"{path.name} loads {wanted}")
+
+    def test_the_files_name_no_assistant_no_scratch_folder_and_no_session(self):
+        names = re.compile(("cla" "ude|anthro" "pic|scratch" "pad|session_[0-9a-z]{12,}").encode(), re.I)
+        found = brought()
+        self.assertGreater(len(found), 30)
+        for path in found:
+            self.assertIsNone(names.search(path.read_bytes()), path.relative_to(ROOT).as_posix())
+
+    def test_the_files_carry_the_projects_header(self):
+        for path in brought():
+            if path.suffix in (".py", ".js", ".css", ".html") and path.parent.name != "three":
+                top = path.read_text(encoding="utf-8")[:400]
+                self.assertIn("Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.", top, path.name)
+
+    @unittest.skipIf(tomllib is None, "needs Python 3.11+ to read pyproject.toml")
+    def test_the_package_brings_the_page_along(self):
+        package = ROOT / "devsquad"
+        patterns = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]["devsquad"]
+        shipped = {p for pattern in patterns for p in package.glob(pattern)}
+        files = [p for p in PAGE.rglob("*") if p.is_file()]
+        self.assertIn(PAGE / "three" / "three.module.min.js", files)
+        self.assertEqual([p.name for p in files if p not in shipped], [])
+
+
+@unittest.skipIf(TestClient is None, "FastAPI isn't installed")
+class FastApiPageTests(PageTests):
+    """The same, on the optional FastAPI server."""
+
+    def serve(self):
+        self.client, self.port = TestClient(create_app(self.root), base_url="http://localhost:8080"), 8080
+
+    def get(self, path, **headers):
+        r = self.client.get(path, headers=headers, follow_redirects=False)
+        return r.status_code, {name.lower(): ", ".join(r.headers.get_list(name)) for name in r.headers}, r.content
+
+    def check_the_studio(self, headers):
+        self.assertNotIn("x-frame-options", headers)   # this server sends none for the Studio, as before
 
 
 if __name__ == "__main__":

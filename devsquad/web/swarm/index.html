@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.
+     Licensed under the MIT License. See LICENSE in the project root. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DevSquad Swarm</title>
+<meta name="description" content="Four AI agents plan, test, write and check code. Watch 80 recorded runs as a 3D scene: hundreds of robots build one shape for each step.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DevSquad Swarm by Sanjaydeep Gowrishankar">
+<meta property="og:description" content="Four AI agents plan, test, write and check code. Watch 80 recorded runs as a 3D scene: hundreds of robots build one shape for each step.">
+<meta property="og:url" content="https://devsquad-swarm.sanjaydeep22ai.workers.dev/">
+<meta property="og:image" content="https://devsquad-swarm.sanjaydeep22ai.workers.dev/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A giant robot with sunglasses gives a thumbs up in front of an office building. Green labels say 10 of 10 passed">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="loading">
+<main id="stage">
+  <canvas id="view" aria-label="An office by a reflecting pool at sunrise. Robots stand on its terraces, four for each recorded run, and build shapes in front of it. The headline, the stages and the results say the same in words."></canvas>
+  <div class="scrim" aria-hidden="true"></div>
+  <div id="marks" aria-hidden="true"></div>
+  <header>
+    <p class="name">DevSquad <mark>Swarm</mark> <a class="by" href="https://github.com/sanjaydep1996" target="_blank" rel="noopener"><span>by Sanjaydeep Gowrishankar</span></a></p>
+    <div class="agents" id="agents" role="group" aria-label="Which agent"></div>
+    <button type="button" class="quiet" id="openTour">Quick tour</button>
+    <button type="button" class="quiet" id="openAbout" aria-haspopup="dialog">What it does</button>
+    <button type="button" class="quiet" id="openResults" aria-haspopup="dialog">All results</button>
+  </header>
+  <section class="say" id="say">
+    <div aria-live="polite"><h1 id="line">Four AI agents plan, test, write and check your code</h1><p id="note">The city is loading.</p></div>
+    <div class="acts" id="acts"><button type="button" class="go" id="go" disabled>Release the swarm</button><button type="button" class="quiet" id="wrong" disabled>See what went wrong</button></div>
+    <progress id="load" max="100" value="4" aria-label="Loading"></progress>
+  </section>
+  <nav class="film" id="film" aria-label="Stages of the job"><button type="button" class="play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M7 4.5v15l12.5-7.5z"/></svg></button><ol id="stages"></ol></nav>
+  <aside class="sheet" id="team" role="dialog" aria-labelledby="teamName" hidden></aside>
+  <aside class="sheet wide" id="about" role="dialog" aria-labelledby="aboutName" hidden></aside>
+  <aside class="sheet wide" id="results" role="dialog" aria-labelledby="resultsName" hidden></aside>
+  <div class="veil" id="veil" hidden><div class="ring" id="ring"></div></div>
+  <section class="tour" id="tour" role="dialog" aria-labelledby="tourName" aria-describedby="tourText" hidden></section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

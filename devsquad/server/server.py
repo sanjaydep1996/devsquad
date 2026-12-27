@@ -15,6 +15,7 @@ import urllib.parse
 from dataclasses import asdict
 from typing import Callable, Dict, List, Optional
 from .guard import is_local_host, origin_is_this_server
+from . import swarm_page
 from ..core.files import MAX_FILE_BYTES, FileRejected, ProjectFiles
 from ..core.status import StatusBoard, StatusReporter
 from ..core.artifacts import ArtifactsPublisher
@@ -91,9 +92,10 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
     v5: Optional[V5Api] = None
     v6: Optional[V6Api] = None
     v7: Optional[V7Api] = None
+    security_headers = SECURITY_HEADERS   # the Swarm page brings its own
 
     def end_headers(self):
-        for name, value in SECURITY_HEADERS:
+        for name, value in self.security_headers:
             self.send_header(name, value)
         super().end_headers()
 
@@ -102,29 +104,36 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_HEAD(self):
-        if self._refuse_outsiders(changes_state=False):
+        if self._refuse_outsiders(check_origin=False):
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
 
-    def _refuse_outsiders(self, changes_state: bool) -> bool:
+    def _refuse_outsiders(self, check_origin: bool) -> bool:
         """Sends a 403 and returns True unless the request comes from the studio's own page or a local tool."""
         ok = is_local_host(self.headers.get("Host"))
-        if ok and changes_state:
+        if ok and check_origin:
             ok = origin_is_this_server(self.headers.get("Origin"), self.server.server_address[1])
         if not ok:
             self.send_error(403, "DevSquad Studio only answers to its own local page")
         return not ok
 
     def do_GET(self):
-        if self._refuse_outsiders(changes_state=False):
-            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if self._refuse_outsiders(check_origin=swarm_page.is_swarm(path)):
+            return
         query = urllib.parse.parse_qs(parsed.query)
 
-        if path.startswith(V5_PREFIX):
+        if path == "/swarm":
+            self.send_response(301)
+            self.send_header("Location", "/swarm/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif path.startswith("/swarm/"):
+            self._serve_swarm(path)
+        elif path.startswith(V5_PREFIX):
             self._v5("GET", path, {})
         elif path.startswith(V6_PREFIX):
             self._v6("GET", path, {})
@@ -287,7 +296,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(404, "Not Found")
 
     def do_POST(self):
-        if self._refuse_outsiders(changes_state=True):
+        if self._refuse_outsiders(check_origin=True):
             return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -599,7 +608,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(404, "Not Found")
 
     def do_DELETE(self):
-        if self._refuse_outsiders(changes_state=True):
+        if self._refuse_outsiders(check_origin=True):
             return
         path = urllib.parse.urlparse(self.path).path
         if path.startswith(V5_PREFIX):
@@ -665,6 +674,19 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _serve_swarm(self, path: str):
+        status, body, kind = swarm_page.page(path)
+        if status != 200:
+            self.send_error(status, "Not Found")
+            return
+        self.security_headers = swarm_page.HEADERS
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        del self.security_headers   # back to the Studio's for whatever this connection asks next
+        self.wfile.write(body)
 
     def _serve_look(self, folder: str, name: str):
         """The office's Blender look: only the .glb and .webp files that ship in web/models/office and web/models/city."""

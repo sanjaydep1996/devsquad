@@ -14,13 +14,14 @@ from typing import Any, Dict, List, Optional
 
 try:
     from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect, HTTPException
-    from fastapi.responses import HTMLResponse, JSONResponse
+    from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
 
 from .. import __version__
 from .guard import is_local_host, origin_matches_host
+from . import swarm_page
 from ..core.files import MAX_FILE_BYTES, FileRejected, ProjectFiles
 from ..core.status import StatusBoard, StatusReporter
 from ..core.artifacts import ArtifactsPublisher
@@ -69,7 +70,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     @app.middleware("http")
     async def refuse_outsiders(request, call_next):
         ok = is_local_host(request.headers.get("host"))
-        if ok and request.method not in ("GET", "HEAD"):
+        if ok and (request.method not in ("GET", "HEAD") or swarm_page.is_swarm(request.url.path)):
             ok = origin_matches_host(request.headers.get("origin"), request.headers.get("host"))
         if not ok:
             return JSONResponse({"detail": "DevSquad Studio only answers to its own local page"}, status_code=403)
@@ -318,6 +319,15 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
                 "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(body.filename)}",
                 "X-Content-Type-Options": "nosniff"})
         return JSONResponse(body, status_code=status)
+
+    @app.get("/swarm")
+    def swarm_redirect():
+        return RedirectResponse("/swarm/", status_code=301)
+
+    @app.get("/swarm/{name:path}")
+    def swarm_file(request: Request):
+        status, body, kind = swarm_page.page(request.url.path)
+        return Response(content=body, status_code=status, media_type=kind, headers=dict(swarm_page.HEADERS) if status == 200 else None)
 
     models_dir = pathlib.Path(__file__).resolve().parent.parent / "web" / "models" / "people"
 
