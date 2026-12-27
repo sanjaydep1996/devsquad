@@ -51,7 +51,7 @@ def _tests(root: pathlib.Path) -> TerminalResult:
     elif res.exit_code == 127:
         verdict, ok = f"NOT RUN: '{res.command.split()[0]}' isn't installed or isn't on PATH.", None
     elif ran_nothing(res) and res.exit_code != 124:
-        verdict, ok = f"NO TESTS RAN: {res.command} found nothing to run, so nothing was checked.", None
+        verdict, ok = f"NO TESTS RAN: {res.command} found none, or skipped every one, so nothing was checked.", None
     else:
         verdict, ok = f"FAILED: {res.command} (exit {res.exit_code}, {res.duration_s}s)", False
     ran = res.exit_code not in (126, 127)

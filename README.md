@@ -454,7 +454,7 @@ A check that ran nothing never reports a pass, and a failure never rolls up into
 - **The terminal runs real commands**: `test`, `git status`, `blast` and `audit` on your project, with their real output. Anything else is refused.
 - **The Bug fixer proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
 - **No made-up scores**: the Studio shows cost and token numbers only from your own `data/usage.json`, and "No usage data" without one. The security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
-- **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green, whether it's pytest, npm, Jest, Vitest, Mocha, Go or Cargo.
+- **A missing test runner is "not run"**, never a failing test, and a run where no tests ran, or every one was skipped, is never green, whether it's pytest, npm, Jest, Vitest, Mocha, Go or Cargo.
 - **What works today, what's partial and what's a simulation**: [docs/STATUS.md](docs/STATUS.md).
 
 ## 🏙️ DevSquad v0.8.0: an office and city built in Blender
