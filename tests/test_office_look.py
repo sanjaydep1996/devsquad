@@ -194,7 +194,7 @@ class PageUsesThemAndKeepsItsOwnLook(unittest.TestCase):
         # The camera used to fly into the reef tank (and could pass through the rack, furniture and walls)
         self.assertIn("function keepCameraOut()", PAGE)
         self.assertIn("controls.update();\n      keepCameraOut();\n      renderer.render(scene, camera);", PAGE)
-        self.assertIn("buildSolids();\n    requestAnimationFrame(loop);", PAGE)
+        self.assertIn("buildSolids();\n    picture = requestAnimationFrame(loop);", PAGE)
         self.assertIn("m.material === M.glass", PAGE)                 # glass walls and the roof stay see-through
         self.assertIn("never out through the floor", PAGE)
 

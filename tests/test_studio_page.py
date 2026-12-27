@@ -74,6 +74,37 @@ class TestStudioPage(unittest.TestCase):
         for needle in ('v5(`ship/', '{ confirm: true }', '/lesson`', 'v5("code-review"', 'v5("research"', 'data-tab="research"', "function startTour", '"devsquad_toured"', "openShipModal('${t.task_id}')"):
             self.assertIn(needle, PAGE)
 
+    def test_the_swarm_stands_right_below_office_hq_in_the_menu(self):
+        side = PAGE[PAGE.index('<aside id="sidebar"'):PAGE.index("</aside>")]
+        entries = re.findall(r'<div class="nav-item[^"]*"([^>]*)>\s*<span class="nav-icon">.*?</span> <span class="nav-text">([^<]*)</span>', side)
+        self.assertEqual([name for _, name in entries][:3], ["Office HQ", "Swarm", "Session Replay"])
+        swarm = dict((name, how) for how, name in entries)["Swarm"]
+        for needle in ('role="button"', 'tabindex="0"', 'onclick="openSwarm()"', "event.key==='Enter'||event.key===' '", 'title="Swarm'):
+            self.assertIn(needle, swarm)
+        self.assertRegex(PAGE, r"function openSwarm\(\)")
+        self.assertRegex(PAGE, r"function closeSwarm\(\)")
+
+    def test_bug_swarm_is_called_bug_fixer_wherever_a_person_reads_it(self):
+        for text in (PAGE, (ROOT / "README.md").read_text(encoding="utf-8"), (ROOT / "docs" / "STATUS.md").read_text(encoding="utf-8")):
+            self.assertEqual(re.findall(r"(?<!/api/)bug[ -]swarm", text, re.I), [])   # the address stays
+            self.assertIn("Bug fixer", text)
+        self.assertIn('fetch("/api/bug-swarm"', PAGE)
+        self.assertEqual(len(re.findall(r">Bug fixer</(?:span|b)>", PAGE)), 2)   # in both menus
+
+    def test_only_the_frame_itself_may_send_the_studio_a_message(self):
+        # What the messages do is played through in js/inside.test.mjs
+        self.assertIn("if (!swarmFrame || e.source !== swarmFrame.contentWindow || e.origin !== location.origin) return;", PAGE)
+        self.assertRegex(PAGE, r'"review"\) \{[^}]*openReviewDesk\(\)')
+        self.assertNotIn("sandbox=", PAGE)
+        self.assertNotRegex(PAGE, r"swarmFrame\.(allow|sandbox)")
+
+    def test_the_office_can_sleep_and_makes_again_what_its_graphics_memory_forgets(self):
+        self.assertIn("window.__office3dSleep = ", PAGE)
+        self.assertIn("await officeTurn();", PAGE)   # the Swarm may be open before the office has started
+        office = PAGE[PAGE.index("// 3D office. Replaces the pixel canvas"):]
+        self.assertEqual(office.count("pmrem.fromScene("), 2)   # the room's light and the towers' reflections: a new one needs a place in remake() too
+        self.assertRegex(office, r"function remake\(\) \{")
+
     def test_the_three_copies_of_the_page_match(self):
         for copy in ("index.html", "docs/index.html"):
             self.assertEqual((ROOT / copy).read_text(encoding="utf-8"), PAGE, copy)

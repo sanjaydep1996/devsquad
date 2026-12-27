@@ -112,7 +112,7 @@ Click **Build → Blast Radius** in the topbar to inspect AST dependencies:
 - DevSquad can create, list and remove task worktrees under `.devsquad/worktrees/<task-id>`, branched off `HEAD` without touching unstaged edits.
 - Relays don't use them yet (their tests run in a throwaway copy); **Ship** commits from its own worktree.
 
-### 3. 🐛 Issue-to-Repro Bug Swarm
+### 3. 🐛 Issue-to-Repro Bug fixer
 Paste a GitHub Issue, Sentry error log, or raw stack trace:
 1. **Apex Lead**: Plans the fix from the report.
 2. **Gamma QA**: Writes a reproduction test that has to fail on today's code (RED).
@@ -421,7 +421,7 @@ Reads backend endpoints from OpenAPI files and from FastAPI, Flask, Django, Expr
 A check that ran nothing never reports a pass, and a failure never rolls up into one.
 
 - **The terminal runs real commands**: `test`, `git status`, `blast` and `audit` on your project, with their real output. Anything else is refused.
-- **The Bug Swarm proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
+- **The Bug fixer proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
 - **No made-up scores**: the Studio shows cost and token numbers only from your own `data/usage.json`, and "No usage data" without one. The security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
 - **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green.
 - **What works today, what's partial and what's a simulation**: [docs/STATUS.md](docs/STATUS.md).
@@ -494,7 +494,7 @@ To try the same build locally: `npx wrangler dev` (serves http://localhost:8787)
 
 ## 🧪 Testing & Verification
 
-Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the bug swarm, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.13: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
+Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the Bug fixer, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.13: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
 
 ```bash
 python3 -m unittest discover tests -v

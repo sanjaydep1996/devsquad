@@ -191,6 +191,14 @@
     .mobile-menu-btn, .mobile-chat-toggle { display: none; border: 1px solid var(--line); background: var(--lot); border-radius: 8px; min-height: 32px; padding: 0 9px; align-items: center; justify-content: center; gap: 6px; font-size: 12px; font-weight: 600; }
 
     .office-canvas-frame { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: hidden; }
+    /* The Swarm, in the office's place. In full screen it lies over everything but an open panel */
+    .office-canvas-frame[hidden], .swarm-place[hidden], .swarm-place [hidden] { display: none; }
+    .swarm-place { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: var(--bg); }
+    .swarm-place:focus { outline: none; }
+    .swarm-place.full { position: fixed; inset: 0; z-index: 96; }
+    .swarm-place p { max-width: 46ch; color: var(--dim); font-size: 14px; line-height: 1.55; }
+    .swarm-place iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
+    .swarm-place iframe.on { visibility: visible; }
     #officeCanvas { display: block; border-radius: 12px; border: 1px solid var(--line2); box-shadow: var(--shadow), 0 0 60px var(--accent-glow); cursor: default; }
 
     .viewport-bottombar { min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 14px; border-top: 1px solid var(--line); }
@@ -370,8 +378,11 @@
 
   <!-- LEFT SIDEBAR -->
   <aside id="sidebar" aria-label="Virtual Office Navigation">
-    <div class="nav-item active" role="button" tabindex="0" onclick="switchNav(this, 'office')" onkeydown="if(event.key==='Enter'||event.key===' ')switchNav(this, 'office')">
+    <div class="nav-item active" id="navOffice" role="button" tabindex="0" onclick="switchNav(this, 'office')" onkeydown="if(event.key==='Enter'||event.key===' ')switchNav(this, 'office')">
       <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-office"/></svg></span> <span class="nav-text">Office HQ</span>
+    </div>
+    <div class="nav-item" id="navSwarm" role="button" tabindex="0" onclick="openSwarm()" onkeydown="if(event.key==='Enter'||event.key===' ')openSwarm()" title="Swarm: 320 robots act out your run">
+      <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg></span> <span class="nav-text">Swarm</span>
     </div>
     <div class="nav-item" role="button" tabindex="0" onclick="openReplayModal()" onkeydown="if(event.key==='Enter'||event.key===' ')openReplayModal()">
       <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-film"/></svg></span> <span class="nav-text">Session Replay</span>
@@ -395,7 +406,7 @@
       <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg></span> <span class="nav-text">Whiteboard (Blast)</span>
     </div>
     <div class="nav-item" role="button" tabindex="0" onclick="openBugSwarmModal()" onkeydown="if(event.key==='Enter'||event.key===' ')openBugSwarmModal()">
-      <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg></span> <span class="nav-text">Bug Swarm</span>
+      <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg></span> <span class="nav-text">Bug fixer</span>
     </div>
     <div class="nav-item" role="button" tabindex="0" onclick="openMemoryModal()" onkeydown="if(event.key==='Enter'||event.key===' ')openMemoryModal()">
       <span class="nav-icon"><svg class="i" aria-hidden="true"><use href="#i-database"/></svg></span> <span class="nav-text">Memory Lake</span>
@@ -433,7 +444,7 @@
           <div class="tb-menu-panel" id="menu-build" role="menu" aria-labelledby="menuBtn-build" hidden>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openRoadmapModal"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span><b>Roadmap</b><small>Break a PRD into a task graph</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openBlastRadiusModal"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span><b>Blast Radius</b><small>What a change could affect, from the imports</small></span></button>
-            <button type="button" role="menuitem" tabindex="-1" data-fn="openBugSwarmModal"><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg><span><b>Bug Swarm</b><small>Turn an issue into a failing test</small></span></button>
+            <button type="button" role="menuitem" tabindex="-1" data-fn="openBugSwarmModal"><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg><span><b>Bug fixer</b><small>Turn an issue into a failing test</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openMergeArenaModal"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg><span><b>Merge Arena</b><small>Find and settle merge conflicts</small></span></button>
             <button type="button" role="menuitem" tabindex="-1" data-fn="openArtifactsModal"><svg class="i" aria-hidden="true"><use href="#i-printer"/></svg><span><b>ADRs</b><small>Architecture decision records</small></span></button>
           </div>
@@ -475,6 +486,11 @@
 
     <div class="office-canvas-frame">
       <canvas id="officeCanvas" width="840" height="520" role="img" aria-label="DevSquad 2D Pixel Office floorplan showing desks for Apex, Alpha BE, Beta FE, Gamma QA, Delta DevOps, Zeta Docs, and Director"></canvas>
+    </div>
+    <!-- The Swarm (/swarm/) in a frame, instead of the office while it's open -->
+    <div class="swarm-place" id="swarmPlace" role="region" aria-label="Swarm" tabindex="-1" hidden>
+      <p id="swarmLine" role="status"></p>
+      <button type="button" class="action-pill-btn" id="swarmRetry" hidden>Try again</button>
     </div>
 
     <!-- Slide-Up Terminal Drawer -->
@@ -639,11 +655,11 @@
     </div>
   </div>
 
-  <!-- Issue-to-Repro Bug Swarm Modal -->
+  <!-- Issue-to-Repro Bug fixer Modal -->
   <div class="modal-overlay" id="bugSwarmModal">
     <div class="retro-modal-box" style="max-width:640px;width:95%;">
       <div class="modal-head">
-        <h3><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg>Issue-to-Repro Bug Swarm</h3>
+        <h3><svg class="i" aria-hidden="true"><use href="#i-flask"/></svg>Issue-to-Repro Bug fixer</h3>
         <button class="term-toggle-btn" onclick="closeBugSwarmModal()" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <div style="font-size:12px;color:var(--dim);line-height:1.6;">
@@ -653,8 +669,8 @@
         <input type="text" id="bugTitleInput" class="chat-input" placeholder="Issue Title (e.g. KeyError in token refresh router)" value="KeyError in token refresh router">
         <textarea id="bugTraceInput" style="height:120px;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--lot);color:var(--ink);font-family:var(--f-mono);font-size:11px;resize:none;" placeholder="Paste Sentry stack trace or issue reproduction details..."></textarea>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
-          <span id="bugSwarmStatus" style="font-size:11px;font-family:var(--f-mono);color:var(--accent);">Ready to swarm.</span>
-          <button class="action-pill-btn primary" id="btnLaunchBugSwarm" onclick="launchBugSwarm()" style="padding:6px 16px;">Launch Bug Swarm</button>
+          <span id="bugSwarmStatus" style="font-size:11px;font-family:var(--f-mono);color:var(--accent);">Ready.</span>
+          <button class="action-pill-btn primary" id="btnLaunchBugSwarm" onclick="launchBugSwarm()" style="padding:6px 16px;">Launch Bug fixer</button>
         </div>
       </div>
     </div>
@@ -1401,6 +1417,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        // A panel lies over the Swarm, so an open one is closed first and the full screen stays
+        if (swarmFull && ![...document.querySelectorAll(".modal-overlay")].some(m => m.style.display && m.style.display !== "none")) swarmFullScreen(false);
         if (typeof closeReviewDesk === "function") closeReviewDesk();
         if (typeof closeBlastRadiusModal === "function") closeBlastRadiusModal();
         if (typeof closeBugSwarmModal === "function") closeBugSwarmModal();
@@ -1443,7 +1461,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     let selectedAgentId = "apex";
     let isMeetingMode = false;
     let tick = 0;
-    let hasLiveDaemon = false;
+    let hasLiveDaemon = false, hadLiveDaemon = false;   // now, and at any time since the page was opened: never means that this is the demo
 
     // Real Data Adapter & Office Metrics State
     let officeMetrics = {
@@ -2601,6 +2619,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     function triggerMeeting() {
+      closeSwarm();   // everyone walks to the War Room, and that's in the office
       isMeetingMode = !isMeetingMode;
       const roomSel = document.getElementById("roomSelector");
       if (roomSel) roomSel.textContent = isMeetingMode ? "War Room" : "Work floor";
@@ -2632,6 +2651,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     function switchNav(el, mode) {
+      const from = document.querySelector(".nav-item.active")?.id;
       document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
       if (el) el.classList.add("active");
 
@@ -2643,11 +2663,13 @@ def fetch_user_profile(user_id: str, db_pool=None):
         if (ov) ov.classList.remove("active");
       }
 
+      if (mode === 'office') closeSwarm();
       const thread = document.getElementById("chatThread");
       if (!thread) return;
 
-      if (mode === 'office') {
-        selectAgent(selectedAgentId);
+      if (mode === 'office' || mode === 'swarm') {
+        // To and fro between the office and the Swarm, the chat stays as it is. After one of the lists below it shows the agent again
+        if (from !== "navSwarm" && !(mode === 'swarm' && from === "navOffice")) selectAgent(selectedAgentId);
       } else if (mode === 'agents') {
         const rosterHtml = Object.values(AGENTS).map(a => `
           <div style="background:var(--lot);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;" onclick="selectAgent('${a.id}')">
@@ -2947,7 +2969,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     // Dynamic Connection & Live SSE Handling
     function setDaemonStatus(isLive) {
-      hasLiveDaemon = isLive;
+      hasLiveDaemon = isLive; hadLiveDaemon ||= isLive;
       const badge = document.getElementById("daemonBadge");
       if (badge) {
         if (isLive) {
@@ -3023,6 +3045,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     function closeReviewDesk() {
       document.getElementById("reviewModal").style.display = "none";
+      // Opened from the Swarm, it gives the keyboard back to the button there
+      if (swarmDesk && swarmFrame) { swarmFrame.focus({ preventScroll: true }); swarmDesk.focus({ preventScroll: true }); }
+      swarmDesk = null;
     }
 
     let currentReviewTaskId = null;
@@ -3314,7 +3339,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       }
     }
 
-    // --- Issue-to-Repro Bug Swarm ---
+    // --- Issue-to-Repro Bug fixer ---
     function openBugSwarmModal() {
       document.getElementById("bugSwarmModal").style.display = "flex";
     }
@@ -3338,7 +3363,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
       btn.disabled = true;
       statusEl.textContent = "Gamma QA generating reproduction test…";
-      appendTermLog(`Bug Swarm dispatched for: "${title}"`, "warn");
+      appendTermLog(`Bug fixer dispatched for: "${title}"`, "warn");
 
       try {
         const res = await fetch("/api/bug-swarm", {
@@ -3347,10 +3372,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
           body: JSON.stringify({ title, trace })
         });
         const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.error || "Swarm execution failed");
+        if (!res.ok || !data.success) throw new Error(data.error || "The Bug fixer failed");
 
         statusEl.textContent = `${data.proven ? "Proven" : "Not proven"}: ${data.verdict || data.status} (${data.diff_count} files staged).`;
-        appendTermLog(`Bug Swarm staged ${data.task_id}: ${data.verdict || data.status}`, data.proven ? "success" : "warn");
+        appendTermLog(`Bug fixer staged ${data.task_id}: ${data.verdict || data.status}`, data.proven ? "success" : "warn");
         setTimeout(() => {
           closeBugSwarmModal();
           openReviewDesk();
@@ -3358,8 +3383,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
           selectReviewTask(data.task_id);
         }, 800);
       } catch (e) {
-        statusEl.textContent = `Swarm error: ${e.message}`;
-        appendTermLog(`Bug Swarm failed: ${e.message}`, "error");
+        statusEl.textContent = `Error: ${e.message}`;
+        appendTermLog(`Bug fixer failed: ${e.message}`, "error");
       } finally {
         btn.disabled = false;
       }
@@ -5135,7 +5160,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       { title: "That's it", text: "Find this tour again under Tools. Settings is where you rename the team and pick your own look.", view: "overview" },
     ];
     let tourStep = -1, tourHl = null;
-    function startTour() { tourStep = 0; showTourStep(); }
+    function startTour() { closeSwarm(); tourStep = 0; showTourStep(); }
     function endTour() {
       tourStep = -1; document.getElementById("tourCard").classList.remove("on");
       if (tourHl) tourHl.classList.remove("tour-hl"); tourHl = null;
@@ -5157,7 +5182,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       card.querySelector(".primary").focus({ preventScroll: true });
     }
     document.addEventListener("keydown", e => { if (tourStep >= 0 && e.key === "Escape") endTour(); });
-    window.addEventListener("load", () => { let seen = true; try { seen = localStorage.getItem("devsquad_toured") === "1"; } catch (e) {} if (!seen) setTimeout(() => { if (tourStep < 0 && document.getElementById("office3d")) startTour(); }, 3500); });
+    window.addEventListener("load", () => { let seen = true; try { seen = localStorage.getItem("devsquad_toured") === "1"; } catch (e) {} if (!seen) setTimeout(() => { if (tourStep < 0 && !swarmOpen && document.getElementById("office3d")) startTour(); }, 3500); });
 
     // Know-how: the field guides each teammate refers to
     async function wsLoadKnow() {
@@ -5360,6 +5385,75 @@ def fetch_user_profile(user_id: str, db_pool=None):
       document.addEventListener("scroll", () => { if (open) place(open.btn, open.panel); }, true);
     })();
   </script>
+  <script>
+    // ---- The Swarm ----
+    // The person's own run, acted out by 320 robots, in the office's place. Two 3D scenes at once are too much for a small computer, so one is
+    // over before the other begins: the office is asleep before the frame gets its address, and the frame is gone before the office wakes.
+    const officePlace = document.querySelector(".office-canvas-frame"), swarmPlace = document.getElementById("swarmPlace"), swarmRetry = document.getElementById("swarmRetry");
+    let swarmOpen = false, swarmFull = false, swarmFrame = null, swarmTurn = 0, swarmLate = 0, swarmDesk = null, officeWaits = null;
+
+    function openSwarm() {
+      switchNav(document.getElementById("navSwarm"), "swarm");
+      if (swarmOpen) { if (!swarmRetry.hidden) loadSwarm(); return; }   // a click on "Swarm" is a second try as well
+      swarmOpen = true; officePlace.hidden = true; swarmPlace.hidden = false;
+      loadSwarm();
+    }
+    function closeSwarm() {
+      if (!swarmOpen) return;
+      swarmOpen = false; swarmTurn++; swarmDesk = null;
+      swarmFullScreen(false); dropSwarmFrame(); swarmSay("");
+      swarmPlace.hidden = true; officePlace.hidden = false;
+      const nav = document.getElementById("navSwarm");
+      if (nav.classList.contains("active")) { nav.classList.remove("active"); document.getElementById("navOffice").classList.add("active"); }
+      if (officeWaits) { officeWaits(); officeWaits = null; } else window.__office3dSleep?.(false);
+    }
+    // The office asks before it starts. Is the Swarm open by then, the office starts when it's closed
+    function officeTurn() { return swarmOpen ? new Promise(go => { officeWaits = go; }) : undefined; }
+
+    async function loadSwarm() {
+      const turn = ++swarmTurn, over = () => turn !== swarmTurn;   // closed, or tried again, while this one was waiting
+      dropSwarmFrame(); swarmSay("Opening the Swarm…");
+      await window.__office3dSleep?.(true);
+      if (over()) return;
+      if (hadLiveDaemon && !hasLiveDaemon) checkDaemonConnection();   // DevSquad was away: is it back for the rest of the window too?
+      swarmLate = setTimeout(() => swarmSay("The Swarm is slow to open. You can wait, or try again.", true), 20000);
+      const status = await fetch("/swarm/", { cache: "no-store" }).then(r => r.status, () => 0);   // a frame can't say why it stays empty
+      if (over()) return;
+      if (status !== 200) { swarmMissing(status); return; }
+      const frame = document.createElement("iframe");
+      frame.title = "The Swarm: 320 robots act out your run"; frame.src = "/swarm/";
+      frame.addEventListener("load", () => {
+        if (frame !== swarmFrame) return;
+        const page = frame.contentDocument;   // null for the browser's own error page
+        if (page?.body?.dataset.mode) { frame.classList.add("on"); swarmSay(""); } else { dropSwarmFrame(); swarmMissing(page ? 404 : 0); }
+      });
+      swarmFrame = frame; swarmPlace.append(frame);
+    }
+    function dropSwarmFrame() { if (swarmFrame) { swarmFrame.remove(); swarmFrame = null; } }
+    function swarmSay(text, again = false) { clearTimeout(swarmLate); document.getElementById("swarmLine").textContent = text; swarmRetry.hidden = !again; }
+    function swarmMissing(status) {
+      if (!hadLiveDaemon && status === 404) swarmSay("The Swarm isn't in this demo. It comes with DevSquad on your computer.");
+      else if (hadLiveDaemon && !status) swarmSay("DevSquad isn't answering. Start it again in your project with devsquad up, then try again.", true);
+      else swarmSay("The Swarm couldn't be loaded.", true);
+    }
+    swarmRetry.onclick = () => { swarmPlace.focus({ preventScroll: true }); loadSwarm(); };   // the button goes away, so the keyboard waits beside it
+
+    function swarmFullScreen(on) {
+      swarmFull = on; swarmPlace.classList.toggle("full", on);
+      // Nobody should get lost with the keyboard in what's behind it
+      document.querySelectorAll("#sidebar, #chat-panel, #main-viewport > :not(#swarmPlace)").forEach(el => { el.inert = on; });
+    }
+    window.addEventListener("message", e => {
+      if (!swarmFrame || e.source !== swarmFrame.contentWindow || e.origin !== location.origin) return;
+      const what = e.data?.devsquad;
+      if (what === "full") swarmFullScreen(!swarmFull);
+      else if (what === "escape") swarmFullScreen(false);
+      else if (what === "review") {
+        swarmFullScreen(false); openReviewDesk(); swarmDesk = swarmFrame.contentDocument?.activeElement;
+        document.querySelector("#reviewModal button").focus({ preventScroll: true });   // from the frame into the desk, so that Escape and Tab work there
+      }
+    });
+  </script>
   <script type="module">
     // 3D office. Replaces the pixel canvas when Three.js loads; if it can't load (offline), the 2D office stays.
     import * as THREE from "three";
@@ -5367,6 +5461,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
     import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
     import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
     import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+    await officeTurn();   // the Swarm may be open already
 
     const frame = document.querySelector(".office-canvas-frame");
     const host = document.createElement("div");
@@ -5390,8 +5486,11 @@ def fetch_user_profile(user_id: str, db_pool=None):
     document.getElementById("officeCanvas").style.display = "none";
 
     const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Light and reflections are drawn on the graphics card itself. They're gone when the office has slept (see "asleep" at the end), and remade then:
+    // with a new generator, because a used one gives a slightly darker light
+    let asleep = false, pmrem = null;
+    const forgotten = [], lightUp = () => { const room = new RoomEnvironment(); pmrem = new THREE.PMREMGenerator(renderer); scene.environment = pmrem.fromScene(room, 0.04).texture; room.dispose(); };
+    lightUp();
 
     const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 700);
     camera.position.set(-2.2, 6.8, 21.5);
@@ -6108,6 +6207,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     const fill = new THREE.DirectionalLight("#DDE8FF", 0.5); fill.position.set(8, 9, 12); scene.add(fill);
 
     function applyTheme() {
+      if (asleep) return;   // waking does it
       const night = isDark();
       skyMat.map = night ? SKY.night : SKY.day;
       scene.fog.color.set(night ? "#1A1F45" : "#D5E6F2");
@@ -6200,8 +6300,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const facadeTex = [0, 1, 2, "burj"].flatMap(n => ["color", "emit", "normal"].map(k => loadTex(`models/city/facade_${n}_${k}.webp`, k !== "normal")));
       Promise.all([within(assetLoader.loadAsync("models/city/city.glb"), 20000), ...facadeTex]).then(([gltf, ...tex]) => {
         // Coated glass reflects the sky it faces, so the towers get reflections of this page's own sky, by day and by night
-        const skyEnv = {};
-        const envFor = night => skyEnv[night] ||= (() => {
+        let skyEnv = {};
+        forgotten.push(() => { skyEnv = {}; });
+        const envFor = night => asleep ? null : skyEnv[night] ||= (() => {
           const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.MeshBasicMaterial({ map: night ? SKY.night : SKY.day, side: THREE.BackSide })));
           return pmrem.fromScene(s, 0).texture;
         })();
@@ -6968,9 +7069,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
     new ResizeObserver(resize).observe(host); resize();
 
-    let motionOn3d = true, last = performance.now(), meetNext = 0, slow = 0;
+    let motionOn3d = true, last = performance.now(), meetNext = 0, slow = 0, picture = 0;
     function loop(now) {
-      requestAnimationFrame(loop);
+      picture = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
       if (Math.floor(clock) !== slow) { slow = Math.floor(clock); let on = true; try { on = localStorage.getItem("devcity_animations") !== "false"; } catch (e) {} motionOn3d = on && !matchMedia("(prefers-reduced-motion: reduce)").matches; rackLeds.forEach((l, i) => l.material.color.set((slow * 7 + i * 3) % 5 ? "#3DDC97" : "#FFB44C")); drawClock(); drawCost(); beacon.visible = isDark() && slow % 2 === 0; if (slow % 15 === 0 && !document.hidden) refreshWallBoard(); if (deskFor && slow % 6 === 0) openDesk(deskFor, true); }
       if (isMeetingMode && clock > meetNext) { const seated = workers.filter(w => w.where === "meeting" && w.pose === "sit"); workers.forEach(w => { w.meetTalk3d = false; }); if (seated.length) seated[Math.floor(Math.random() * seated.length)].meetTalk3d = true; meetNext = clock + between(2.5, 5); }
@@ -6986,7 +7087,41 @@ def fetch_user_profile(user_id: str, db_pool=None):
       updateLabels();
     }
     buildSolids();
-    requestAnimationFrame(loop);
+    picture = requestAnimationFrame(loop);
+
+    // ---------- asleep while the Swarm is open ----------
+    // Asleep, nothing is drawn, moved or asked for, and the graphics memory goes back to the computer. Awake again, three.js uploads its models
+    // and pictures by itself, and remake() draws what only the graphics card knew.
+    // A context can't come back before the browser has told that it's lost, and not twice at once. So quick clicks only change `asleep`, and
+    // nextStep() takes the next step whenever the browser has finished the one before.
+    const gl = renderer.getContext(), canForget = !!gl.getExtension("WEBGL_lose_context");
+    let ours = false, told = false, coming = 0, waiting = [];   // we made it forget, the browser has said so, and the memory is on its way back
+    // Everything that's on the graphics card is given back piece by piece first. Without that, three.js keeps its notes about it, 3 MB more each time
+    function giveBack() {
+      const seen = new Set(), drop = x => { if (x && !seen.has(x)) { seen.add(x); x.dispose(); } };
+      const paint = m => { if (!m || seen.has(m)) return; Object.values(m).forEach(v => { if (v?.isTexture) drop(v); }); drop(m); };
+      scene.traverse(o => { drop(o.geometry); [o.material].flat().forEach(paint); drop(o.skeleton); drop(o.shadow); if (o.isInstancedMesh) drop(o); });
+      Object.values(SKY).forEach(drop); drop(scene.environment); drop(pmrem);
+    }
+    function remake() { forgotten.forEach(f => f()); lightUp(); applyTheme(); }
+    function nextStep() {
+      const lost = gl.isContextLost();
+      if (asleep) {
+        cancelAnimationFrame(picture); picture = 0; held.clear();
+        if (coming) return;
+        if (canForget && !lost) { ours = true; told = false; giveBack(); renderer.forceContextLoss(); }
+      } else if (!lost) {
+        if (!picture) { resize(); refreshWallBoard(); last = performance.now(); picture = requestAnimationFrame(loop); }
+      } else {
+        if (ours && told && !coming) { coming = setTimeout(() => { coming = 0; nextStep(); }, 5000); renderer.forceContextRestore(); }   // no answer in 5 seconds: once more
+        return;
+      }
+      waiting.splice(0).forEach(done => done());
+    }
+    renderer.domElement.addEventListener("webglcontextlost", () => setTimeout(() => { told = true; nextStep(); }));
+    renderer.domElement.addEventListener("webglcontextrestored", () => { clearTimeout(coming); coming = 0; ours = false; if (!asleep) remake(); nextStep(); });
+    // true: sleep, false: wake. The promise is kept when that has happened: nothing of it is left on the graphics card, or it draws again
+    window.__office3dSleep = on => { asleep = !!on; return new Promise(done => { waiting.push(done); nextStep(); }); };
   </script>
 </body>
 </html>

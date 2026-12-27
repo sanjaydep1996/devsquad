@@ -6,12 +6,15 @@
      node tools/swarm/check.js layout [PART PARTS] [own|public] [950x775 ...]   nothing covers what it shouldn't, on every size of screen
      node tools/swarm/check.js use    [PART PARTS] [part of a check's name]     odd recordings and rough use, on the public page
      node tools/swarm/check.js public [PART PARTS] FOLDER                       the public page is still the one in FOLDER: words, look and moves
+     node tools/swarm/check.js inside [PART PARTS] [FOLDER] [part of a name]    the Studio with the Swarm in the office's place, from DevSquad's own server
 
    It prints only what's wrong, then a count, and ends with 1 when something is wrong. PART counts from 0. Up to four parts can run at
-   once. Four are enough for every kind, about a minute each, but layout for both kinds of page together needs eight. A computer without a
+   once. Four are enough for every kind, about a minute each (`inside` up to two), but layout for both kinds of page together needs eight. A computer without a
    graphics card draws a few pictures a second, so the checks move the film's own time with the page's `seek` and `still`, and draw only
-   where a picture is needed. */
-const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
+   where a picture is needed. `inside` needs Python too. The Studio takes three.js for its office from cdn.jsdelivr.net: without the internet, FOLDER
+   is an unpacked three@0.170.0 package from npm. */
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), readline = require('readline'),
+  { spawn } = require('child_process');
 const WEB = path.join(__dirname, '../../devsquad/web/swarm');
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -32,7 +35,8 @@ const HEADERS = {
 };
 const args = process.argv.slice(2), KIND = args.shift(),
   [PART, PARTS] = /^\d+$/.test(args[0]) && /^\d+$/.test(args[1]) ? args.splice(0, 2).map(Number) : [0, 1],
-  MORE = args;
+  MORE = args,
+  THREE = KIND === 'inside' && fs.existsSync(path.join(MORE[0] || '-', 'build/three.module.js')) ? path.resolve(MORE.shift()) : '';
 const mine = list => list.filter((_, i) => i % PARTS === PART), wait = (p, ms) => p.waitForTimeout(ms);
 let good = 0, wrong = 0, browser, home;
 const say = (name, ok, more = '') => { ok ? good++ : (wrong++, console.log(`WRONG  ${name}: ${String(more).slice(0, 700)}`)); return ok; };
@@ -1621,8 +1625,667 @@ async function samePublic() {
   }
 }
 
-const KINDS = { own, layout, use, public: samePublic };
-if (!KINDS[KIND]) { console.log('node tools/swarm/check.js own|layout|use|public [PART PARTS] [more]'); process.exit(2); }
+/* ---------- inside: the Studio as DevSquad serves it, with made-up runs in a real project (inside.py). The office takes its 3D code from FOLDER or the internet ---------- */
+const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
+const squad = {
+  folder: '',
+  port: 0,
+  child: null,
+  answers: [],
+  async start() {
+    this.folder ||= fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-inside-'));
+    this.child = spawn(process.platform === 'win32' ? 'python' : 'python3', [path.join(__dirname, 'inside.py'), this.folder, String(this.port)], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    readline.createInterface({ input: this.child.stdout }).on('line', l => this.answers.shift()?.[0](l));
+    this.child.once('exit', () => this.answers.splice(0).forEach(([, no]) => no(Error("DevSquad's server ended"))));
+    this.port = Number(await this.answer());
+  },
+  answer() {
+    return new Promise((yes, no) => {
+      this.answers.push([yes, no]);
+    });
+  },
+  tell(...what) {
+    const a = this.answer();
+    this.child.stdin.write(`${JSON.stringify(what)}\n`);
+    return a;
+  },
+  /* gone at once, as if somebody had pulled the plug */
+  stop() {
+    return new Promise(done => {
+      this.child.once('exit', done);
+      this.child.kill('SIGKILL');
+    });
+  },
+};
+const WHAT = { plan: 'PLANNING', test: 'TEST_DESIGN', code: 'CODING', check: 'VERIFYING', fix: 'HEALING', review: 'FRESH_REVIEW', pack: 'GIT_PREP' };
+/* a run whose steps came three seconds apart, the last one `ago` seconds back */
+const record = (id, stages, ago, goal = TASK) => {
+  const names = stages.split(' ');
+  return squad.tell(
+    'steps',
+    id,
+    goal,
+    names.map((s, i) => [ago + (names.length - 1 - i) * 3, SAID[s][0], WHAT[s], SAID[s][1]]),
+  );
+};
+const proven = (id, goal = TASK) =>
+  squad.tell('end', id, goal, 'tested_green', 'Proven: the new test failed before the change, and all 144 tests pass after it.');
+
+/* Looks at the graphics memory from outside: are the office and the Swarm ever awake at the same time, and does the office draw? Where its picture
+   doesn't matter, the drawing is only counted and not done: it takes seconds here */
+const WATCH = real => `if(self===top){Object.assign(self,{office:null,both:[],drawn:0});const get=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(kind,...a){const g=get.call(this,kind,...a);if(!g||!/webgl/.test(kind)||self.office)return g;self.office=g;
+    for(const n of['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){const d=g[n];g[n]=function(...b){self.drawn++;if(${real})d.apply(this,b);};}return g;};
+  const look=()=>{if(document.querySelector('iframe')&&self.office&&!self.office.isContextLost())self.both.push(Math.round(performance.now()));};
+  setInterval(look,4);document.addEventListener('DOMContentLoaded',()=>new MutationObserver(look).observe(document.body,{childList:true,subtree:true}));}`;
+async function studio({
+  size = [1000, 640],
+  touch = false,
+  moving = false,
+  toured = true,
+  no3d = false,
+  slow = 0,
+  only2d = false,
+  real = false,
+  on = async () => {},
+} = {}) {
+  const c = await browser.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: touch, isMobile: touch }),
+    page = await c.newPage(),
+    errs = [],
+    loading = new Set();
+  page.setDefaultTimeout(30000);
+  page.on('pageerror', e => {
+    if (!(no3d && /WebGL/.test(e.message))) errs.push(e.message);
+  });
+  page.on(
+    'console',
+    m => m.type() === 'error' && !/Failed to load resource|ERR_|WebSocket/.test(m.text()) && !(no3d && /WebGL/.test(m.text())) && errs.push(m.text()),
+  );
+  page.on('console', m => m.type() === 'warning' && /built-in look stays/.test(m.text()) && errs.push(m.text().split('\n')[0]));
+  page.on('request', q => /\/models\//.test(q.url()) && loading.add(q));
+  for (const end of ['requestfinished', 'requestfailed']) page.on(end, q => loading.delete(q));
+  /* the office gives up on a model after 20 seconds. That's too soon for a computer that draws four offices at once without a graphics card */
+  await page.addInitScript(`{const st=self.setTimeout;self.setTimeout=(f,ms,...a)=>st(f,ms===20000?120000:ms,...a);}${WATCH(real)};try{${toured ? "localStorage.setItem('devsquad_toured','1');" : ''}${moving ? '' : "localStorage.setItem('devcity_animations','false');"}}catch{};
+    ${no3d ? 'HTMLCanvasElement.prototype.getContext=(g=>function(k,...a){return /webgl/.test(k)?null:g.call(this,k,...a);})(HTMLCanvasElement.prototype.getContext);' : ''}`);
+  /* nothing from the internet but three.js, and that from FOLDER if there is one */
+  await page.route(
+    u => u.hostname !== '127.0.0.1',
+    async r => {
+      const url = r.request().url();
+      if (!url.startsWith(CDN) || only2d) return r.abort();
+      if (slow) await new Promise(f => setTimeout(f, slow));
+      if (!THREE) return r.continue();
+      r.fulfill({ path: path.join(THREE, url.slice(CDN.length)), contentType: 'text/javascript' }).catch(() => {});
+    },
+  );
+  await on(page);
+  await page.goto(`http://127.0.0.1:${squad.port}/`, { waitUntil: 'commit' });
+  await page.waitForFunction(() => typeof openSwarm === 'function');
+  return { c, page, errs, loading };
+}
+const started = p => p.waitForFunction(() => self.__office3dSleep, null, { timeout: 40000 });
+const drawing = (p, n = 2) =>
+  p.evaluate(async n => {
+    const past = drawn;
+    while (drawn === past || --n > 0) await new Promise(requestAnimationFrame);
+  }, n);
+/* the office with everything in it: models, floors, city and people */
+async function furnished({ page, loading }) {
+  await page.waitForFunction(() => self.__office3dPeople?.().every(a => a.rig), null, { timeout: 40000 });
+  for (let quiet = 0; quiet < 5; ) {
+    await wait(page, 150);
+    quiet = loading.size ? 0 : quiet + 1;
+  }
+  await drawing(page, 3);
+}
+const swarmFrame = page => page.frames().find(f => /\/swarm\/$/.test(f.url()));
+/* the page in the frame. Its pictures aren't needed here, only its words */
+async function shown(page) {
+  await page.waitForSelector('#swarmPlace iframe.on', { state: 'attached' });
+  const f = swarmFrame(page);
+  await ready(f);
+  await f.evaluate('if(dashcam.scene){const S=dashcam.scene;S.level(3);S.st.draw=()=>{};}');
+  return f;
+}
+const around = page =>
+  page.evaluate(() =>
+    ['#sidebar', '.viewport-topbar', '.viewport-bottombar', '#chat-panel']
+      .map(s => {
+        const r = document.querySelector(s).getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height].join();
+      })
+      .join(' '),
+  );
+/* the office without its name tags: those are text, and the browser smooths text a little differently every time it comes back */
+const picture = page => page.locator('.office-canvas-frame').screenshot({ style: '#office3dLabels{visibility:hidden}' });
+/* how much two pictures differ: the share of points that are clearly different, and by how much on average (0 to 255) */
+async function differ(a, b) {
+  lens ??= await browser.newPage();
+  return lens.evaluate(
+    async two => {
+      const [x, y] = await Promise.all(
+        two.map(async s => {
+          const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${s}`)).blob()),
+            c = new OffscreenCanvas(i.width, i.height),
+            g = c.getContext('2d');
+          g.drawImage(i, 0, 0);
+          return g.getImageData(0, 0, i.width, i.height);
+        }),
+      );
+      if (x.width !== y.width || x.height !== y.height) return { far: 1, mean: 255 };
+      let far = 0,
+        sum = 0;
+      const n = x.width * x.height;
+      for (let i = 0; i < n * 4; i += 4) {
+        const d = Math.max(...[0, 1, 2].map(k => Math.abs(x.data[i + k] - y.data[i + k])));
+        far += d > 24;
+        sum += d;
+      }
+      return { far: far / n, mean: sum / n };
+    },
+    [a, b].map(x => x.toString('base64')),
+  );
+}
+const nav = page => page.evaluate("[...document.querySelectorAll('.nav-item.active')].map(e=>e.textContent.trim()).join()"),
+  item = name => `.nav-item:has-text("${name}")`;
+const bothAwake = async (page, ok) => {
+  const b = await page.evaluate('both');
+  ok(!b.length, `the office and the Swarm were awake together ${b.length} times, first at ${b[0]} ms`);
+};
+
+/* waits until this is so. Everything here is slower than on a computer with a graphics card */
+const soon = async (p, js, ms = 6000) => {
+  for (const end = Date.now() + ms; ; await wait(p, 50)) {
+    if (await p.evaluate(js)) return true;
+    if (Date.now() > end) return false;
+  }
+};
+/* what a person can read in its place while there is no page in it */
+const words = page => page.evaluate("[swarmLine.textContent,swarmRetry.getClientRects().length?`[${swarmRetry.textContent}]`:''].filter(Boolean).join(' ')");
+const PROVEN = 'Proven. Your change is ready for you',
+  READY = 'Give DevSquad a task, and watch it happen';
+
+const SMALL = [800, 500];
+const same = (d, more) => [d.far < 0.002 && d.mean < 0.5, `the office isn't the same ${more}: ${JSON.stringify(d)}`];
+const THREE_TIMES = time => [
+  { real: true, size: SMALL, on: page => page.addInitScript(`try{localStorage.setItem('devsquad-office-time','${time}')}catch{}`) },
+  async (s, ok) => {
+    const { page } = s;
+    await furnished(s);
+    const places = await around(page),
+      chat = await page.evaluate('chatThread.innerText'),
+      before = await picture(page);
+    await page.fill('#taskInput', 'Add a disc');
+    const now = '[office.isContextLost(),drawn,chatThread.innerText,taskInput.value].join("|")';
+    for (let i = 0; i < 3; i++) {
+      await page.click('#navSwarm');
+      await shown(page);
+      const at = await page.evaluate(now);
+      await wait(page, 500);
+      ok(
+        /^true/.test(at) && at === (await page.evaluate(now)) && (await around(page)) === places && (await nav(page)) === 'Swarm',
+        `${at} ${await around(page)} ${await nav(page)}`,
+      );
+      await page.click('#navOffice');
+      await drawing(page, 2);
+      ok(!(await page.locator('iframe').count()) && (await around(page)) === places && (await nav(page)) === 'Office HQ', await nav(page));
+    }
+    await drawing(page, 2);
+    ok(...same(await differ(before, await picture(page)), 'after three rounds'));
+    ok((await page.evaluate('taskInput.value')) === 'Add a disc' && (await page.evaluate('chatThread.innerText')) === chat, 'the chat changed');
+    await bothAwake(page, ok);
+  },
+];
+const INSIDE = {
+  /* in this order the slow ones, which look at the office's picture, land in different parts of four */
+  'three times to and fro': THREE_TIMES('night'),
+  'three times to and fro, by day': THREE_TIMES('day'),
+  'opened while the furniture and the city are still on their way': [
+    {
+      real: true,
+      size: SMALL,
+      on: async page => {
+        page.held = [];
+        await page.route(/\/models\/(city|office)\//, r => (page.held ? page.held.push(r) : r.continue()));
+      },
+    },
+    async (s, ok) => {
+      const { page } = s;
+      await started(page);
+      await page.click('#navSwarm');
+      await shown(page);
+      const held = page.held;
+      page.held = null;
+      ok(held.length > 10, `only ${held.length} files were on their way`);
+      for (const r of held) await r.continue();
+      while (s.loading.size) await wait(page, 200);
+      /* the light changes twice while the office is asleep */
+      for (const light of ['light', 'dark']) {
+        await page.evaluate(light => document.documentElement.setAttribute('data-theme', light), light);
+        await wait(page, 300);
+      }
+      await page.click('#navOffice');
+      await furnished(s);
+      const late = await picture(page);
+      await bothAwake(page, ok);
+      await page.goto('about:blank');
+      const other = await studio({ real: true, size: SMALL });
+      await furnished(other);
+      ok(...same(await differ(await picture(other.page), late), 'as without the Swarm'));
+      await other.c.close();
+    },
+  ],
+  'quick clicks': [
+    { moving: true },
+    async (s, ok) => {
+      const { page } = s;
+      await drawing(page, 2);
+      const click = async (name, ms) => {
+        await page.evaluate(id => document.getElementById(id).click(), name);
+        await wait(page, ms);
+      };
+      for (const gap of [0, 0, 5, 30, 90, 250, 700]) {
+        await click('navSwarm', gap);
+        await click('navOffice', gap);
+      }
+      await drawing(page, 3);
+      ok(!(await page.locator('iframe').count()) && (await nav(page)) === 'Office HQ', 'after the last click on Office HQ');
+      for (const gap of [0, 0, 5, 30, 90, 250, 700]) {
+        await click('navOffice', gap);
+        await click('navSwarm', gap);
+      }
+      await shown(page);
+      await wait(page, 500);
+      const past = await page.evaluate('drawn');
+      await wait(page, 600);
+      ok((await page.locator('iframe').count()) === 1 && (await page.evaluate('office.isContextLost()&&drawn')) === past, 'after the last click on Swarm');
+      await page.evaluate('for(let i=0;i<9;i++){navOffice.click();navSwarm.click();}navOffice.click()');
+      await drawing(page, 3);
+      ok(await page.evaluate('!office.isContextLost()&&swarmPlace.hidden'), 'many clicks at once');
+      await bothAwake(page, ok);
+    },
+  ],
+  'while it loads': [
+    {
+      on: page =>
+        page.route('**/swarm/', async r => {
+          await new Promise(f => setTimeout(f, 1500));
+          await r.continue();
+        }),
+    },
+    async ({ page }, ok) => {
+      await started(page);
+      await page.click('#navSwarm');
+      await wait(page, 600);
+      let t = await words(page);
+      ok(t === 'Opening the Swarm…', t);
+      await shown(page);
+      t = await words(page);
+      ok(t === '', t);
+      await page.click('#navOffice');
+      await drawing(page, 2);
+    },
+  ],
+  'without 3D': [
+    { only2d: true },
+    async ({ page }, ok) => {
+      await wait(page, 1000);
+      const flat = () => page.evaluate('(r=>[r.x,r.y,r.width,r.height].join())(officeCanvas.getBoundingClientRect())'),
+        was = await flat();
+      for (let i = 0; i < 2; i++) {
+        await page.click('#navSwarm');
+        const f = await shown(page);
+        ok((await until(f, READY)) === READY, await f.evaluate('line.textContent'));
+        await page.click('#navOffice');
+        await wait(page, 300);
+      }
+      ok(was === (await flat()) && Number(was.split(',')[2]) > 100, `the 2D office: ${was} is now ${await flat()}`);
+    },
+  ],
+  'full screen': [
+    {},
+    async (s, ok) => {
+      const { page } = s;
+      await page.fill('#taskInput', 'Half a sen');
+      await page.click('#navSwarm');
+      const f = await shown(page),
+        was = await around(page);
+      const whole = async (on, more) => {
+        await soon(page, `swarmFull===${on}`, 2000);
+        await wait(page, 100);
+        const got = await page.evaluate(() => {
+          const r = document.querySelector('#swarmPlace iframe').getBoundingClientRect(),
+            at = (x, y) => document.elementFromPoint(x, y)?.tagName;
+          return (
+            [r.x, r.y, r.width - innerWidth, r.height - innerHeight].every(v => !v) && at(5, 5) === 'IFRAME' && at(innerWidth - 5, innerHeight - 5) === 'IFRAME'
+          );
+        });
+        ok(got === on && (on || (await around(page)) === was), `${more}: ${on ? 'not the whole window' : 'not back'}`);
+      };
+      await press(f, 'Full screen');
+      await whole(true, 'the button');
+      await press(f, 'Full screen');
+      await whole(false, 'the button again');
+      await press(f, 'Full screen');
+      await whole(true, 'once more');
+      await page.keyboard.press('Escape');
+      await whole(false, 'Escape in the frame');
+      await page.keyboard.press('Escape');
+      await whole(false, 'Escape again');
+      await press(f, 'Full screen');
+      await whole(true, 'for the keyboard');
+      const seen = [];
+      for (let i = 0; i < 14; i++) {
+        await page.keyboard.press('Tab');
+        seen.push(await page.evaluate("document.activeElement.closest('#sidebar,#chat-panel,.viewport-topbar,.viewport-bottombar')?.id??''"));
+      }
+      ok(!seen.some(Boolean), `the keyboard got behind it: ${seen}`);
+      await page.evaluate('document.activeElement.blur()');
+      await page.keyboard.press('Escape');
+      await whole(false, 'Escape outside the frame');
+      ok((await page.evaluate('taskInput.value')) === 'Half a sen' && !(await page.evaluate("document.querySelectorAll('[inert]').length")), 'the chat');
+      await page.evaluate("postMessage({devsquad:'full'},location.origin)");
+      await whole(false, 'a message from the Studio itself');
+      await page.evaluate(async () => {
+        const i = document.createElement('iframe');
+        i.srcdoc = "<script>parent.postMessage({devsquad:'full'},'*');parent.postMessage({devsquad:'review'},'*')</script>";
+        document.body.append(i);
+        await new Promise(f => setTimeout(f, 400));
+        i.remove();
+      });
+      await whole(false, 'a message from another frame');
+      ok(!(await page.locator('#reviewModal').isVisible()), 'another frame opened the Review Desk');
+    },
+  ],
+  'the tenth time costs no more than the third': [
+    {},
+    async (s, ok) => {
+      const { page, c } = s;
+      await furnished(s);
+      const cdp = await c.newCDPSession(page);
+      await cdp.send('Performance.enable');
+      const rounds = async n => {
+        for (let i = 0; i < n; i++) {
+          await page.evaluate('__office3dSleep(true).then(()=>__office3dSleep(false))');
+          await drawing(page, 2);
+        }
+        await cdp.send('HeapProfiler.collectGarbage');
+        const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+        return [m.JSHeapUsedSize / 1048576, m.Nodes, m.JSEventListeners];
+      };
+      const a = await rounds(3),
+        b = await rounds(7);
+      ok(b[0] - a[0] < 4 && b[1] <= a[1] + 20 && b[2] <= a[2], `MB, nodes and listeners: ${a} | ${b}`);
+    },
+  ],
+  'the demo without the Swarm': [
+    { on: page => page.route(/\/(swarm|api)\//, r => r.fulfill({ status: 404, body: 'Not found' })) },
+    async ({ page }, ok) => {
+      await page.click('#navSwarm');
+      await wait(page, 1500);
+      const t = await words(page);
+      ok(t === "The Swarm isn't in this demo. It comes with DevSquad on your computer.", t);
+      await page.click('#navOffice');
+      await drawing(page, 2);
+    },
+  ],
+  'on a phone': [
+    { size: [390, 844], touch: true },
+    async ({ page }, ok) => {
+      await drawing(page, 2);
+      await page.tap('.mobile-menu-btn');
+      await wait(page, 400);
+      await page.tap('#navSwarm');
+      const f = await shown(page);
+      await wait(page, 400);
+      ok(await page.evaluate("!sidebar.classList.contains('open')&&!sidebarOverlay.classList.contains('active')"), 'the menu is still open');
+      const r = await page.evaluate(
+        "(r=>[r.x,r.width,Math.round(r.bottom),document.documentElement.scrollWidth])(document.querySelector('#swarmPlace iframe').getBoundingClientRect())",
+      );
+      ok(r[0] === 0 && r[1] === 390 && r[2] <= 457 && r[3] <= 390, `its place: ${r}`);
+      await press(f, 'Full screen');
+      await wait(page, 300);
+      ok(
+        await page.evaluate("document.elementFromPoint(195,830).tagName==='IFRAME'&&document.elementFromPoint(20,20).tagName==='IFRAME'"),
+        'something lies over the full screen',
+      );
+      await press(f, 'Full screen');
+      await page.tap('.mobile-menu-btn');
+      await wait(page, 400);
+      await page.tap('#navOffice');
+      await drawing(page, 2);
+      await bothAwake(page, ok);
+    },
+  ],
+  'a stopped DevSquad': [
+    {},
+    async (s, ok) => {
+      const { page } = s;
+      await page.click('#navSwarm');
+      let f = await shown(page);
+      await until(f, READY);
+      await squad.stop();
+      let l = await until(f, AWAY, 15000);
+      ok(l === AWAY, l);
+      await page.click('#navOffice');
+      await drawing(page, 2);
+      await page.click('#navSwarm');
+      await page.waitForSelector('#swarmRetry', { state: 'visible' });
+      const t = await words(page);
+      ok(t === "DevSquad isn't answering. Start it again in your project with devsquad up, then try again. [Try again]", t);
+      await page.click('#swarmRetry');
+      await wait(page, 600);
+      ok((await words(page)) === t && !(await page.locator('iframe').count()), 'a second try without DevSquad');
+      await squad.start();
+      await page.click('#swarmRetry');
+      f = await shown(page);
+      l = await until(f, READY, 15000);
+      ok(l === READY && (await words(page)) === '', l);
+      ok(await page.evaluate('hasLiveDaemon'), "the rest of the window doesn't know that DevSquad is back");
+      await page.click('#navOffice');
+      await drawing(page, 2);
+      await bothAwake(page, ok);
+    },
+  ],
+  'from a live run to the Review Desk, and a decision there': [
+    {},
+    async (s, ok) => {
+      const { page } = s,
+        id = 'run-live';
+      await page.click('#navSwarm');
+      const f = await shown(page);
+      let l = await until(f, READY);
+      ok(l === READY, l);
+      await page.fill('#taskInput', '');
+      await page.click('#taskInput');
+      await page.keyboard.type('Then add ');
+      await record(id, 'plan', 0);
+      l = await until(f, LINE.plan);
+      await page.keyboard.type('a test');
+      ok(l === LINE.plan && (await page.evaluate('taskInput.value')) === 'Then add a test', `${l}, chat: ${await page.evaluate('taskInput.value')}`);
+      await record(id, 'test code check pack', 0);
+      await proven(id);
+      await press(f, 'Full screen');
+      l = await until(f, PROVEN, 25000);
+      ok(l === PROVEN, l);
+      await press(f, 'Open the Review Desk');
+      await page.waitForSelector('#reviewModal', { state: 'visible' });
+      await wait(page, 300);
+      ok(
+        await page.evaluate(
+          "!swarmPlace.classList.contains('full')&&reviewModal.contains(document.activeElement)&&!!document.querySelector('#swarmPlace iframe')",
+        ),
+        'the desk is open, but the rest is wrong',
+      );
+      await page.keyboard.press('Escape');
+      ok(
+        (await soon(f, "document.hasFocus()&&document.activeElement.id==='desk'")) && !(await page.locator('#reviewModal').isVisible()),
+        'Escape, and the keyboard goes back',
+      );
+      await press(f, 'Open the Review Desk');
+      await page.click(`#reviewTaskList :text("${TASK}")`);
+      page.on('dialog', d => d.accept());
+      await page.locator('#reviewTaskDetail').getByRole('button', { name: /Apply/ }).first().click();
+      l = await until(f, 'Proven, and applied', 5000);
+      ok(l === 'Proven, and applied', `after Apply: ${l}`);
+      ok(/off=0/.test(fs.readFileSync(path.join(squad.folder, 'shop.py'), 'utf8')), 'nothing was applied');
+      ok(!(await f.getByRole('button', { name: 'Open the Review Desk' }).isVisible()), 'the button is still there');
+    },
+  ],
+  'a site that answers everything with its home page': [
+    {
+      on: page =>
+        page.route(/\/(swarm|api)\//, r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><title>Home</title><body>Home' })),
+    },
+    async ({ page }, ok) => {
+      await page.click('#navSwarm');
+      await wait(page, 1500);
+      ok(!(await page.locator('iframe').count()) && /Swarm/.test(await words(page)), await words(page));
+    },
+  ],
+  'the menu entry, and the keyboard alone': [
+    {},
+    async ({ page }, ok) => {
+      await drawing(page, 2);
+      await page.keyboard.press('Tab');
+      for (let i = 0; i < 12 && (await page.evaluate('document.activeElement.id')) !== 'navSwarm'; i++) await page.keyboard.press('Tab');
+      const looks = name =>
+        page.evaluate(n => {
+          const e = [...document.querySelectorAll('.nav-item')].find(e => e.textContent.trim() === n),
+            s = (document.getAnimations().forEach(a => a.finish()), getComputedStyle(e)),
+            r = e.getBoundingClientRect(),
+            i = e.querySelector('svg').getBoundingClientRect();
+          return [s.color, s.backgroundColor, s.font, s.padding, s.outline, s.cursor, r.x, r.width, r.height, i.x - r.x, i.width].join(' ');
+        }, name);
+      const focused = await looks('Swarm');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await wait(page, 250);
+      ok(
+        focused === (await looks('AI Agents')) && (await looks('Swarm')) === (await looks('Projects')),
+        `not like its neighbours: ${focused} | ${await looks('AI Agents')}`,
+      );
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Enter');
+      const f = await shown(page);
+      ok((await nav(page)) === 'Swarm' && (await page.evaluate('document.activeElement.id')) === 'navSwarm', 'Enter opens it, and the keyboard stays');
+      await wait(page, 250);
+      const active = await looks('Swarm');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(' ');
+      await soon(page, 'swarmPlace.hidden');
+      await wait(page, 250);
+      ok((await nav(page)) === 'Office HQ' && active === (await looks('Office HQ')), `active: ${active} | ${await looks('Office HQ')}`);
+      await drawing(page, 2);
+      await page.setViewportSize({ width: 1100, height: 640 });
+      await wait(page, 300);
+      ok(
+        (await page.evaluate("navSwarm.title&&getComputedStyle(navSwarm.querySelector('.nav-text')).display")) === 'none' &&
+          (await looks('Swarm')) === (await looks('Projects')),
+        'the narrow menu',
+      );
+    },
+  ],
+  'opened before the office has started': [
+    { slow: 1500 },
+    async (s, ok) => {
+      const { page } = s;
+      await page.click('#navSwarm');
+      await shown(page);
+      await wait(page, 5000);
+      ok(await page.evaluate('!self.office&&!self.__office3d'), 'the office started behind the Swarm');
+      await page.click('#navOffice');
+      await furnished(s);
+      await drawing(page, 3);
+      ok((await page.evaluate('document.querySelectorAll("#office3d canvas").length')) === 1, 'there is no office');
+      await bothAwake(page, ok);
+      /* and once more, now that it's there */ await page.click('#navSwarm');
+      await shown(page);
+      await page.click('#navOffice');
+      await drawing(page, 2);
+      await bothAwake(page, ok);
+    },
+  ],
+  'what lies over it, and what takes its place': [
+    { toured: false },
+    async ({ page }, ok) => {
+      await started(page);
+      await page.click('#navSwarm');
+      await shown(page);
+      await wait(page, 4200);
+      const open = () => page.evaluate("swarmOpen&&!!document.querySelector('#swarmPlace iframe')");
+      ok((await open()) && !(await page.locator('#tourCard').isVisible()), 'the first tour pushed the Swarm away');
+      for (const [name, close] of [
+        ['Session Replay', '#replayModal'],
+        ['Whiteboard', '#blastRadiusModal'],
+        ['Bug fixer', '#bugSwarmModal'],
+        ['Memory Lake', '#memoryModal'],
+        ['Settings', '#settingsModal'],
+      ]) {
+        await page.click(item(name));
+        await wait(page, 100);
+        const top = await page.evaluate("document.elementFromPoint(innerWidth/2,innerHeight/2).closest('.modal-overlay')?.id");
+        await page.keyboard.press('Escape');
+        ok((await open()) && `#${top}` === close && !(await page.locator(close).isVisible()), `${name}: on top is ${top}`);
+      }
+      await page.click(item('Coffee Break'));
+      await page.click(item('AI Agents'));
+      ok((await open()) && (await nav(page)) === 'AI Agents' && /Roster/.test(await page.evaluate('chatThread.innerText')), 'a list in the chat');
+      await page.click('#navSwarm');
+      ok((await open()) && (await nav(page)) === 'Swarm' && /What should I work on/.test(await page.evaluate('chatThread.innerText')), 'back from a list');
+      await page.click(item('All-Hands'));
+      await drawing(page, 2);
+      ok(!(await open()) && (await nav(page)) === 'Office HQ', 'the All-Hands is in the office');
+      await page.click('#navSwarm');
+      await shown(page);
+      await page.evaluate('startTour()');
+      await drawing(page, 2);
+      ok(!(await open()) && (await page.locator('#tourCard').isVisible()), 'the tour goes through the office');
+      await bothAwake(page, ok);
+    },
+  ],
+  'a browser without WebGL': [
+    { no3d: true },
+    async ({ page }, ok) => {
+      await wait(page, 2000);
+      await page.click('#navSwarm');
+      const f = await shown(page);
+      ok((await until(f, READY)) === READY, await f.evaluate('line.textContent'));
+      await page.click('#navOffice');
+      await wait(page, 300);
+      ok(await page.locator('#officeCanvas').isVisible(), 'no 2D office');
+    },
+  ],
+};
+async function inside() {
+  await squad.start();
+  try {
+    await record('run-1', 'plan test code check review pack', 4000, 'Send a receipt by email');
+    await proven('run-1', 'Send a receipt by email');
+    for (const name of mine(Object.keys(INSIDE).filter(n => n.includes(MORE.join(' '))))) {
+      const [how, check] = INSIDE[name];
+      let s,
+        n = 0;
+      try {
+        s = await studio(how);
+        await check(s, (ok, more) => say(name + (n++ ? ` (${n})` : ''), ok, more));
+        if (s.errs.length) say(`${name} (errors)`, false, [...new Set(s.errs)].join(' | '));
+      } catch (e) {
+        say(name, false, e.message.split('\n')[0]);
+      }
+      await s?.c.close();
+    }
+  } finally {
+    await squad.stop();
+    fs.rmSync(squad.folder, { recursive: true, force: true });
+  }
+}
+
+const KINDS = { own, layout, use, public: samePublic, inside };
+if (!KINDS[KIND]) { console.log('node tools/swarm/check.js own|layout|use|public|inside [PART PARTS] [more]'); process.exit(2); }
 server.listen(0, '127.0.0.1', async () => {
   home = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
