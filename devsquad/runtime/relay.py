@@ -314,8 +314,9 @@ class AutonomousRelay:
         rules = self.context_engine.read_rules_context()
 
         # Target defaults
-        # npm runs no test in Python, so where it comes first the new file is JavaScript, also beside a Python script
-        python = "python" in meta.languages and not (meta.test_runners and meta.test_runners[0].name == "npm-test")
+        # npm runs the tests in JavaScript, so where it comes first the new file is JavaScript too, also beside a script in Python
+        npm_first = bool(meta.test_runners) and meta.test_runners[0].name == "npm-test" and not {"javascript", "typescript"}.isdisjoint(meta.languages)
+        python = "python" in meta.languages and not npm_first
         t_file = target_file or ("src/feature.py" if python else "src/feature.js")
         t_test = test_file or ("tests/test_feature.py" if python else "tests/feature.test.js")
 

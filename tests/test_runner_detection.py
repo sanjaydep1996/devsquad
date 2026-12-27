@@ -41,11 +41,16 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(RepoContextEngine(self.root).analyze().test_runners, [])
 
 
+NPM = '{"scripts": {"test": "node --test"}}'       # package.json of a project with tests to run
+TOOLS = '{"devDependencies": {"prettier": "3"}}'    # and of one that only has tools
+DEFAULT = '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}'
+
+
 class LanguageTests(unittest.TestCase):
     def runners(self, *files, **texts):
         """`texts` are files with something in them, their dot written as two underscores."""
         with tempfile.TemporaryDirectory() as tmp:
-            for name, text in {**{name: "{}" if name.endswith(".json") else "" for name in files}, **{name.replace("__", "."): text for name, text in texts.items()}}.items():
+            for name, text in {**{name: NPM if name.endswith("package.json") else "" for name in files}, **{name.replace("__", "."): text for name, text in texts.items()}}.items():
                 (pathlib.Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
                 (pathlib.Path(tmp) / name).write_text(text)
             with mock.patch("devsquad.core.context.importlib.util.find_spec", return_value=object()):   # as if pytest were installed
@@ -80,6 +85,20 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(self.runners("package.json", "app.py", "tests/cart.test.js", "node_modules/node-gyp/test_gyp.py", "vendor/x/x_test.py", "env/lib/test_a.py"), ["npm-test", "pytest"],
                          "the tests of installed packages aren't the project's")
 
+    def test_a_package_json_without_tests_changes_nothing_for_a_python_project(self):
+        # Prettier or Tailwind in a Python web project. It got `npm test`, which has no script, and files in JavaScript
+        for text in (TOOLS, DEFAULT, '{"scripts": {"test": ""}}', '{"scripts": {"test": 7}}', '{"scripts": []}', "[1]", "not json", ""):
+            with self.subTest(text):
+                self.assertEqual(self.runners("pyproject.toml", "app/main.py", "tests/__init__.py", package__json=text), ["pytest"])
+                self.assertEqual(self.runners("app/main.py", "tests/__init__.py", "tailwind.config.js", package__json=text), ["pytest"])
+                self.assertEqual(self.runners("app/main.py", package__json=text), [], "unittest looks for them then, as without a package.json")
+                self.assertEqual(self.runners("Cargo.toml", "src/lib.rs", package__json=text), ["cargo-test"])
+
+    def test_a_javascript_project_without_a_test_script_is_still_one(self):
+        for text in (TOOLS, DEFAULT):
+            self.assertEqual(self.runners("src/cart.js", "tests/cart.test.js", package__json=text), ["npm-test"])
+            self.assertEqual(self.runners("src/cart.js", "pyproject.toml", package__json=text), ["npm-test", "pytest"])     # a linter's settings, and not one file in Python
+
     def test_python_tests_or_a_pytest_config_put_it_first(self):
         js = ("package.json", "src/cart.js", "tests/cart.test.js")
         for test in ("tests/test_app.py", "server/api/app_test.py", "test_app.py"):
@@ -94,10 +113,16 @@ class LanguageTests(unittest.TestCase):
 class DefaultFileTests(unittest.TestCase):
     def test_a_task_without_a_file_goes_where_the_tests_run(self):
         """npm never runs a test in Python, so in a JavaScript project the new file is JavaScript, also beside a Python script."""
-        for more, file, test in (((), "src/feature.js", "tests/feature.test.js"), (("tests/test_build.py",), "src/feature.py", "tests/test_feature.py")):
-            with self.subTest(file), tempfile.TemporaryDirectory() as tmp:
+        js, py = ("src/feature.js", "tests/feature.test.js"), ("src/feature.py", "tests/test_feature.py")
+        both = {"src/cart.js": "", "scripts/build.py": "", "tests/cart.test.js": ""}
+        for name, files, (file, test) in (("JavaScript with a script in Python", {"package.json": NPM, **both}, js), ("both, with Python tests", {"package.json": NPM, **both, "tests/test_build.py": ""}, py),
+                                          ("Python with prettier", {"package.json": TOOLS, "pyproject.toml": "", "app/main.py": "", "tests/__init__.py": ""}, py),
+                                          ("Python with prettier, no tests yet", {"package.json": TOOLS, "app/main.py": ""}, py),
+                                          ("Python, and npm starts its tests", {"package.json": '{"scripts": {"test": "python -m pytest"}}', "app/main.py": ""}, py),
+                                          ("JavaScript without a test script", {"package.json": TOOLS, "src/cart.js": ""}, js)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 root = pathlib.Path(tmp)
-                for name, text in {"package.json": '{"scripts": {"test": "node --test"}}', "src/cart.js": "", "scripts/build.py": "", "tests/cart.test.js": "", **{name: "" for name in more}}.items():
+                for name, text in files.items():
                     (root / name).parent.mkdir(parents=True, exist_ok=True)
                     (root / name).write_text(text)
                 task = AutonomousRelay(TemplateProvider(), root).run_task("Add a cart")

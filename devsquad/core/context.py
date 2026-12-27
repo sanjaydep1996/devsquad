@@ -4,6 +4,7 @@
 """Repository context engine: scans project structure, detects frameworks, test harnesses, and rules."""
 
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -108,6 +109,15 @@ class RepoContextEngine:
                 return False
         return (self.root / "pytest.ini").exists() or any(has(name, part) for name, part in PYTEST_PART.items())
 
+    def _npm_has_tests(self) -> bool:
+        """Whether package.json says how the tests run. Many Python projects have one only for a tool such as prettier, and what npm writes into a new
+        project says that nobody has decided yet."""
+        try:
+            script = json.loads((self.root / "package.json").read_text(encoding="utf-8-sig"))["scripts"]["test"]
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            return False
+        return isinstance(script, str) and bool(script.strip()) and "no test specified" not in script
+
     def _detect_test_runners(self, meta: RepoMetadata, python_tests: bool):
         # Python: pytest / unittest. A folder called test or tests says nothing by itself: other languages have one too
         python = "python" in meta.languages
@@ -123,9 +133,9 @@ class RepoContextEngine:
             else:
                 meta.test_runners.append(TestRunnerConfig(name="unittest", command=[sys.executable, "-m", "unittest", "discover"]))
 
-        # Node / JS / TS
-        pkg_json = self.root / "package.json"
-        if pkg_json.exists():
+        # Node / JS / TS. Without a test script npm has nothing to run, so it's named only when there's nobody else
+        others = python or any((self.root / name).exists() for name in ("Cargo.toml", "go.mod"))
+        if (self.root / "package.json").exists() and (self._npm_has_tests() or not others):
             meta.test_runners.append(TestRunnerConfig(name="npm-test", command=["npm", "test"], config_file="package.json"))
 
         # Rust
