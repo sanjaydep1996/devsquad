@@ -1068,9 +1068,9 @@ const SIZES = [
   [2560, 1300],
   [950, 775],
   [640, 620],
-  /* where the name has its one line and a wide panel comes near it. The public page cuts the name there and stays as it is, so these are for the own page alone */
-  [1100, 760, 0, 'own'],
-  [1190, 775, 0, 'own'],
+  /* where the name has its one line and a wide panel comes near it */
+  [1100, 760],
+  [1190, 775],
 ];
 const PUBLIC = [
   ['start', 'dashcam.endTour()'],
@@ -1249,12 +1249,6 @@ const cover = () => {
   }
   return [...new Set(out)];
 };
-/* On a small phone on its side, the tour's card leaves no room above it for the four robots. The public page is online like that and stays as it is, so exactly
-   this is let through, and said. Take it out when the page may change */
-const KNOWN = {
-  where: 'public 568x320 tour 4',
-  what: /^(label (Apex|Gamma|Alpha|Delta) leaves the screen|\d+ times a robot of the team is behind the tour card, is behind the header)$/,
-};
 /* How well the name and the logo can be read: the lowest contrast of the dark letters with what is behind them, over the whole line. With the robots out, a black scene
    counts, because nothing can be worse. At home the sky is behind the name, so there the page draws a real picture */
 let lens; // a page of its own that looks at the pictures
@@ -1307,7 +1301,7 @@ const LIT = /^(idle|plan|proven|stopped|the four|my runs|example|example, (team|
 async function layout() {
   const which = MORE.filter(m => /^(own|public)$/.test(m)), only = MORE.filter(m => /^\d+x\d+$/.test(m)),
     jobs = SIZES.filter(s => !only.length || only.includes(`${s[0]}x${s[1]}`)).flatMap(s =>
-      (which.length ? which : ['public', 'own']).filter(w => (s[3] || w) === w).map(w => [s, w]),
+      (which.length ? which : ['public', 'own']).map(w => [s, w]),
     );
   for (const [[w, h, touch], kind] of mine(jobs)) {
     const it = kind === 'own', { c, page, p, errs } = await open({ place: 'public', data: 'failures', frame: it, size: [w, h], touch: !!touch });
@@ -1320,9 +1314,7 @@ async function layout() {
           S.still(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
         });
         if (it) await p.evaluate(ENDED); // nothing is still fading or sliding
-        const where = `${kind} ${w}x${h} ${name}`, known = where === KNOWN.where ? KNOWN.what : /^$/;
-        const all = await p.evaluate(cover), out = all.filter(m => !known.test(m));
-        if (all.length > out.length) console.log(`KNOWN  ${where}: ${all.filter(m => known.test(m)).join(' | ')}`);
+        const where = `${kind} ${w}x${h} ${name}`, out = await p.evaluate(cover);
         if (it && LIT.test(name)) {
           const c = await contrast(page, p); if (c < 4.5) out.push(`the name has a contrast of only ${c.toFixed(1)} to 1`);
         }
@@ -1595,6 +1587,9 @@ const facts = () => {
       : '',
   };
 };
+/* Where the page in FOLDER covers something and ours doesn't: a wide panel cut the name, and the tour's card covered the four robots. The words are the same there
+   too, but not the places and the camera. Everywhere else, and one step beyond these sizes, nothing may differ */
+const CHANGED = { '1100x760': ['all results', 'what it does'], '1190x775': ['all results', 'what it does'], '568x320': ['tour 4'] };
 async function samePublic() {
   site.other = path.resolve(MORE[0] || '');
   if (!MORE[0] || !fs.existsSync(path.join(site.other, 'index.html'))) {
@@ -1622,6 +1617,7 @@ async function samePublic() {
     { size: [390, 844], tour: true },
     { size: [900, 600], no3d: true },
     { size: [844, 390], calm: true },
+    ...[...Object.keys(CHANGED), '1099x760', '1228x760', '568x331', '680x320'].map(size => ({ size: size.split('x').map(Number) })),
   ]);
   for (const job of JOBS) {
     const two = []; for (const place of ['other', 'public']) two.push(await open({ ...job, place, init: SAME }));
@@ -1632,9 +1628,12 @@ async function samePublic() {
         if (js) await p.evaluate(js).catch(e => got.push(e.message));
         /* once on the way and once there */ await p.evaluate('pictures(45)');
         const way = (await p.evaluate(facts)).robots; await p.evaluate(() => { dashcam.scene?.seek(3); pictures(60); });
+        /* the camera comes from another place after a corrected scene, so here it's let to arrive */ if (CHANGED[job.size.join('x')]) await p.evaluate('dashcam.scene.still();pictures(2)');
         got.push({ way, ...(await p.evaluate(facts)) });
       }
-      const [a, b] = got, off = Object.keys(a).filter(k => a[k] !== b[k]);
+      const [a, b] = got, wanted = CHANGED[job.size.join('x')]?.includes(name), all = Object.keys(a).filter(k => a[k] !== b[k]);
+      if (wanted) say(`${job.size.join('x')} ${name}, corrected`, all.includes('places'), 'it looks as it did in FOLDER');
+      const off = all.filter(k => !wanted || !/^(page|places|camera)$/.test(k));
       say(
         `${job.size.join('x')} ${name}`,
         !off.length,
