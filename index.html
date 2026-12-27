@@ -2560,9 +2560,19 @@ def fetch_user_profile(user_id: str, db_pool=None):
       sendTaskPrompt();
     }
 
-    // The FastAPI server is there, but it has no /api/spawn. And a server that was there can be stopped in the middle of a run: something ran then
-    const NO_TASKS = "This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.";
-    const CUT_OFF = "The connection broke before this was done. If DevSquad has stopped, start it again in your project with devsquad up.";
+    // Gives the team a task, from the chat or the relay window, and says in words what came of it: `said` as text, `html` with the files. how: "done", "unproven",
+    // "failed", "nothing" (this server has no /api/spawn) or "unknown" (DevSquad was stopped, or the browser gave up on a long run that goes on)
+    async function giveTask(agent, task, files = []) {
+      const res = await fetch("/api/spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent, task, files }) }).catch(() => null);
+      const data = res && await res.json().catch(() => null), good = res && res.ok && data && data.success !== false;
+      if (res) loadReviewTasks();   // the button at the top counts what waits there
+      const how = !res || (res.ok && !data) ? "unknown" : res.status === 404 ? "nothing" : !good ? "failed" : data.proven === false ? "unproven" : "done";
+      const title = { done: "Done.", unproven: "Not proven.", failed: "That didn't work.", nothing: "Nothing ran.", unknown: "" }[how];
+      const text = good ? data.run_note || "" : { nothing: "This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.", failed: data?.error || "The task failed.",
+        unknown: "The connection broke before the answer came. If the run went on, you'll find it on the Review Desk. If DevSquad has stopped, start it again in your project with devsquad up." }[how];
+      return { how, said: `${title} ${text}`.trim(), html: (title && `<strong>${title}</strong> `) + escHtml(text) + (good ? generatedFilesHtml(data.artifacts) + runNoteHtml([data]) : "") };
+    }
+
     async function sendTaskPrompt() {
       const input = document.getElementById("taskInput");
       const text = input.value.trim();
@@ -2617,19 +2627,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
         waiting.textContent = `${ag ? ag.name : "Your agent"} is working on it…`;
         thread.appendChild(waiting);
         thread.scrollTop = thread.scrollHeight;
-        const res = await fetch("/api/spawn", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ agent: to, task: text, files: [...attachedFiles] })
-        }).catch(() => null);
-        // Any answer means that the server is there. A run that failed comes with its reason
-        const data = res && await res.json().catch(() => null);
+        const { how, html } = await giveTask(to, text, [...attachedFiles]);
         waiting.remove();
-        if (!res || (res.ok && !data)) answer(CUT_OFF, "I was cut off.");
-        else if (res.status === 404) answer(`<strong>Nothing ran.</strong> ${NO_TASKS}`, "I can't take tasks here.");
-        else if (!res.ok || data.success === false) answer(`<strong>That didn't work.</strong> ${escHtml(data?.error || "The task failed.")}`, "That task failed.");
-        else answer(`<strong>Done.</strong>${generatedFilesHtml(data.artifacts)}${runNoteHtml([data])}`, "Task finished.");
-        if (res) loadReviewTasks();   // the button at the top counts what waits there
+        answer(html, { done: "Task finished.", unproven: "It isn't proven.", failed: "That task failed.", nothing: "I can't take tasks here.", unknown: "I was cut off." }[how]);
         return;
       }
 
@@ -2971,23 +2971,16 @@ def fetch_user_profile(user_id: str, db_pool=None):
       setRelayAgent(relayStage, "active");
       statusText.textContent = "Started. With a local model this can take a few minutes.";
       appendTermLog(`Started relay: "${goal}"`, "info");
-      let result = null, failure = "";
-      try {
-        const res = await fetch("/api/spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "apex", task: goal }) });
-        result = await res.json();
-        if (!res.ok || result.success === false) failure = res.status === 404 ? NO_TASKS : result.error || `Request failed (${res.status})`;
-      } catch (e) { failure = CUT_OFF; }
-      if (result) loadReviewTasks();
+      const { how, said, html } = await giveTask("apex", goal), ended = how === "done" || how === "unproven";
       const last = relayStage;
       relayStage = null;
       btn.disabled = false;
-      if (failure) setRelayAgent(last, "failed"); else RELAY_STAGES.forEach(id => setRelayAgent(id, "done"));
-      statusText.textContent = failure ? `The run failed: ${failure}` : result.run_note;
-      appendTermLog(failure ? `Relay failed: ${failure}` : `Relay finished: ${result.run_note}`, failure ? "error" : (result.proven ? "success" : "warn"));
+      if (ended) RELAY_STAGES.forEach(id => setRelayAgent(id, "done")); else setRelayAgent(last, how === "unknown" ? "" : "failed");
+      statusText.textContent = said;
+      appendTermLog(ended ? `Relay finished: ${said}` : said, { done: "success", failed: "error" }[how] || "warn");
       const b = document.createElement("div");
       b.className = "msg-bubble msg-agent";
-      b.innerHTML = failure ? `<strong>The relay failed.</strong><br>${escHtml(failure)}`
-        : `<strong>Relay finished:</strong> <code>${escHtml(goal)}</code>${generatedFilesHtml(result.artifacts)}${runNoteHtml([result])}`;
+      b.innerHTML = ended ? `<strong>Relay finished:</strong> <code>${escHtml(goal)}</code>.<br> ${html}` : html;
       thread.appendChild(b);
       thread.scrollTop = thread.scrollHeight;
     }

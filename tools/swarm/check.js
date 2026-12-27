@@ -1911,10 +1911,11 @@ const INSIDE = {
       ok((await page.locator('.status-answer').count()) === 1 && !/Nothing ran/.test(t), t.slice(-300));
       await page.fill('#taskInput', 'Write a function that adds two numbers');
       await page.press('#taskInput', 'Enter');
-      ok(await soon(page, "/Done|didn't work|Nothing ran/.test(chatThread.innerText)", 60000), 'no answer to a task');
+      ok(await soon(page, "/Done|Not proven|didn't work|Nothing ran/.test(chatThread.innerText)", 60000), 'no answer to a task');
       await wait(page, 1000);
       const end = (await chat(page)).split('adds two numbers')[1];
-      ok(/Done/.test(end) && end.split('Done').length === 2 && !/Nothing ran|working on it/.test(end), end);
+      /* no model runs, so the test is only a template and proves nothing: the chat says so, and why */
+      ok(/^\s*Not proven\. \d files staged for review\. \S/.test(end) && end.split('Not proven').length === 2 && !/Done|Nothing ran|working on it/.test(end), end);
       await drawing(page, 2);
     },
   ],
