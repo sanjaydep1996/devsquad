@@ -40,7 +40,7 @@ export function makeOwn(app) {
   const follower = makeFollower(async path => {
     const answer = await ask(path); if (path !== "runs") return answer;
     if (!Array.isArray(answer?.runs)) throw Error("no list"); listed = true; return answer;
-  });
+  }, () => performance.now());
   const asleep = () => document.hidden || innerWidth < 3 || innerHeight < 3;   // nobody can see the page
   let following = true, listed = false, slept = false, view = { kind: "", story: null, shown: -1, others: [], runs: [] };
   let last = "", heard = 0, told = { of: "", took: 0 };       // the kind before DevSquad went away, when this story came, and the longest time told about a stage
@@ -171,7 +171,7 @@ export function makeOwn(app) {
     if (asleep()) { slept = true; return; }
     if (slept) { slept = false; heard = performance.now(); }   // what passed meanwhile is unknown until DevSquad's next answer
     if (!following) { if (me.acting) words(); return; }   // a check shows a view: only the time goes on
-    const news = await follower.tick(performance.now()); if (following && !asleep() && (listed || news.kind === "offline")) show(news);   // no list yet: nothing is known
+    const news = await follower.tick(); if (following && !asleep() && (listed || news.kind === "offline")) show(news);   // no list yet: nothing is known
   }
 
   /* ---------- My runs ---------- */

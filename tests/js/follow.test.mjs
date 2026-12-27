@@ -19,21 +19,21 @@ function world() {
     const run = known.get(path.slice("runs/".length));
     return run ? structuredClone({ ...run, ...entry(run), reason: "", steps: [] }) : null;
   };
-  w.follower = makeFollower(path => w.ask(path));
+  w.follower = makeFollower(path => w.ask(path), () => w.now);
   w.run = (id, state, stages = "") => {
     const was = known.get(id), at = was?.at ?? time() + ++age * 1e-6;
     known.set(id, { id, goal: `Goal ${id}`, state, at, news: state === "silent" && was ? was.news : Math.max(at, time()),   // going silent is no news
       stages: stages.split(" ").filter(Boolean).map((stage, i) => ({ stage, at: i, try: 0 })) });
   };
   w.forget = id => known.delete(id);
-  w.pass = async (ms, step = 250) => { for (const end = w.now + ms; w.now < end;) { w.now += step; w.view = await w.follower.tick(w.now); } return w.view; };
-  w.tick = async () => (w.view = await w.follower.tick(w.now));
+  w.pass = async (ms, step = 250) => { for (const end = w.now + ms; w.now < end;) { w.now += step; w.view = await w.follower.tick(); } return w.view; };
+  w.tick = async () => (w.view = await w.follower.tick());
   /* From now on the answers to these questions wait until answer() lets them through. A list shows DevSquad as it was when asked. */
   const held = [];
   w.hold = which => { const at = w.ask; w.free = () => { w.ask = at; }; w.ask = path => { if (!which(path)) return at(path); const got = at(path); return new Promise(done => held.push(() => done(got))); }; };
   w.answer = async () => { held.splice(0).forEach(go => go()); await new Promise(setImmediate); };
   /* One tick of the page that doesn't wait for the one before it */
-  w.glance = async (ms = 250) => { w.now += ms; const v = w.follower.tick(w.now); await new Promise(setImmediate); return Promise.race([v, null]); };
+  w.glance = async (ms = 250) => { w.now += ms; const v = w.follower.tick(); await new Promise(setImmediate); return Promise.race([v, null]); };
   /* What was on show in this time, each change once: "kind id stage" */
   w.watch = async ms => {
     const seen = [];
@@ -69,6 +69,20 @@ test("the followed run is asked for once a second and the list every three secon
   assert.deepEqual(w.stories().map(([t]) => t), [0, 1000, 2000, 3000, 4000, 5000]);
 });
 
+test("a quick run began before the last look at the list: its repair is still shown", async () => {
+  const w = world(); await w.tick(); await w.pass(500);
+  w.run("a", "running", "plan test code check fix check review");   // the next look is two and a half seconds away
+  assert.deepEqual(await w.watch(7000), ["example", "live a fix", "live a check"]);
+  w.run("a", "proven", "plan test code check fix check review pack"); assert.deepEqual(await w.watch(14000), ["live a check", "live a review", "live a pack", "ended a end"]);
+  /* the next one begins while the ending stands */
+  w.run("b", "running", "plan test code check fix check review"); assert.deepEqual((await w.watch(5000)).slice(0, 2), ["ended a end", "live b fix"]);
+});
+test("one that was going on when the page opened shows its current step, also with a repair behind it", async () => {
+  const w = world(); w.run("a", "running", "plan test code check fix check"); assert.equal(show(await w.tick()), "live a check");
+  w.run("b", "running", "plan test code check fix check review"); await w.pass(3000); w.follower.follow("b"); await w.pass(500);
+  assert.equal(show(w.view), "live b review", "the person opens it in the middle");
+});
+
 test("two runs going on when the page opens: the newest is followed, the other is offered", async () => {
   const w = world(); w.run("a", "running", "plan"); w.run("b", "running", "plan test");
   const v = await w.tick();
@@ -99,6 +113,14 @@ test("an offered run is shown by follow, and then the one left behind is offered
   assert.deepEqual(ids(v.others), ["b"]);
   w.run("a", "proven", "plan");
   assert.equal(show(await w.pass(20000)), "ended a end");
+});
+
+test("a headline's four seconds begin when it comes up, not when its news was asked for", async () => {
+  const w = world(); w.run("a", "running", "plan"); await w.tick(); await w.pass(5000);
+  w.hold(path => path === "runs/a"); w.run("a", "running", "plan test code");
+  w.now += 1000; const slow = w.follower.tick(); await new Promise(setImmediate);   // the page is busy drawing, so nothing else happens until the answer is there
+  w.now += 700; await w.answer(); w.free(); assert.equal(show(await slow), "live a test");
+  assert.equal(show(await w.pass(3750)), "live a test"); assert.equal(show(await w.pass(250)), "live a code");
 });
 
 test("the ending comes only after the last stage was shown for four seconds", async () => {
@@ -284,7 +306,7 @@ test("never two questions of the same kind at once", async () => {
   const waiting = [], answer = w.ask;
   w.ask = path => new Promise(done => waiting.push({ path, done: async () => done(await answer(path)) }));
   const ticks = [];
-  const more = async ms => { for (const end = w.now + ms; w.now < end; w.now += 250) ticks.push(w.follower.tick(w.now)); await new Promise(setImmediate); };
+  const more = async ms => { for (const end = w.now + ms; w.now < end; w.now += 250) ticks.push(w.follower.tick()); await new Promise(setImmediate); };
   await more(10000);
   assert.deepEqual(waiting.map(q => q.path), ["runs"]);
   await waiting.shift().done();
@@ -302,11 +324,11 @@ test("a late answer after another run was chosen is thrown away", async () => {
   let late;
   w.ask = path => path === "runs/a" ? new Promise(done => { late = async () => done(await answer(path)); }) : answer(path);
   w.now += 1000;
-  const slow = w.follower.tick(w.now);
+  const slow = w.follower.tick();
   await new Promise(setImmediate);
   w.follower.replay("old");
   w.now += 250;
-  assert.equal(show(await w.follower.tick(w.now)), "live a plan");   // the old question is still open
+  assert.equal(show(await w.follower.tick()), "live a plan");   // the old question is still open
   w.run("a", "proven", "plan test code");
   await late();
   assert.equal(show(await slow), "live a plan");
@@ -465,12 +487,12 @@ test("a replay of the run on show, chosen while offline, keeps the ending", asyn
 });
 
 test("entries without times break nothing, and what began meanwhile is on offer", async () => {
-  let state = "running", more = [];
-  const follower = makeFollower(path => path === "runs" ? { runs: [...more, { id: "a", state }] } : { state: path === "runs/a" ? state : "running", stages: [{ stage: "plan" }] });
-  await follower.tick(0);
+  let state = "running", more = [], now = 0;
+  const follower = makeFollower(path => path === "runs" ? { runs: [...more, { id: "a", state }] } : { state: path === "runs/a" ? state : "running", stages: [{ stage: "plan" }] }, () => now);
+  await follower.tick();
   state = "proven"; more = [{ id: "b", state: "running" }];
   let v;
-  for (let now = 250; now <= 20000; now += 250) v = await follower.tick(now);
+  for (now = 250; now <= 20000; now += 250) v = await follower.tick();
   assert.equal(show(v), "ended end");
   assert.deepEqual(ids(v.others), ["b"]);
 });
@@ -480,9 +502,9 @@ test("whatever ask does or answers, nothing throws", async () => {
   const asks = [undefined, () => { throw new Error("at once"); }, () => Promise.reject(null), ...odd.map(a => () => a), ...odd.map(a => path => path === "runs" ? { runs: [{ id: "a", state: "running" }] } : a),
     path => path === "runs" ? { runs: [{ id: "a", state: "running" }] } : { state: "running", stages: [null, 3] }];
   for (const ask of asks) {
-    const follower = makeFollower(ask);
-    for (let now = 0; now < 8000; now += 500) { const v = await follower.tick(now); assert.ok(Array.isArray(v.runs) && Array.isArray(v.others)); }
-    for (const id of ["a", "b", {}]) { follower.follow(id); follower.replay(id); await follower.tick(9000); }
+    let now = 0; const follower = makeFollower(ask, () => now);
+    for (; now < 8000; now += 500) { const v = await follower.tick(); assert.ok(Array.isArray(v.runs) && Array.isArray(v.others)); }
+    for (const id of ["a", "b", {}]) { follower.follow(id); follower.replay(id); await follower.tick(); }
   }
 });
 

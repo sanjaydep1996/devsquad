@@ -2,16 +2,17 @@
    Licensed under the MIT License. See LICENSE in the project root. */
 /* What is going on, and which run is on show. The page calls tick() a few times a second and draws the view it gets:
    { kind, story, shown, others, runs }. shown counts the story's stages from 0: -1 is before the first, stages.length is the ending.
-   ask("runs") and ask("runs/<id>") reject when nobody answers, and give null when there's no such run. */
+   ask("runs") and ask("runs/<id>") reject when nobody answers, and give null when there's no such run. time() is the page's clock, in milliseconds. */
 import { HOLD, next } from "./pace.js";
 
 const LIST_EVERY = 3000, STORY_EVERY = 1000, RETRY = 3000, RUN_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const over = story => story.state !== "running" && story.state !== "silent";
 
-export function makeFollower(ask) {
-  let runs = [], offline = false, clock = 0, listDue = 0, storyDue = 0, listing = false, telling = false;
+export function makeFollower(ask, time) {
+  let runs = [], offline = false, listDue = 0, storyDue = 0, listing = false, telling = false, early = null;   // early: the runs that were there when the page opened
   // The run that's wanted. mode is "live" or "replay", and null until the story of a chosen run says which. pick counts the changes of run.
   let id = null, mode = null, story = null, shown = -1, since = 0, pick = 0, choices = 0, chosen = false;   // chosen: no list asked since the choice has come yet
+  let begun = false;   // it was followed by itself, and began while the page was open
   let picture = { id: null, kind: "example", story: null, shown: -1 };   // what was on show last
   const offered = new Set();   // going on, but the person decides whether to see them: they're never followed by themselves
 
@@ -19,26 +20,26 @@ export function makeFollower(ask) {
   /* What started before the last news of the live run on show is on offer, both as one list has them. Without times, everything is.
      When the list doesn't have that run any more (its record is gone, or 100 newer ones pushed it out), nothing can be compared, so nothing is. */
   const offerOlder = () => { const a = runs.find(r => r.id === id); if (a) offer(r => !(r.at > a.at + a.seconds)); };
-  const put = (to, as) => { pick++; id = to; mode = as; story = null; shown = -1; storyDue = 0; };
+  const put = (to, as) => { pick++; id = to; mode = as; story = null; shown = -1; storyDue = 0; begun = as === "live" && !early.has(to); };
 
   async function question(path) {   // { answer }, or null when nobody answers
     try { const answer = await ask(path); offline = false; return { answer }; }
-    catch { offline = true; listDue = storyDue = clock + RETRY; return null; }
+    catch { offline = true; listDue = storyDue = time() + RETRY; return null; }
   }
 
   async function askList() {
-    if (listing || clock < listDue) return;
-    listing = true; listDue = clock + LIST_EVERY;
+    if (listing || time() < listDue) return;
+    listing = true; listDue = time() + LIST_EVERY;
     const asked = choices, list = (await question("runs"))?.answer?.runs;
     listing = false;
     if (!Array.isArray(list)) return;
-    runs = list.filter(r => r && typeof r.id === "string");
+    runs = list.filter(r => r && typeof r.id === "string"); early ??= new Set(runs.map(r => r.id));
     if (chosen && asked === choices) { chosen = false; offer(); }   // whatever is going on by now ran before the choice, or as good as
   }
 
   async function askStory() {
-    if (!id || telling || clock < storyDue || (story && over(story))) return;   // an ended run has no more news
-    telling = true; storyDue = clock + STORY_EVERY;
+    if (!id || telling || time() < storyDue || (story && over(story))) return;   // an ended run has no more news
+    telling = true; storyDue = time() + STORY_EVERY;
     const mine = pick, got = await question(`runs/${id}`);
     telling = false;
     if (!got || mine !== pick) return;   // no answer, or it's about a run that isn't wanted any more
@@ -52,7 +53,7 @@ export function makeFollower(ask) {
     if (offline || chosen) return;   // nothing is followed before it's known what the person turned away from
     if (mode === "live") {
       offerOlder();   // and what isn't on offer began after this run's last news
-      if (story?.state !== "silent" && !(story && shown === story.stages.length && clock - since >= HOLD)) return;
+      if (story?.state !== "silent" && !(story && shown === story.stages.length && time() - since >= HOLD)) return;
     } else if (id && mode !== "replay") return;
     const found = runs.find(r => r.state === "running" && r.id !== id && !offered.has(r.id));
     if (found) { put(found.id, "live"); offerOlder(); }
@@ -60,14 +61,14 @@ export function makeFollower(ask) {
 
   function advance() {
     if (offline || !story) return;
-    const n = story.stages.length, ended = over(story);
+    const n = story.stages.length, ended = over(story), now = time();   // by now, and not when the news was asked for: the answer can take a while
     let to = Math.min(shown, ended ? n : n - 1);
-    if (ended && (n === 0 || (to === n - 1 && clock - since >= HOLD))) to = n;
+    if (ended && (n === 0 || (to === n - 1 && now - since >= HOLD))) to = n;
     else if (to < n) {
       const names = story.stages.map(s => s?.stage);
-      to = next(mode === "replay" ? names.slice(0, to + 2) : names, to, since, clock);   // a replay sees one stage ahead, so it leaves none out
+      to = next(mode === "replay" ? names.slice(0, to + 2) : names, to, since, now, begun);   // a replay sees one stage ahead, so it leaves none out
     }
-    if (to !== shown) { shown = to; since = clock; }
+    if (to !== shown) { shown = to; since = now; }
   }
 
   /* The person's choice. A run that has ended is replayed, one that hasn't is followed. */
@@ -94,6 +95,6 @@ export function makeFollower(ask) {
     follow: choose,
     replay: choose,   // the same choice: the run's own state says whether there's something to follow or to replay
     stop: () => choose(null),   // leaves whatever is on show. A run that's still going on stays on offer
-    async tick(now) { clock = now; await askList(); decide(); await askStory(); advance(); return view(); },
+    async tick() { await askList(); decide(); await askStory(); advance(); return view(); },
   };
 }
