@@ -21,8 +21,8 @@ KILLED = "DevSquad was stopped in the middle of this run."
 STAGES = {"PLANNING": "plan", "TEST_DESIGN": "test", "CODING": "code", "VERIFYING": "check", "REVERIFYING": "check",
           "HEALING": "fix", "FRESH_REVIEW": "review", "GIT_PREP": "pack"}
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
-# Colours, cursor moves and window titles that test tools print for a terminal
-ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-_])")
+# Colours, cursor moves and window titles that test tools print for a terminal. From one without its end only the first two characters
+ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])")
 
 # Finished runs already summed up: log file -> (the size and time of its files, summary)
 _DONE: Dict[pathlib.Path, Tuple[tuple, Dict[str, Any]]] = {}

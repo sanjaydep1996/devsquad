@@ -15,7 +15,7 @@ from unittest import mock
 
 from devsquad.core.flight_recorder import FlightRecorder
 from devsquad.core.runner import TestRunResult
-from devsquad.core.show import SILENT_AFTER, runs, story
+from devsquad.core.show import SILENT_AFTER, _clean, runs, story
 from devsquad.core.staging import StagingDeck, is_proven
 from devsquad.server import swarm_page
 from devsquad.server.server import start_studio_server
@@ -106,6 +106,22 @@ class StoryTests(unittest.TestCase):
         StagingDeck(self.root).rollback_task("task-1")
         s = story(self.root, "task-1")
         self.assertEqual((s["state"], s["decision"]), ("proven", "rejected"))
+
+    def test_a_forced_change_that_was_rolled_back_proves_nothing(self):
+        self.record("task-1", "PLANNING", "STAGED")
+        self.outcome("task-1", "tested_red", passed=False)
+        deck = StagingDeck(self.root)
+        deck.apply_task("task-1", force=True)
+        deck.rollback_task("task-1")
+        s = story(self.root, "task-1")
+        self.assertEqual((s["state"], s["decision"], s["reason"]), ("unproven", "rejected", "The verdict."))
+
+    def test_a_run_saved_as_failed_is_stopped_also_when_its_last_step_was_lost(self):
+        self.record("task-1", "PLANNING", "CODING", ago=600)      # a full disk: RUN_FAILED was never recorded
+        self.outcome("task-1", "failed", verdict="The run failed before it finished: no space left")
+        s = story(self.root, "task-1")
+        self.assertEqual((s["state"], s["reason"], runs(self.root)[0]["state"]), ("stopped", "The run failed before it finished: no space left", "stopped"))
+        self.assertAlmostEqual(s["seconds"], 1, delta=0.1)
 
     def test_nothing_is_decided_while_a_run_is_going_on_or_after_a_crash(self):
         self.record("task-1", "PLANNING")
@@ -200,6 +216,12 @@ class StoryTests(unittest.TestCase):
         s = story(self.root, "task-1")
         for text in (s["goal"], s["steps"][0]["text"], s["reason"], runs(self.root)[0]["goal"]):
             self.assertEqual(text, "one two three four <b>five</b>")
+
+    def test_a_terminal_code_without_its_end_swallows_nothing(self):
+        for text, clean in {"Before \x1b]0;title and the rest": "Before 0;title and the rest", "Before \x1b]0;title\x1b[31m red": "Before 0;title red", "Before \x1b[31": "Before 31",
+                            "Before \x1b]0;title\x07 after": "Before after", "Before \x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\ after": "Before link after", "Before \x1b": "Before"}.items():
+            with self.subTest(text):
+                self.assertEqual(_clean(text, 400), clean)
 
     def test_a_long_goal_is_cut_at_140_characters(self):
         self.record("task-1", "PLANNING", goal="g" * 5000, message="m" * 5000)
