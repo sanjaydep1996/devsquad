@@ -14,7 +14,8 @@ export function makeFollower(ask, time) {
   let id = null, mode = null, story = null, shown = -1, since = 0, pick = 0, choices = 0, chosen = false;   // chosen: no list asked since the choice has come yet
   /* Runs that began just now: the list before didn't have them, and it was asked for at most ten seconds earlier by the page's own clock. Or DevSquad says that
      the run is at most ten seconds old: a page without a graphics card stands still for seconds, and may ask too rarely to know by itself. It's settled when a
-     run is first seen, and it holds while the run waits behind the last ending. A run that began long ago, during a sleep or an outage, isn't one of them. */
+     run is first seen, and it holds while the run waits behind the last ending. A run that began long ago, during a sleep or an outage, isn't one of them:
+     the page's clock may have stood still meanwhile, but DevSquad's hasn't, so what it says about the run's age counts more. */
   const met = new Set(), fresh = new Set();
   let heard = -Infinity;   // when the last list was asked for. It says what was so then, however long its answer took
   let begun = false;       // whether the run that's wanted is followed by itself and began just now
@@ -39,8 +40,9 @@ export function makeFollower(ask, time) {
     listing = false;
     if (!Array.isArray(list)) return;
     runs = list.filter(r => r && typeof r.id === "string");
-    const age = r => r.state === "running" ? r.seconds * 1000 + time() - when : Infinity;   // as DevSquad has it, and the time its answer took at most
-    for (const r of runs) if (!met.has(r.id)) { met.add(r.id); if (time() - heard <= FRESH || (heard > -Infinity && age(r) <= FRESH)) fresh.add(r.id); }
+    const took = time() - when, age = r => r.state === "running" ? r.seconds * 1000 : NaN;   // as DevSquad has it: when it answered, so at most that long ago
+    const isNew = r => age(r) + took <= FRESH || (time() - heard <= FRESH && !(age(r) >= FRESH + took + 1000));   // a second of grace: the two look at the time in different moments
+    for (const r of runs) if (!met.has(r.id)) { met.add(r.id); if (heard > -Infinity && isNew(r)) fresh.add(r.id); }
     heard = when;
     if (chosen && asked === choices) { chosen = false; offer(); }   // whatever is going on by now ran before the choice, or as good as
   }

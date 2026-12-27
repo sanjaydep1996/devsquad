@@ -8,9 +8,10 @@ const { makeFollower } = await load("follow");
 
 /* A made-up DevSquad and the page's clock, which ticks four times a second */
 function world() {
-  const known = new Map(), w = { asked: [], down: false, now: 0, view: null };
+  const known = new Map(), w = { asked: [], down: false, now: 0, view: null,
+    slept: 0 };   // what the page's own clock didn't count: on some computers it stands still in a sleep
   let age = 0;
-  const time = () => w.now / 1000;   // a running run's last news is now, any other's is what it last recorded
+  const time = () => (w.now + w.slept) / 1000;   // DevSquad's clock. A running run's last news is now, any other's is what it last recorded
   const entry = ({ id, goal, state, at, news }) => ({ id, goal, state, at, seconds: (state === "running" ? time() + 0.001 : news) - at });
   w.ask = async path => {
     w.asked.push([w.now, path]);
@@ -118,6 +119,12 @@ test("whether a run began just now is settled when it's first seen, and holds wh
   const w = world(); w.run("a", "running", "plan"); await w.tick(); await w.pass(4000); w.run("a", "proven", "plan test code"); await w.pass(1000);
   w.run("b", "running", "plan test code check fix check review");   // the show of a isn't over yet, and it takes longer than ten seconds
   const seen = await w.watch(20000); assert.deepEqual(seen.slice(seen.indexOf("ended a end"), seen.indexOf("ended a end") + 3), ["ended a end", "live b fix", "live b check"]);
+});
+test("the page's clock stood still while the computer slept: DevSquad knows that the run isn't new", async () => {
+  for (const [slept, step] of [[3600000, "review"], [4000, "fix"]]) {   // four seconds: that one did begin just now
+    const w = world(); await w.tick(); await w.pass(2000); w.run("a", "running", "plan test code check fix check review"); w.slept = slept;
+    assert.equal(show(await w.pass(1000)), `live a ${step}`, `${slept / 1000} s`);
+  }
 });
 test("a run that came back into the list didn't begin just now", async () => {
   const w = world(); w.run("old", "silent", "plan test code check fix check review"); await w.tick(); w.forget("old"); await w.pass(3000);
