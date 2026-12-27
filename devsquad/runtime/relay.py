@@ -54,6 +54,7 @@ def evidence(result: TestRunResult) -> Dict[str, Any]:
 
 
 _TURNS: Dict[pathlib.Path, threading.Lock] = {}
+_AT_WORK: Dict[pathlib.Path, BaseProvider] = {}     # the AI of each run that is going on in this process, whichever relay runs it
 _TURNS_GUARD = threading.Lock()
 
 
@@ -69,8 +70,8 @@ def _one_at_a_time(run):
             turn.acquire()
         self._open_task, self._let_go = None, lambda: None
         try:
-            self._use(self.current())
-            self._running = True
+            self._use(self.choose() if self.choose else self.provider)
+            _AT_WORK[self.root] = self.provider
             return run(self, *args, **kwargs)
         except BaseException as e:
             task = self._open_task
@@ -81,7 +82,8 @@ def _one_at_a_time(run):
                 self.staging.save_task(task)
             raise
         finally:
-            self._open_task, self._running = None, False
+            self._open_task = None
+            _AT_WORK.pop(self.root, None)
             self._let_go()      # only now, when the outcome is saved: a run that nobody holds and that has none was stopped
             turn.release()
     return wrapper
@@ -101,7 +103,7 @@ class AutonomousRelay:
     ):
         """`choose` picks the AI again at the start of every run. Without it, every run uses `provider`."""
         self.root = (root or pathlib.Path.cwd()).resolve()
-        self.provider, self.choose, self._running = provider, choose, False
+        self.provider, self.choose = provider, choose
         self.event_cb = event_callback or (lambda agent, event, data: None)
         self.max_heal_retries = max_heal_retries
         self.test_command = test_command
@@ -117,8 +119,10 @@ class AutonomousRelay:
         self.recorder = FlightRecorder(self.root)
 
     def current(self) -> BaseProvider:
-        """The AI as of now. Ollama may have been started, stopped or given a model since the last run, but a run keeps the one it began with."""
-        return self.provider if self._running or self.choose is None else self.choose()
+        """The AI as of now: the one of the run that is going on, also when that's a bug fixer's or another repo's, because a run keeps the one it began with.
+        Otherwise it's chosen again. Ollama may have been started, stopped or given a model since the last run."""
+        at_work = dict(_AT_WORK)
+        return at_work.get(self.root) or next(iter(at_work.values()), None) or (self.choose() if self.choose else self.provider)
 
     def _use(self, provider: BaseProvider) -> None:
         self.provider = provider

@@ -117,7 +117,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         return HTMLResponse(content=studio_path.read_text(encoding="utf-8"))
 
     @app.get("/api/status")
-    async def get_status():
+    def get_status():      # not async: asking Ollama may take a moment, and the server would answer nobody meanwhile
         # The same answer as the standard server's: the page is the same too
         ctx, provider = RepoContextEngine(root).analyze(), relay.current()
         return {
@@ -314,7 +314,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         return StatusReporter(staging, status_board, provider_name=provider.provider_name, model=provider.model, note=provider.note)
 
     v5 = V5Api(root, relay.current, run_task, staging=staging, status=status_reporter)
-    v6 = V6Api(root, relay.current, relay=lambda: relay, staging=staging, finish=status_board.finish)
+    v6 = V6Api(root, relay.current, choose=get_provider, relay=lambda: relay, staging=staging, finish=status_board.finish)
 
     def v5_response(status: int, body: Any):
         if isinstance(body, Download):
@@ -396,7 +396,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         return JSONResponse(body, status_code=status)
 
     @app.post("/api/ask")
-    async def ask(payload: Dict[str, Any]):
+    def ask(payload: Dict[str, Any]):
         names = payload.get("names") if isinstance(payload.get("names"), dict) else {}
         report = status_reporter().answer(str(payload.get("question", "")), selected=payload.get("selected"), names={k: str(v) for k, v in names.items()})
         return report or {"answered": False}

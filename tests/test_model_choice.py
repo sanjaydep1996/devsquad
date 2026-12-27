@@ -4,6 +4,7 @@
 """DevSquad works with the models that are installed, never swaps the one a person chose, and names the one it really used."""
 
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import pathlib
 import socket
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -405,11 +407,91 @@ class TestChosenAgain(unittest.TestCase):
             self.assertIn("ollama pull llama3:8b", status.get("note", ""))
 
 
+    def two_repos(self):
+        """The project and a second one beside it."""
+        other = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        (self.root / ".devsquad").mkdir(exist_ok=True)
+        (self.root / ".devsquad" / "workspace.json").write_text(json.dumps({"repos": [{"name": "web", "path": ".", "role": "frontend"}, {"name": "api", "path": str(other), "role": "backend"}]}))
+        return other
+
+    def test_every_repo_of_a_change_chooses_when_its_own_run_starts(self):
+        other = self.two_repos()
+        with ollama({"qwen2.5:3b": 1.9}) as it:
+            studio, answer, during = self.server(self, self.root), it.answer, []
+
+            def meanwhile(asked):
+                during.append((asked["model"], studio.ask("/api/status")["model"]))
+                it.models["qwen2.5-coder:7b"] = 4.7      # downloaded while the first repo is worked on
+                return answer(asked)
+            with mock.patch.object(it, "answer", meanwhile):
+                studio.ask("/api/v6/workspace/run", {"goal": "Add a health check"})
+        self.assertEqual([StagingDeck(root).list_tasks()[0].ai["model"] for root in (self.root, other)], ["qwen2.5:3b", "qwen2.5-coder:7b"])
+        self.assertEqual({asked for asked, _ in during}, {"qwen2.5:3b", "qwen2.5-coder:7b"})
+        self.assertEqual([pair for pair in during if len(set(pair)) > 1], [], "the status names the AI of the run that is going on")
+
+
+class TestTheBugFixer(unittest.TestCase):
+    def test_it_chooses_when_it_starts_and_not_when_it_was_asked(self):
+        """It waits for its turn, and by then there may be another AI. Both ways round: a model came, and it's gone."""
+        for before, after, ai in (({}, {"qwen2.5:3b": 1.9}, "qwen2.5:3b"), ({"qwen2.5:3b": 1.9}, {}, "template-offline")):
+            with self.subTest(ai=ai), ollama(dict(before)) as it, tempfile.TemporaryDirectory() as t:
+                root, during = pathlib.Path(t), []
+                studio, go_on, waiting = Studio(self, root), threading.Event(), threading.Event()
+                say = AutonomousRelay._log
+
+                def log(relay, task, agent, event, message, data=None):
+                    if event == "PLANNING" and "health" in task.goal:
+                        waiting.set()
+                        go_on.wait(20)      # the task goes on until the bug is reported and the model has changed
+                    if "Fix bug" in task.goal:
+                        during.append(studio.ask("/api/status")["model"])
+                    return say(relay, task, agent, event, message, data)
+                with mock.patch.object(AutonomousRelay, "_log", log):
+                    first = threading.Thread(target=self.quietly, args=(studio.task, "Add a health check"))
+                    first.start()
+                    self.assertTrue(waiting.wait(20))
+                    second = threading.Thread(target=self.quietly, args=(studio.ask, "/api/bug-swarm", {"title": "It breaks"}))
+                    second.start()
+                    time.sleep(0.5)
+                    it.models.clear()
+                    it.models.update(after)
+                    go_on.set()
+                    first.join(40)
+                    second.join(40)
+                bug = next(task for task in StagingDeck(root).list_tasks() if task.task_id.startswith("bug-"))
+                self.assertEqual((bug.ai["model"], set(during)), (ai, {ai}))
+
+    @staticmethod
+    def quietly(what, *args):
+        with contextlib.suppress(urllib.error.HTTPError):
+            what(*args)
+
+    def test_the_status_names_its_ai_while_it_works(self):
+        during = []
+        with ollama({"qwen2.5:3b": 1.9}) as it, tempfile.TemporaryDirectory() as t:
+            studio, answer = Studio(self, pathlib.Path(t)), it.answer
+
+            def meanwhile(asked):
+                it.models["qwen2.5-coder:7b"] = 4.7
+                during.append(studio.ask("/api/status")["model"])
+                return answer(asked)
+            with mock.patch.object(it, "answer", meanwhile):
+                studio.ask("/api/bug-swarm", {"title": "It breaks"})
+            self.assertEqual((set(it.asked), set(during)), ({"qwen2.5:3b"}, {"qwen2.5:3b"}))
+            self.assertEqual(studio.ask("/api/status")["model"], "qwen2.5-coder:7b", "and the next one is chosen again")
+
+
 class TestChosenAgainWithFastApi(TestChosenAgain):
     server = FastStudio
 
 
 class TestTheWindowIsTold(unittest.TestCase):
+    def test_a_slow_ollama_holds_up_nobody_else_on_the_fastapi_server(self):
+        with tempfile.TemporaryDirectory() as t:
+            routes = {route.path: route.endpoint for route in FastStudio(self, pathlib.Path(t)).client.app.routes}
+        for path in ("/api/status", "/api/ask"):        # both ask Ollama. What isn't async runs in a thread of its own
+            self.assertFalse(inspect.iscoroutinefunction(routes[path]), path)
+
     def test_who_wrote_it_comes_with_the_answer_and_the_model_with_every_step(self):
         with ollama({"qwen2.5:3b": 1.9}), tempfile.TemporaryDirectory() as t:
             studio, told = Studio(self, pathlib.Path(t)), mock.Mock()

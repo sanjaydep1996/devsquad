@@ -468,7 +468,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             title = payload.get("title", "").strip() or "Reported Issue"
             trace = payload.get("trace", "").strip()
             tf = payload.get("target_file")
-            swarm = BugSwarm(self._provider(), self.root)
+            swarm = BugSwarm(self._provider(), self.root, choose=get_provider)
             try:
                 task = swarm.run_swarm(title, trace, target_file=tf)
                 self._serve_json({
@@ -827,7 +827,7 @@ def _make_v6(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]
         r = relay()
         return r.current() if r else get_provider()
 
-    return V6Api(root, provider, relay=relay, staging=StudioHandler.staging or StagingDeck(root),
+    return V6Api(root, provider, choose=get_provider, relay=relay, staging=StudioHandler.staging or StagingDeck(root),
                  finish=lambda: StudioHandler.board.finish())
 
 

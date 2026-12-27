@@ -340,7 +340,7 @@ def run_workspace(args) -> int:
             ws.save([r for r in current if r["name"] != args.args[0]] + [{"name": args.args[0], "path": args.args[1], "role": args.args[2]}])
             print(f"  Added {args.args[0]}.")
         elif args.action == "run":
-            group = ws.run(" ".join(args.args), provider=get_provider(),
+            group = ws.run(" ".join(args.args), provider=get_provider(), choose=get_provider,
                            event_callback=lambda agent, event, data: print(f"[{agent}] {event}: {data.get('message', '')}"))
             for m in group["members"]:
                 print(f"  {m['repo']:<14} {m['status']:<14} {m['task_id']}")
