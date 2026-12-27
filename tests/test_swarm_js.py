@@ -4,6 +4,7 @@
 """The Swarm page's modules that have no 3D in them, tested by Node's own test runner."""
 
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -28,10 +29,14 @@ class SwarmJsTests(unittest.TestCase):
         if reason:
             print(f"Skipping the JavaScript tests: {reason}", file=sys.stderr)   # a quiet skip would hide failures
             self.skipTest(reason)
-        # Named one by one: Node 22 doesn't take a folder
-        files = [str(HERE / "js" / f"{name}.test.mjs") for name in ("pace", "follow", "words")]
-        done = subprocess.run(["node", "--test", *files], capture_output=True, encoding="utf-8", errors="replace", timeout=90)
-        self.assertEqual(done.returncode, 0, "\n" + done.stdout + done.stderr)
+        # Every test file, named one by one: Node 22 doesn't take a folder
+        files = sorted(str(p) for p in (HERE / "js").glob("*.test.mjs"))
+        self.assertTrue(files, "no *.test.mjs in tests/js")   # without names, Node would look elsewhere and pass
+        done = subprocess.run(["node", "--test", "--test-reporter=tap", *files], capture_output=True, encoding="utf-8", errors="replace", timeout=90)
+        output = "\n" + done.stdout + done.stderr
+        self.assertEqual(done.returncode, 0, output)
+        ran = re.search(r"^# tests (\d+)", done.stdout, re.M)
+        self.assertTrue(ran and int(ran[1]) > 0, "Node ran no test" + output)
 
 
 if __name__ == "__main__":
