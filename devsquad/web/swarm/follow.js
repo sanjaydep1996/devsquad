@@ -12,8 +12,9 @@ export function makeFollower(ask, time) {
   let runs = [], offline = false, stale = false, listDue = 0, storyDue = 0, listing = false, telling = false;
   // The run that's wanted. mode is "live" or "replay", and null until the story of a chosen run says which. pick counts the changes of run.
   let id = null, mode = null, story = null, shown = -1, since = 0, pick = 0, choices = 0, chosen = false;   // chosen: no list asked since the choice has come yet
-  /* Runs that began just now: the list before didn't have them, and it was asked for at most ten seconds earlier by the page's own clock. That's settled when a run is
-     first seen, and it holds while the run waits behind the last ending. After a sleep or an outage nobody knows how long a new run has been going on. */
+  /* Runs that began just now: the list before didn't have them, and it was asked for at most ten seconds earlier by the page's own clock. Or DevSquad says that
+     the run is at most ten seconds old: a page without a graphics card stands still for seconds, and may ask too rarely to know by itself. It's settled when a
+     run is first seen, and it holds while the run waits behind the last ending. A run that began long ago, during a sleep or an outage, isn't one of them. */
   const met = new Set(), fresh = new Set();
   let heard = -Infinity;   // when the last list was asked for. It says what was so then, however long its answer took
   let begun = false;       // whether the run that's wanted is followed by itself and began just now
@@ -38,7 +39,8 @@ export function makeFollower(ask, time) {
     listing = false;
     if (!Array.isArray(list)) return;
     runs = list.filter(r => r && typeof r.id === "string");
-    for (const { id } of runs) if (!met.has(id)) { met.add(id); if (time() - heard <= FRESH) fresh.add(id); }
+    const age = r => r.state === "running" ? r.seconds * 1000 + time() - when : Infinity;   // as DevSquad has it, and the time its answer took at most
+    for (const r of runs) if (!met.has(r.id)) { met.add(r.id); if (time() - heard <= FRESH || (heard > -Infinity && age(r) <= FRESH)) fresh.add(r.id); }
     heard = when;
     if (chosen && asked === choices) { chosen = false; offer(); }   // whatever is going on by now ran before the choice, or as good as
   }

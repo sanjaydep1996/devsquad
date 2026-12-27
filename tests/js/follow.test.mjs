@@ -103,6 +103,12 @@ test("a list that was asked for before a run began, and took a minute, doesn't m
     w.run("a", "running", "plan test"); w.now += ms; w.free(); await w.answer(); assert.equal(show(await w.tick()), `live a ${step}`, `${ms} ms`);
   }
 });
+test("a page that stands still for seconds at a time still knows a new run: DevSquad says how old it is", async () => {
+  for (const [age, step] of [[4700, "fix"], [11000, "review"]]) {   // without a graphics card, and somebody types in the chat
+    const w = world(); await w.tick(); w.hold(path => path === "runs"); await w.glance(3000); w.now += 5500; w.free(); await w.answer();
+    w.run("a", "running", "plan test code check fix check review"); w.now += age; assert.equal(show(await w.tick()), `live a ${step}`, `${age} ms old, and the last list was asked for ${5500 + age} ms ago`);
+  }
+});
 test("a look at the list that's ten seconds old is still good enough, an older one isn't", async () => {
   for (const [ms, step] of [[10000, "plan"], [10001, "test"]]) {
     const w = world(); await w.tick(); w.run("a", "running", "plan test"); w.now += ms; assert.equal(show(await w.tick()), `live a ${step}`, `${ms} ms`);
