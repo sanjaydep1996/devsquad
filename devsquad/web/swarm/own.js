@@ -3,11 +3,12 @@
 /* The page inside DevSquad: it follows the person's own runs. follow.js decides what's on show, words.js says it, and this file puts it on the
    page and tells the scene in app.js which shape to build. app.js loads it only when DevSquad is behind the page.
    Whatever comes from a run is untrusted. It gets onto the page as text only, never as HTML. */
+import { makeAsk } from "./ask.js";
 import { makeFollower } from "./follow.js";
 import { HOLD } from "./pace.js";
 import { TEXT, dated, decided, duration, outcome, script, tell, when, why } from "./words.js";
 
-const PATIENCE = 10000, PICTURE = 1000 / 30;   // milliseconds: how long an answer may take, and the least time between two pictures while DevSquad works
+const PICTURE = 1000 / 30;   // milliseconds: the least time between two pictures while DevSquad works
 const LIGHT = { proven: [255, 208, 150], other: [150, 184, 222], none: [27, 32, 39] };   // a room is warm for a proven run, cool for any other that ended, dark for none
 const ICON = { play: "M7 4.5v15l12.5-7.5z", stop: "M6.5 6.5h11v11h-11z" };
 const over = r => r.state === "proven" || r.state === "unproven" || r.state === "stopped", today = () => Date.now() / 1000;
@@ -23,15 +24,12 @@ const button = (id, text = "", look = "quiet") => el("button", { type: "button",
 const put = (e, text) => { if (e.textContent !== text) e.textContent = text; }, hide = (e, yes) => { if (e.hidden !== yes) e.hidden = yes; };
 
 /* A question to DevSquad: null when there's no such run, an error when it doesn't answer */
-async function ask(path) {
-  const stop = new AbortController(), late = setTimeout(() => stop.abort(), PATIENCE);
-  try {
-    const r = await fetch(`../api/v7/swarm/${path}`, { signal: stop.signal, cache: "no-store" });
-    if (r.status === 404) return null;
-    if (!r.ok) throw Error(r.status);
-    return await r.json();
-  } finally { clearTimeout(late); }
-}
+const ask = makeAsk(async (path, signal) => {
+  const r = await fetch(`../api/v7/swarm/${path}`, { signal, cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw Error(r.status);
+  return await r.json();
+});
 
 export function makeOwn(app) {
   const { $, TEAM, STAGES, calm, body } = app, teams = [], framed = window.parent !== window;

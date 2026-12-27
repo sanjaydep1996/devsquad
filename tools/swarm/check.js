@@ -100,6 +100,7 @@ function news(what, r) {
   const send = (status, body) => {
     r.writeHead(status, { 'content-type': 'application/json' }); r.end(typeof body === 'string' ? body : JSON.stringify(body));
   };
+  if (site.how === 'slow') return setTimeout(() => { const how = site.how; site.how = 'ok'; news(what, r); site.how = how; }, 900);
   if (site.how === 'error') return send(500, { error: 'x' }); if (site.how === 'nonsense') return send(200, '<!DOCTYPE html>');
   if (what === 'runs') return send(200, { runs: site.runs.map(({ stages, steps, reason, ...r }) => r) });
   const one = site.runs.find(r => what === `runs/${r.id}`); one ? send(200, one) : send(404, { error: 'Not found' });
@@ -916,6 +917,17 @@ Object.assign(OWN, {
       if (!s.all.includes(EXAMPLE)) bad.push(`gone: ${s.line}`); ok(!bad.length, bad);
     },
   ],
+  'the browser stands still for eleven seconds while an answer is on its way': [
+    { runs: () => [run('plan')], no3d: true },
+    async (p, ok) => {
+      const first = await until(p, LINE.plan); site.how = 'slow'; await wait(p, 1500);
+      const seen = await p.evaluate(async () => {
+        const e = document.getElementById('line'), seen = []; new MutationObserver(() => seen.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true });
+        for (const began = performance.now(); performance.now() - began < 11000;); await new Promise(f => setTimeout(f, 2500)); return seen;
+      });
+      ok(first === LINE.plan && !seen.length, [first, ...seen]);
+    },
+  ],
   'the keyboard stays in the chat when a run begins or ends': [
     { frame: true, runs: () => past(2) },
     async (p, ok, page) => {
@@ -974,7 +986,8 @@ Object.assign(OWN, {
   ],
 });
 /* ten seconds without an answer pass in one, and the timers that wait are counted */
-function SOON() { return 'const st=self.setTimeout;self.setTimeout=(f,ms,...a)=>st(f,ms>=9000?ms/10:ms,...a);'; }
+/* the page looks at its clock once a second, ten times, before it stops waiting for an answer */
+function SOON() { return 'const si=self.setInterval;self.setInterval=(f,ms,...a)=>si(f,ms===1000?100:ms,...a);'; }
 function TIMERS() {
   return "self.timers=new Set();for(const[a,b]of[['setTimeout','clearTimeout'],['setInterval','clearInterval']]){const s=self[a],c=self[b];self[a]=(f,ms,...x)=>{const id=s((...y)=>{if(a==='setTimeout')timers.delete(id);f(...y);},ms,...x);timers.add(id);return id;};self[b]=id=>{timers.delete(id);c(id);};}";
 }
