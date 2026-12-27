@@ -2585,6 +2585,43 @@ const INSIDE = {
       await bothAwake(page, ok);
     },
   ],
+  'what the window says about the model and the server': [
+    {
+      on: async page => {
+        page.held = [];
+        await page.route('**/api/status', r => (page.held ? page.held.push(r) : r.continue()));
+        /* the FastAPI server's answer */
+        await page.route('**/api/spawn', r => r.fulfill({ status: 404, json: { detail: 'Not Found' } }));
+      },
+    },
+    async ({ page }, ok) => {
+      const model = () => page.evaluate("[...document.querySelectorAll('#chatThread .fact')].find(e=>/^Model/.test(e.innerText)).lastElementChild.textContent"),
+        until = async (text, when) => {
+          for (let i = 0; i < 200 && (await model()) !== text; i++) await wait(page, 50);
+          ok((await model()) === text, `${when} the card says ${await model()}, not ${text}`);
+        };
+      await until('Not connected', 'before the first answer');
+      await page.evaluate("self.about=chatThread.firstChild;chatThread.append('Said before the answer came')");
+      await page.fill('#taskInput', 'Add a disc');
+      page.held.splice(0).forEach(r => r.continue());
+      page.held = null;
+      await until('template-offline', 'connected');
+      await squad.stop();
+      await until('Not connected', 'without DevSquad');
+      await squad.start();
+      await until('template-offline', 'with DevSquad again');
+      ok(
+        await page.evaluate("chatThread.firstChild===about&&/Said before the answer came$/.test(chatThread.innerText)&&taskInput.value==='Add a disc'"),
+        `the conversation changed: ${JSON.stringify((await chat(page)).slice(-200))}`,
+      );
+      await page.fill('#taskInput', 'Add a discount code');
+      await page.press('#taskInput', 'Enter');
+      await soon(page, "/Nothing ran|didn't work/.test(chatThread.innerText)");
+      const t = (await chat(page)).split('Add a discount code').at(-1).trim();
+      ok(t === "Nothing ran. This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.", t);
+      await drawing(page, 2);
+    },
+  ],
 };
 async function inside() {
   await squad.start();

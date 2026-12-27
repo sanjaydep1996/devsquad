@@ -2403,6 +2403,10 @@ def fetch_user_profile(user_id: str, db_pool=None):
       list.hidden = false; document.getElementById("chatThread").hidden = true;
     }
 
+    // The card above a conversation names the model. It's written before DevSquad has answered, so it's brought up to date when the connection comes or goes
+    const modelText = () => hasLiveDaemon ? officeMetrics.liveModel || "Waiting" : "Not connected";
+    function showModel() { document.querySelectorAll(".chat-model").forEach(e => { e.textContent = modelText(); }); }
+
     // The only place that changes who the chat is with, because the conversation comes along here
     function selectAgent(id) {
       const ag = AGENTS[id];
@@ -2430,7 +2434,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
           <div class="fact"><span>Status</span><span style="color:var(--accent);">${({ idle: "Idle", reading: "Reading", writing: "Working", meeting: "In a meeting", awaiting_input: "Needs you" })[ag.state] || ag.state}</span></div>
           <div class="fact"><span>Tokens in office runs</span><span>${formatNumber(ag.tokens || 0)}</span></div>
           <div class="fact"><span>Cost in office runs</span><span>${formatMoney(ag.costUSD || 0)}</span></div>
-          <div class="fact"><span>Model</span><span>${officeMetrics.liveModel || (hasLiveDaemon ? "Waiting" : "Not connected")}</span></div>
+          <div class="fact"><span>Model</span><span class="chat-model">${escHtml(modelText())}</span></div>
         </div>
         <div class="capabilities-card">
           <b>Your top projects</b>
@@ -2550,6 +2554,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       sendTaskPrompt();
     }
 
+    // The FastAPI server is there, but it has no /api/spawn
+    const NO_TASKS = "This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.";
     async function sendTaskPrompt() {
       const input = document.getElementById("taskInput");
       const text = input.value.trim();
@@ -2602,18 +2608,17 @@ def fetch_user_profile(user_id: str, db_pool=None):
             body: JSON.stringify({ agent: to, task: text, files: [...attachedFiles] })
           });
           waiting.remove();
-          if (res.ok) {
-            const data = await res.json();
-            setTimeout(() => {
-              const agentBubble = document.createElement("div");
-              agentBubble.className = "msg-bubble msg-agent";
-              agentBubble.innerHTML = data.success === false ? `<strong>That didn't work.</strong> ${escHtml(data.error || "The task failed.")}` : `<strong>Done.</strong>${generatedFilesHtml(data.artifacts)}${runNoteHtml([data])}`;
-              thread.appendChild(agentBubble);
-              thread.scrollTop = thread.scrollHeight;
-              if (ag) { ag.state = "idle"; ag.speech = data.success === false ? "That task failed." : "Task finished."; updateWorkingCount(); }
-            }, 800);
-            return;
-          }
+          // Any answer means that the server is there. A run that failed comes with its reason
+          const data = await res.json().catch(() => ({})), failed = !res.ok || data.success === false;
+          setTimeout(() => {
+            const agentBubble = document.createElement("div");
+            agentBubble.className = "msg-bubble msg-agent";
+            agentBubble.innerHTML = res.status === 404 ? `<strong>Nothing ran.</strong> ${NO_TASKS}` : failed ? `<strong>That didn't work.</strong> ${escHtml(data.error || "The task failed.")}` : `<strong>Done.</strong>${generatedFilesHtml(data.artifacts)}${runNoteHtml([data])}`;
+            thread.appendChild(agentBubble);
+            thread.scrollTop = thread.scrollHeight;
+            if (ag) { ag.state = "idle"; ag.speech = res.status === 404 ? "I can't take tasks here." : failed ? "That task failed." : "Task finished."; updateWorkingCount(); }
+          }, 800);
+          return;
         } catch (err) {
           waiting.remove();
         }
@@ -2971,7 +2976,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       try {
         const res = await fetch("/api/spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "apex", task: goal }) });
         result = await res.json();
-        if (!res.ok || result.success === false) failure = result.error || `Request failed (${res.status})`;
+        if (!res.ok || result.success === false) failure = res.status === 404 ? NO_TASKS : result.error || `Request failed (${res.status})`;
       } catch (e) { failure = e.message; }
       const last = relayStage;
       relayStage = null;
@@ -2991,7 +2996,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function setDaemonStatus(isLive) {
       const back = isLive && !hasLiveDaemon;
       hasLiveDaemon = isLive; hadLiveDaemon ||= isLive;
-      lookForDaemon();
+      lookForDaemon(); showModel();
       if (back) window.dispatchEvent(new Event("devsquad:back"));
       const badge = document.getElementById("daemonBadge");
       if (badge) {
@@ -4545,7 +4550,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         es.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
-            if (data.model) officeMetrics.liveModel = data.model;
+            if (data.model) { officeMetrics.liveModel = data.model; showModel(); }
             if (data.agents) {
               Object.entries(data.agents).forEach(([name, agData]) => {
                 if (AGENTS[name]) {
