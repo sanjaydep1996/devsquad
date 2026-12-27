@@ -51,6 +51,15 @@ from .v7_api import V7Api
 from ..core.replay import build_replay
 
 
+class HeadLikeGet:
+    """HEAD gets the answer to GET, as from the standard server. FastAPI alone would say 405. The server underneath leaves the body out."""
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        await self.app({**scope, "method": "GET"} if scope["type"] == "http" and scope["method"] == "HEAD" else scope, receive, send)
+
+
 def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     """Factory creating the FastAPI instance for DevSquad Studio."""
     if not FASTAPI_AVAILABLE:
@@ -69,11 +78,13 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     @app.middleware("http")
     async def refuse_outsiders(request, call_next):
         ok = is_local_host(request.headers.get("host"))
-        if ok and (request.method not in ("GET", "HEAD") or swarm_page.is_swarm(request.url.path)):
+        if ok and (request.method != "GET" or swarm_page.is_swarm(request.url.path)):
             ok = origin_matches_host(request.headers.get("origin"), request.headers.get("host"))
         if not ok:
             return JSONResponse({"detail": "DevSquad Studio only answers to its own local page"}, status_code=403)
         return await call_next(request)
+
+    app.add_middleware(HeadLikeGet)
 
     # Initialize studio engines
     chaos_lab = ChaosLab()

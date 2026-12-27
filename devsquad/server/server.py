@@ -4,6 +4,7 @@
 """Zero-dependency local HTTP server providing REST API and SSE event streaming for DevSquad Studio."""
 
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -99,17 +100,20 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         for name, value in self.security_headers:
             self.send_header(name, value)
         super().end_headers()
+        if self.command == "HEAD":
+            self.wfile = io.BytesIO()   # what comes after the headers is the body
 
     def log_message(self, format, *args):
         # Mute default server access logs to keep terminal clean
         pass
 
     def do_HEAD(self):
-        if self._refuse_outsiders(check_origin=swarm_page.is_swarm(urllib.parse.urlparse(self.path).path)):
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
+        """The answer to GET, without its body."""
+        connection = self.wfile
+        try:
+            self.do_GET()
+        finally:
+            self.wfile = connection
 
     def _refuse_outsiders(self, check_origin: bool) -> bool:
         """Sends a 403 and returns True unless the request comes from the studio's own page or a local tool."""
@@ -758,6 +762,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
         self.end_headers()
+        if self.command == "HEAD":
+            return
 
         with StudioHandler.clients_lock:
             StudioHandler.clients.append(self.wfile)

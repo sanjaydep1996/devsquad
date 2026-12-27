@@ -337,6 +337,9 @@ class PageTests(unittest.TestCase):
             with self.subTest(bad):
                 self.assertEqual(self.get("/api/v7/swarm/runs/" + bad)[0], 404)
 
+    def test_head_does_not_wait_for_the_stream_of_steps(self):
+        self.assertEqual(self.get("/api/events", "HEAD")[0], 200 if type(self) is PageTests else 404)     # the FastAPI server has no such stream
+
     def test_other_websites_get_nothing(self):
         paths = ("/swarm", "/swarm/", "/swarm/app.js", "/api/v7/swarm/runs", "/api/v7/swarm/runs/task-1", "/api/v7//swarm/runs")
         for path in paths:
@@ -346,6 +349,16 @@ class PageTests(unittest.TestCase):
                         self.assertEqual(self.get(path, method, **headers)[0], 403)
         own = {"Origin": f"http://127.0.0.1:{self.port}"}   # browsers name the origin for a page's own modules and fonts
         self.assertEqual([self.get(p, **own)[0] for p in ("/swarm/app.js", "/api/v7/swarm/runs")], [200, 200])
+
+    def test_head_is_answered_like_get_without_the_body(self):
+        own = {"Origin": f"http://127.0.0.1:{self.port}"}
+        for path, status in {"/": 200, "/studio": 200, "/swarm": 301, "/swarm/": 200, "/swarm/app.js": 200, "/swarm/no.js": 404, "/api/status": 200,
+                             "/api/v7/swarm/runs": 200, "/api/v7/swarm/runs/none": 404, "/nothing": 404}.items():
+            with self.subTest(path):
+                (got, got_headers, body), (head, headers, nothing) = self.get(path, **own), self.get(path, "HEAD", **own)
+                self.assertEqual((got, head, nothing), (status, status, b""))
+                same = ("content-type", "content-length", "location", "content-security-policy")
+                self.assertEqual([headers.get(n) for n in same], [got_headers.get(n) for n in same])
 
     def test_the_page_asks_no_other_website_for_anything(self):
         """Its own policy would block it, so an address may only be a link a person clicks or a note about the page for others."""
