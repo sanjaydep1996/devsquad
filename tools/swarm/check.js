@@ -13,7 +13,7 @@
    graphics card draws a few pictures a second, so the checks move the film's own time with the page's `seek` and `still`, and draw only
    where a picture is needed. `inside` needs Python too. The Studio takes three.js for its office from cdn.jsdelivr.net: without the internet, FOLDER
    is an unpacked three@0.170.0 package from npm. */
-const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), readline = require('readline'),
+const { launch, threeIn, stayHome } = require('./browser.js'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), readline = require('readline'),
   { spawn } = require('child_process');
 const WEB = path.join(__dirname, '../../devsquad/web/swarm');
 const TYPES = {
@@ -36,7 +36,8 @@ const HEADERS = {
 const args = process.argv.slice(2), KIND = args.shift(),
   [PART, PARTS] = /^\d+$/.test(args[0]) && /^\d+$/.test(args[1]) ? args.splice(0, 2).map(Number) : [0, 1],
   MORE = args,
-  THREE = KIND === 'inside' && fs.existsSync(path.join(MORE[0] || '-', 'build/three.module.js')) ? path.resolve(MORE.shift()) : '';
+  THREE = KIND === 'inside' ? threeIn(MORE[0]) : '';
+if (THREE) MORE.shift();
 const mine = list => list.filter((_, i) => i % PARTS === PART), wait = (p, ms) => p.waitForTimeout(ms);
 let good = 0, wrong = 0, browser, home;
 const say = (name, ok, more = '') => { ok ? good++ : (wrong++, console.log(`WRONG  ${name}: ${String(more).slice(0, 700)}`)); return ok; };
@@ -1626,7 +1627,6 @@ async function samePublic() {
 }
 
 /* ---------- inside: the Studio as DevSquad serves it, with made-up runs in a real project (inside.py). The office takes its 3D code from FOLDER or the internet ---------- */
-const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
 const squad = {
   folder: '',
   port: 0,
@@ -1659,6 +1659,24 @@ const squad = {
     });
   },
 };
+/* The Studio's public demo: its files, and its headers as Cloudflare reads them. "! Name" takes a header away again, and one that's set twice is joined */
+async function demo() {
+  const web = path.join(WEB, '..'), rules = fs.readFileSync(path.join(__dirname, '../../cloudflare/_headers'), 'utf8').split('\n').filter(l => l && l[0] !== '#');
+  const site = http.createServer((q, r) => {
+    const at = q.url.split('?')[0], file = path.join(web, at === '/' ? 'studio.html' : at.endsWith('/') ? `${at}index.html` : at), sent = {};
+    let fits = false;
+    for (const line of rules) {
+      const [, name, value] = line.match(/^  ([^:]+): (.*)$/) || [];
+      if (line[0] === '/') fits = line.endsWith('*') ? at.startsWith(line.slice(0, -1)) : at === line;
+      else if (fits && line.startsWith('  ! ')) delete sent[line.slice(4)];
+      else if (fits) sent[name] = name in sent ? `${sent[name]}, ${value}` : value;
+    }
+    fs.readFile(file, (e, body) => { r.writeHead(e ? 404 : 200, { ...sent, 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' }); r.end(e ? '' : body); });
+  });
+  await new Promise(done => site.listen(0, '127.0.0.1', done));
+  site.unref();
+  return `http://127.0.0.1:${site.address().port}/`;
+}
 const WHAT = { plan: 'PLANNING', test: 'TEST_DESIGN', code: 'CODING', check: 'VERIFYING', fix: 'HEALING', review: 'FRESH_REVIEW', pack: 'GIT_PREP' };
 /* a run whose steps came three seconds apart, the last one `ago` seconds back */
 const record = (id, stages, ago, goal = TASK) => {
@@ -1694,6 +1712,7 @@ async function studio({
   slow = 0,
   only2d = false,
   real = false,
+  at = async () => `http://127.0.0.1:${squad.port}/`,
   on = async () => {},
 } = {}) {
   const c = await browser.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: touch, isMobile: touch }),
@@ -1714,19 +1733,9 @@ async function studio({
   /* the office gives up on a model after 20 seconds. That's too soon for a computer that draws four offices at once without a graphics card */
   await page.addInitScript(`{const st=self.setTimeout;self.setTimeout=(f,ms,...a)=>st(f,ms===20000?120000:ms,...a);}${WATCH(real)};try{${toured ? "localStorage.setItem('devsquad_toured','1');" : ''}${moving ? '' : "localStorage.setItem('devcity_animations','false');"}}catch{};
     ${no3d ? 'HTMLCanvasElement.prototype.getContext=(g=>function(k,...a){return /webgl/.test(k)?null:g.call(this,k,...a);})(HTMLCanvasElement.prototype.getContext);' : ''}`);
-  /* nothing from the internet but three.js, and that from FOLDER if there is one */
-  await page.route(
-    u => u.hostname !== '127.0.0.1',
-    async r => {
-      const url = r.request().url();
-      if (!url.startsWith(CDN) || only2d) return r.abort();
-      if (slow) await new Promise(f => setTimeout(f, slow));
-      if (!THREE) return r.continue();
-      r.fulfill({ path: path.join(THREE, url.slice(CDN.length)), contentType: 'text/javascript' }).catch(() => {});
-    },
-  );
+  await stayHome(page, { three: THREE, none: only2d, slow });
   await on(page);
-  await page.goto(`http://127.0.0.1:${squad.port}/`, { waitUntil: 'commit' });
+  await page.goto(await at(), { waitUntil: 'commit' });
   await page.waitForFunction(() => typeof openSwarm === 'function');
   return { c, page, errs, loading };
 }
@@ -2514,6 +2523,20 @@ const INSIDE = {
       await drawing(page, 2);
     },
   ],
+  'the demo with the Swarm: the 80 recordings, in a frame that its headers allow': [
+    { at: () => demo() },
+    async ({ page }, ok) => {
+      await page.click('#navSwarm');
+      const f = await shown(page),
+        t = await f.evaluate('document.body.innerText');
+      ok(/80 recorded|Release the swarm/.test(t) && !/Your task|My runs|Full screen/.test(t), t.slice(0, 200));
+      ok((await words(page)) === '' && (await f.evaluate("fetch('data.json').then(r=>r.json()).then(d=>d[0].tests.length)")) > 0, await words(page));
+      await press(f, 'All results');
+      ok(await f.locator('#results').isVisible(), "the recordings' results don't open");
+      await page.click('#navOffice');
+      await drawing(page, 2);
+    },
+  ],
   'opened before the office has started': [
     { slow: 1500 },
     async (s, ok) => {
@@ -2651,7 +2674,7 @@ const KINDS = { own, layout, use, public: samePublic, inside };
 if (!KINDS[KIND]) { console.log('node tools/swarm/check.js own|layout|use|public|inside [PART PARTS] [more]'); process.exit(2); }
 server.listen(0, '127.0.0.1', async () => {
   home = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  browser = await launch();
   try { await KINDS[KIND](); } catch (e) {
     say('the check itself', false, e.stack);
   } finally { await browser.close(); server.close(); server.closeAllConnections(); }
