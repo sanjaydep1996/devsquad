@@ -2980,7 +2980,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const last = relayStage;
       relayStage = null;
       btn.disabled = false;
-      if (ended) RELAY_STAGES.forEach(id => setRelayAgent(id, "done")); else setRelayAgent(last, how === "unknown" ? "" : "failed");
+      if (ended) RELAY_STAGES.forEach(id => setRelayAgent(id, "done")); else setRelayAgent(last, how === "failed" ? "failed" : "");
       statusText.textContent = said;
       appendTermLog(ended ? `Relay finished: ${said}` : said, { done: "success", failed: "error" }[how] || "warn");
       const b = document.createElement("div");

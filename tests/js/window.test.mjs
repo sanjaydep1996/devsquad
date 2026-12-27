@@ -57,7 +57,7 @@ const CANT = "This server can't take tasks. Start DevSquad with devsquad up, wit
 test("a server that can't take tasks says so, and not that it isn't running", async () => {
   const s = studio({ spawn: () => ({ status: 404, body: { detail: "Not Found" } }) });
   await s.ask(); assert.equal(s.last(), `Nothing ran. ${CANT}`);
-  assert.equal(await s.relay(), `Nothing ran. ${CANT}`); assert.equal(s.last(), `Nothing ran. ${CANT}`);
+  assert.equal(await s.relay(), `Nothing ran. ${CANT}`); assert.equal(s.last(), `Nothing ran. ${CANT}`); assert.equal(s.nodes.at(-1), "", "nobody failed: nobody worked"); assert.doesNotMatch(s.log.at(-1), /^error /);
 });
 test("a run that failed tells its own reason", async () => {
   const s = studio({ spawn: () => ({ status: 500, body: { success: false, error: "Ollama connection failed" } }) });

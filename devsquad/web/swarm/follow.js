@@ -15,7 +15,8 @@ export function makeFollower(ask, time) {
   /* Runs that began just now: the list before didn't have them, and it was asked for at most ten seconds earlier by the page's own clock. That's settled when a run is
      first seen, and it holds while the run waits behind the last ending. After a sleep or an outage nobody knows how long a new run has been going on. */
   const met = new Set(), fresh = new Set();
-  let heard = -Infinity, begun = false;   // when the last list was asked for, because it may say what was so then, and whether the run that's wanted is followed by itself and began just now
+  let heard = -Infinity;   // when the last list was asked for. It says what was so then, however long its answer took
+  let begun = false;       // whether the run that's wanted is followed by itself and began just now
   let picture = { id: null, kind: "example", story: null, shown: -1 };   // what was on show last
   const offered = new Set();   // going on, but the person decides whether to see them: they're never followed by themselves
 
