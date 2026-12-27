@@ -2403,9 +2403,15 @@ def fetch_user_profile(user_id: str, db_pool=None):
       list.hidden = false; document.getElementById("chatThread").hidden = true;
     }
 
-    // The card above a conversation names the model. It's written before DevSquad has answered, so it's brought up to date when the connection comes or goes
+    // The card above a conversation is written when an agent is picked, often before DevSquad has answered. So the model is brought up to date when the
+    // connection comes or goes, and the status when somebody starts or ends their work. The conversation below stays as it is
+    const STATES = { idle: "Idle", reading: "Reading", writing: "Working", meeting: "In a meeting", awaiting_input: "Needs you" };
     const modelText = () => hasLiveDaemon ? officeMetrics.liveModel || "Waiting" : "Not connected";
-    function showModel() { document.querySelectorAll(".chat-model").forEach(e => { e.textContent = modelText(); }); }
+    const statusOf = ag => STATES[ag.state] || ag.state;
+    function showFacts() {
+      document.querySelectorAll(".chat-model").forEach(e => { e.textContent = modelText(); });
+      document.querySelectorAll(".chat-status").forEach(e => { e.textContent = statusOf(AGENTS[selectedAgentId]); });
+    }
 
     // The only place that changes who the chat is with, because the conversation comes along here
     function selectAgent(id) {
@@ -2431,7 +2437,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         <div class="capabilities-card">
           <b>${ag.isUser ? "You" : "At a glance"}</b>
           <div class="fact"><span>Focus</span><span>${ag.focus || "Oversees the office"}</span></div>
-          <div class="fact"><span>Status</span><span style="color:var(--accent);">${({ idle: "Idle", reading: "Reading", writing: "Working", meeting: "In a meeting", awaiting_input: "Needs you" })[ag.state] || ag.state}</span></div>
+          <div class="fact"><span>Status</span><span class="chat-status" style="color:var(--accent);">${statusOf(ag)}</span></div>
           <div class="fact"><span>Tokens in office runs</span><span>${formatNumber(ag.tokens || 0)}</span></div>
           <div class="fact"><span>Cost in office runs</span><span>${formatMoney(ag.costUSD || 0)}</span></div>
           <div class="fact"><span>Model</span><span class="chat-model">${escHtml(modelText())}</span></div>
@@ -2554,8 +2560,9 @@ def fetch_user_profile(user_id: str, db_pool=None):
       sendTaskPrompt();
     }
 
-    // The FastAPI server is there, but it has no /api/spawn
+    // The FastAPI server is there, but it has no /api/spawn. And a server that was there can be stopped in the middle of a run: something ran then
     const NO_TASKS = "This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.";
+    const CUT_OFF = "The connection broke before this was done. If DevSquad has stopped, start it again in your project with devsquad up.";
     async function sendTaskPrompt() {
       const input = document.getElementById("taskInput");
       const text = input.value.trim();
@@ -2593,6 +2600,15 @@ def fetch_user_profile(user_id: str, db_pool=None):
         updateWorkingCount();
       }
 
+      const answer = (html, speech) => setTimeout(() => {
+        const agentBubble = document.createElement("div");
+        agentBubble.className = "msg-bubble msg-agent";
+        agentBubble.innerHTML = html;
+        thread.appendChild(agentBubble);
+        thread.scrollTop = thread.scrollHeight;
+        if (ag) { ag.state = "idle"; ag.speech = speech; updateWorkingCount(); }
+      }, 800);
+
       // Send to server (only if live daemon bridge is connected)
       if (hasLiveDaemon) {
         // A real model can take a minute, so say something is happening
@@ -2601,49 +2617,32 @@ def fetch_user_profile(user_id: str, db_pool=None):
         waiting.textContent = `${ag ? ag.name : "Your agent"} is working on it…`;
         thread.appendChild(waiting);
         thread.scrollTop = thread.scrollHeight;
-        try {
-          const res = await fetch("/api/spawn", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ agent: to, task: text, files: [...attachedFiles] })
-          });
-          waiting.remove();
-          // Any answer means that the server is there. A run that failed comes with its reason
-          const data = await res.json().catch(() => ({})), failed = !res.ok || data.success === false;
-          setTimeout(() => {
-            const agentBubble = document.createElement("div");
-            agentBubble.className = "msg-bubble msg-agent";
-            agentBubble.innerHTML = res.status === 404 ? `<strong>Nothing ran.</strong> ${NO_TASKS}` : failed ? `<strong>That didn't work.</strong> ${escHtml(data.error || "The task failed.")}` : `<strong>Done.</strong>${generatedFilesHtml(data.artifacts)}${runNoteHtml([data])}`;
-            thread.appendChild(agentBubble);
-            thread.scrollTop = thread.scrollHeight;
-            if (ag) { ag.state = "idle"; ag.speech = res.status === 404 ? "I can't take tasks here." : failed ? "That task failed." : "Task finished."; updateWorkingCount(); }
-          }, 800);
-          return;
-        } catch (err) {
-          waiting.remove();
-        }
+        const res = await fetch("/api/spawn", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agent: to, task: text, files: [...attachedFiles] })
+        }).catch(() => null);
+        // Any answer means that the server is there. A run that failed comes with its reason
+        const data = res && await res.json().catch(() => null);
+        waiting.remove();
+        if (!res || (res.ok && !data)) answer(CUT_OFF, "I was cut off.");
+        else if (res.status === 404) answer(`<strong>Nothing ran.</strong> ${NO_TASKS}`, "I can't take tasks here.");
+        else if (!res.ok || data.success === false) answer(`<strong>That didn't work.</strong> ${escHtml(data?.error || "The task failed.")}`, "That task failed.");
+        else answer(`<strong>Done.</strong>${generatedFilesHtml(data.artifacts)}${runNoteHtml([data])}`, "Task finished.");
+        if (res) loadReviewTasks();   // the button at the top counts what waits there
+        return;
       }
 
       // No server connected: say so plainly instead of pretending the work happened
       await findOfficeServer();
-      setTimeout(() => {
-        const agentBubble = document.createElement("div");
-        agentBubble.className = "msg-bubble msg-agent";
-        agentBubble.innerHTML = notConnectedNote();
-        thread.appendChild(agentBubble);
-        thread.scrollTop = thread.scrollHeight;
-        if (ag) {
-          ag.state = "idle";
-          ag.speech = "Waiting for the office server.";
-          updateWorkingCount();
-        }
-      }, 700);
+      answer(notConnectedNote(), "Waiting for the office server.");
     }
 
     function updateWorkingCount() {
       const working = Object.values(AGENTS).filter(a => a.state === "writing" || a.state === "reading").length;
       const countEl = document.getElementById("workingCount");
       if (countEl) countEl.textContent = `${working} of 6`;
+      showFacts();
     }
 
     function triggerMeeting() {
@@ -2977,7 +2976,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
         const res = await fetch("/api/spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "apex", task: goal }) });
         result = await res.json();
         if (!res.ok || result.success === false) failure = res.status === 404 ? NO_TASKS : result.error || `Request failed (${res.status})`;
-      } catch (e) { failure = e.message; }
+      } catch (e) { failure = CUT_OFF; }
+      if (result) loadReviewTasks();
       const last = relayStage;
       relayStage = null;
       btn.disabled = false;
@@ -2996,7 +2996,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     function setDaemonStatus(isLive) {
       const back = isLive && !hasLiveDaemon;
       hasLiveDaemon = isLive; hadLiveDaemon ||= isLive;
-      lookForDaemon(); showModel();
+      lookForDaemon(); showFacts();
       if (back) window.dispatchEvent(new Event("devsquad:back"));
       const badge = document.getElementById("daemonBadge");
       if (badge) {
@@ -4550,7 +4550,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         es.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
-            if (data.model) { officeMetrics.liveModel = data.model; showModel(); }
+            if (data.model) { officeMetrics.liveModel = data.model; showFacts(); }
             if (data.agents) {
               Object.entries(data.agents).forEach(([name, agData]) => {
                 if (AGENTS[name]) {
