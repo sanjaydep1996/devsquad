@@ -87,7 +87,7 @@ The Swarm is also checked in a real browser, by hand, because that takes minutes
 
 ```bash
 node tools/swarm/check.js own                    # and layout, use, public, inside: what each one needs is in the file
-python3 tools/swarm/real.py                      # five real runs, watched headline by headline, in about five minutes
+python3 tools/swarm/real.py                      # five real runs, watched headline by headline, in about seven minutes
 ```
 
 CI runs the unit tests both ways on Python 3.10 to 3.13. On 3.10 three packaging tests skip because they need `tomllib` (Python 3.11+); a skipped FastAPI test fails the build.

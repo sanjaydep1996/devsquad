@@ -7,7 +7,7 @@ Ollama's protocol and has its answers ready.
 
     python3 tools/swarm/real.py [clean] [repair] [unproven] [crash] [terminal] [--three FOLDER] [--words] [--pictures FOLDER]
 
-Without names it does all five, one after another in the same window, in about four minutes. In `crash` DevSquad is killed in the middle of the run and started
+Without names it does all five, one after another in the same window, in about seven minutes. In `crash` DevSquad is killed in the middle of the run and started
 again: the page has to say soon that the run stopped, and the next task has to play without waiting.
 --three: an unpacked three@0.170.0 package from npm, for the 3D office that makes room for the Swarm. Nothing comes from the internet, so without it the office is flat.
 --words: a browser that can't draw 3D, where the page has to tell the same in words.
