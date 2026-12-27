@@ -1018,6 +1018,9 @@ const SIZES = [
   [2560, 1300],
   [950, 775],
   [640, 620],
+  /* where the name has its one line and a wide panel comes near it. The public page cuts the name there and stays as it is, so these are for the own page alone */
+  [1100, 760, 0, 'own'],
+  [1190, 775, 0, 'own'],
 ];
 const PUBLIC = [
   ['start', 'dashcam.endTour()'],
@@ -1067,6 +1070,7 @@ const MINE = () => {
     ['example, result', 'dashcam.goTo(7)'],
     ['example, team', "dashcam.open('D10',0)"],
     ['example, results', "document.querySelector('#team .close').click();document.getElementById('openResults').click()"],
+    ['example, what it does', 'dashcam.about()'],
   ];
 };
 const ENDED = 'for(const a of document.getAnimations())a.finish()';
@@ -1118,6 +1122,10 @@ const cover = () => {
     ['the stage bar', film && box(film)],
   ].filter(x => x[1]);
   for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) add(...solid[i], ...solid[j]);
+  if (document.body.dataset.own !== undefined && W > 1040) {
+    if (!name) out.push('the name is hidden'); const next = name && heads.length ? box(heads[0]).l - ink(name).r : 99;
+    if (next < 12) out.push(`only ${next | 0} px between the name and ${heads[0].textContent}`);
+  }
   const top = sheet && box(sheet), card = tour && box(tour), step = document.body.dataset.tour;
   for (const [a, A] of solid) {
     if (card && !(step === '5' && /^button/.test(a))) add('the tour card', card, a, A);
@@ -1245,10 +1253,12 @@ async function contrast(page, p) {
   );
 }
 /* the views that differ behind the name: at home, with the robots out, and with each panel */
-const LIT = /^(idle|plan|proven|stopped|the four|my runs|example|example, team)$/;
+const LIT = /^(idle|plan|proven|stopped|the four|my runs|example|example, (team|results|what it does))$/;
 async function layout() {
   const which = MORE.filter(m => /^(own|public)$/.test(m)), only = MORE.filter(m => /^\d+x\d+$/.test(m)),
-    jobs = SIZES.filter(s => !only.length || only.includes(`${s[0]}x${s[1]}`)).flatMap(s => (which.length ? which : ['public', 'own']).map(w => [s, w]));
+    jobs = SIZES.filter(s => !only.length || only.includes(`${s[0]}x${s[1]}`)).flatMap(s =>
+      (which.length ? which : ['public', 'own']).filter(w => (s[3] || w) === w).map(w => [s, w]),
+    );
   for (const [[w, h, touch], kind] of mine(jobs)) {
     const it = kind === 'own', { c, page, p, errs } = await open({ place: 'public', data: 'failures', frame: it, size: [w, h], touch: !!touch });
     for (const [name, js] of it ? MINE() : PUBLIC) {
