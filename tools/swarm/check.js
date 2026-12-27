@@ -880,6 +880,23 @@ Object.assign(OWN, {
       ok(s.line === LINE.test && s.all.includes('The first') && s.buttons.includes('Show the other run'), told(s.buttons, s));
     },
   ],
+  'the eight stages keep their place when the round button comes or goes': [
+    { no3d: true },
+    async (p, ok, page) => {
+      const bad = [], r = run(FULL, { state: 'proven' }), views = { idle: view('idle', null, { runs: [r] }), live: view('live', run('plan')), ended: view('ended', r), replay: view('replay', r) };
+      for (const [width, height] of [[1440, 900], [950, 775], [640, 620], [390, 844]]) {
+        await page.setViewportSize({ width, height }); const at = {}, round = {};
+        for (const [name, v] of Object.entries(views)) {
+          await show(p, v); [at[name], round[name]] = await p.evaluate(() => {
+            const box = document.getElementById('stages').getBoundingClientRect(); return [[box.left, box.right].map(Math.round).join(), !document.getElementById('play').hidden];
+          });
+        }
+        if (round.live || !round.replay) bad.push(`the round button: ${JSON.stringify(round)}`);
+        if (new Set(Object.values(at)).size > 1) bad.push(`${width}x${height}: ${JSON.stringify(at)}`);
+      }
+      ok(!bad.length, bad);
+    },
+  ],
   'the stages show where the run is': [
     {},
     async (p, ok) => {
