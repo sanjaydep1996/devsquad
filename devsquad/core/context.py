@@ -93,10 +93,11 @@ class RepoContextEngine:
         return any(self.root.glob("test_*.py")) or any(self.root.glob("*_test.py"))
 
     def _detect_test_runners(self, meta: RepoMetadata):
-        # Python: pytest / unittest
-        if (self.root / "pytest.ini").exists() or (self.root / "tests").exists() or (self.root / "pyproject.toml").exists():
+        # Python: pytest / unittest. A folder called test or tests says nothing by itself: other languages have one too
+        python = "python" in meta.languages
+        if (self.root / "pytest.ini").exists() or (self.root / "pyproject.toml").exists() or (python and (self.root / "tests").exists()):
             meta.test_runners.append(TestRunnerConfig(name="pytest", command=["pytest", "-v"]))
-        elif (self.root / "test").exists() or self._has_python_tests():
+        elif python and ((self.root / "test").exists() or self._has_python_tests()):
             # No pytest config: pytest still runs both pytest-style and unittest-style tests, so prefer it when installed
             if importlib.util.find_spec("pytest") is not None:
                 meta.test_runners.append(TestRunnerConfig(name="pytest", command=[sys.executable, "-m", "pytest", "-q"]))

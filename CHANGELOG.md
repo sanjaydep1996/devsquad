@@ -30,6 +30,7 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 - `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server can't take tasks.
 - A task went to the terminal's agent instead of the chat's, after the terminal had been opened.
 - A black block stood in the office's street when animations were off.
+- A JavaScript project with a folder called `test` or `tests` got pytest, which found no tests. It now runs its own `npm test`.
 
 ### Known limits
 - **Tried with a stand-in for the AI model**, which has its answers ready, and in Chromium on Linux without a graphics card. A real AI model, a Mac, Safari and Firefox haven't been tried, and Windows hasn't either.
