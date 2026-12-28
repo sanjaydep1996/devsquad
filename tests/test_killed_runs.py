@@ -214,6 +214,11 @@ class Held(Project):
 
 
 class TheLock(Project):
+    def test_github_tries_it_on_a_mac_too(self):
+        """A Mac's own flock is another one than Linux's, and nobody here can try it."""
+        jobs = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8").split("\n  lock-on-mac:\n")
+        self.assertIn('-p "test_killed_runs.py"', jobs[1])
+
     def test_many_may_ask_at_once(self):
         path = self.root / "a.lock"
         path.write_text(alive.HERE)
