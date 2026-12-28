@@ -18,6 +18,7 @@ from unittest import mock
 
 from devsquad import __version__
 from devsquad.cli import main as cli
+from devsquad.core.context import project_mark
 from devsquad.core.diff import DiffEngine
 from devsquad.core.staging import StagingDeck
 from devsquad.core.uae_data_guard import make_emirates_id
@@ -143,6 +144,15 @@ class FastApiServesV7(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json(), standard)
             self.assertEqual((standard["status"], standard["languages"]), ("online", ["python"]))
+            self.assertRegex(standard["project"], r"^[0-9a-f]{12}$")
+
+    def test_the_mark_of_a_project_tells_two_of_the_same_name_apart_and_no_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            one, two = pathlib.Path(tmp) / "a" / "shop", pathlib.Path(tmp) / "b" / "shop"
+            for root in (one, two):
+                root.mkdir(parents=True)
+            self.assertNotEqual(project_mark(one), project_mark(two))
+            self.assertEqual(project_mark(one), project_mark(one / ".." / "shop"))      # the same folder, however it's written
 
 
 class ReviewDeskShowsUaeData(TempProject):

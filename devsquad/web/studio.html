@@ -3067,11 +3067,15 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     // DevSquad chooses its model again for every run, because Ollama may have been started, stopped or given a model since. So the window asks again
     // when somebody comes back to it, and every step of a run says which one it uses. False when nobody answers
+    let projectMark = "";   // of the project this window shows. DevSquad may have been started in another one since, at the same address
     async function askModel() {
       try {
         const res = await fetch("/api/status", { method: "GET" });
         if (!res.ok) return false;
-        nameModel(await res.json());
+        const status = await res.json();
+        if (projectMark && status.project && status.project !== projectMark) { location.reload(); return false; }   // nothing on show is about that one
+        projectMark ||= status.project || "";
+        nameModel(status);
         return true;
       } catch (e) { return false; }
     }

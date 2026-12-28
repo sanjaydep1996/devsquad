@@ -3,6 +3,7 @@
 
 """Repository context engine: scans project structure, detects frameworks, test harnesses, and rules."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -23,6 +24,11 @@ IGNORE_PATTERNS = {
 PYTHON_TEST = re.compile(r"test_.*\.py|.*_test\.py")
 # Where a project says how pytest runs here, beside a pytest.ini
 PYTEST_PART = {"pyproject.toml": r"\[tool\.pytest\b", "setup.cfg": r"\[tool:pytest\]", "tox.ini": r"\[(?:tool:)?pytest\]"}
+
+
+def project_mark(root: pathlib.Path) -> str:
+    """Tells an open window whether DevSquad is still in the same project. Two can have the same name, so it's made of the whole path, which it doesn't give away."""
+    return hashlib.sha256(os.fsencode(pathlib.Path(root).resolve())).hexdigest()[:12]
 
 
 @dataclass

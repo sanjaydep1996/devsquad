@@ -1977,6 +1977,30 @@ const INSIDE = {
       await drawing(page, 2);
     },
   ],
+  'another project at the same address': [
+    {},
+    async (s, ok) => {
+      const { page } = s;
+      const mine = squad.folder, goal = 'Send a receipt by email', other = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-inside-'));
+      ok((await soon(page, 'hasLiveDaemon')) && (await soon(page, `reviewTaskList.textContent.includes('${goal}')`)), 'not connected at the start');
+      await page.evaluate('self.stayed=true');
+      try {
+        await squad.stop();
+        await soon(page, '!hasLiveDaemon');
+        squad.folder = path.join(other, path.basename(mine));   // the same name, to make it hard
+        await squad.start();
+        ok(await soon(page, "!self.stayed&&typeof hasLiveDaemon!=='undefined'&&hasLiveDaemon", 15000), 'the window still shows the other project');
+        await wait(page, 500);
+        ok(!(await page.evaluate('reviewTaskList.textContent')).includes(goal), 'a change of the other project is on the desk');
+      } finally {
+        await squad.stop();
+        squad.folder = mine;
+        await squad.start();
+        fs.rmSync(other, { recursive: true, force: true });
+      }
+      s.errs.splice(0, s.errs.length, ...s.errs.filter(e => !/built-in look stays/.test(e)));   // the office was still loading its pieces when DevSquad went
+    },
+  ],
   'quick clicks': [
     { moving: true },
     async (s, ok) => {

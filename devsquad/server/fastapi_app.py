@@ -27,7 +27,7 @@ from ..core.status import StatusBoard, StatusReporter
 from ..core.artifacts import ArtifactsPublisher
 from ..core.blast_radius import BlastRadiusAnalyzer
 from ..core.chaos import ChaosLab
-from ..core.context import RepoContextEngine
+from ..core.context import RepoContextEngine, project_mark
 from ..core.flaky_detector import FlakyTestDetector
 from ..core.mcp_hub import MCPHub
 from ..core.memory import MemoryLake
@@ -123,6 +123,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         return {
             "status": "online",
             "repo_name": root.name,
+            "project": project_mark(root),
             "languages": ctx.languages,
             "test_runners": [tr.name for tr in ctx.test_runners],
             "provider": provider.provider_name,

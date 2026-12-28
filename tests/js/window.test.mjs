@@ -24,11 +24,12 @@ function studio({ live = true, spawn = () => ({ status: 200, body: {} }), status
     window: { dispatchEvent() {} }, Event: class {}, setTimeout: f => { f(); return 0; }, clearTimeout() {}, console,
     fetch: async url => { statuses.push(rows[".chat-status"][0].textContent); const a = url === "/api/spawn" ? spawn() : url === "/api/status" ? status() : null; if (!a) throw new TypeError("Failed to fetch"); return { ok: a.status === 200, status: a.status, json: async () => { if (a.body === null) throw new SyntaxError("cut"); return a.body; } }; },
     officeMetrics: { liveModel: "" }, hasLiveDaemon: live, hadLiveDaemon: live, selectedAgentId: "apex", AGENTS: { apex: { name: "Apex", state: "idle" } }, attachedFiles: new Set(),
+    location: { reload() { w.reloads++; } }, reloads: 0, connectSSE() {}, loadReviewTasks() {},
     looks: 0, staged() { w.looks++; }, showTalk: () => thread, askStatus: async () => null, lookForDaemon() {}, escHtml: s => String(s), generatedFilesHtml: files => files ? ` [${Object.keys(files)}]` : "", runNoteHtml: () => "",
     RELAY_STAGES: ["apex"], relayStage: null, setRelayAgent: (id, state) => nodes.push(state), appendTermLog: (text, kind) => log.push(`${kind} ${text}`), OFFICE_SERVER_URL: "http://localhost:8088/", officeServerElsewhere: false,
   };
   vm.createContext(w);
-  vm.runInContext(["modelText", "STATES", "statusOf", "showFacts", "giveTask", "updateWorkingCount", "askModel", "nameModel", "relayReady", ...(notes ? ["runNoteHtml"] : []), "setDaemonStatus", "sendTaskPrompt", "startFeatureRelay", "findOfficeServer", "notConnectedNote"].map(own).join("\n"), w);
+  vm.runInContext((PAGE.match(/^    let projectMark = .*;.*$/m)?.[0] || "") + "\n" + ["modelText", "STATES", "statusOf", "showFacts", "giveTask", "updateWorkingCount", "askModel", "askDaemon", "nameModel", "relayReady", ...(notes ? ["runNoteHtml"] : []), "setDaemonStatus", "sendTaskPrompt", "startFeatureRelay", "findOfficeServer", "notConnectedNote"].map(own).join("\n"), w);
   return {
     w, statuses, nodes, log, row: (which = "model") => rows[`.chat-${which}`][0].textContent, last: () => { const e = said.at(-1); return e.textContent || text(e.innerHTML).trim(); },
     ask: async () => { ids.taskInput.value = "Add a discount code"; await w.sendTaskPrompt(); },
@@ -99,6 +100,14 @@ test("the window follows the model that DevSquad has now", async () => {
   now = { ...now, model: "llama3:8b", note: "Ollama doesn't have the model llama3:8b. Download it with: ollama pull llama3:8b" };
   await s.w.askModel(); assert.equal(s.w.relayReady(), now.note, "a model that isn't there can't run anything");
   now = null; assert.equal(await s.w.askModel(), false); assert.equal(s.row(), "llama3:8b");
+});
+test("another project behind the same address: the window loads itself again, and nothing goes to that one before", async () => {
+  let now = { model: "qwen2.5:3b", project: "a1" }; const s = studio({ status: () => now && { status: 200, body: now } });
+  await s.w.askDaemon(); assert.equal(s.w.hasLiveDaemon, true); assert.equal(s.w.reloads, 0);
+  now = null; await s.w.askDaemon(); assert.equal(s.w.hasLiveDaemon, false);
+  now = { model: "llama3:8b", project: "a1" }; await s.w.askDaemon(); assert.deepEqual([s.w.hasLiveDaemon, s.w.reloads, s.row()], [true, 0, "llama3:8b"], "the same one, started again");
+  now = { model: "llama3:8b" }; await s.w.askDaemon(); assert.equal(s.w.reloads, 0, "an older DevSquad doesn't say which one it is");
+  now = { model: "llama3:8b", project: "b2" }; s.w.setDaemonStatus(false); await s.w.askDaemon(); assert.deepEqual([s.w.hasLiveDaemon, s.w.reloads], [false, 1]);
 });
 test("without a note, template mode says what helps", async () => {
   const s = studio({ status: () => ({ status: 200, body: { model: "template-offline", note: "" } }) }); s.w.setDaemonStatus(true); await s.w.askModel();
