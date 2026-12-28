@@ -2570,7 +2570,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (res) staged(data?.task_id);   // the button at the top counts what waits there
       const how = !res || (res.ok && !data) ? "unknown" : res.status === 404 ? "nothing" : !good ? "failed" : data.proven === false ? "unproven" : "done";
       const title = { done: "Done.", unproven: "Not proven.", failed: "That didn't work.", nothing: "Nothing ran.", unknown: "" }[how];
-      const text = good ? data.run_note || "" : { nothing: "This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.", failed: data?.error || "The task failed.",
+      const text = good ? data.run_note || "" : { nothing: "This server takes no tasks from the chat. Start DevSquad with devsquad up, without --fastapi.", failed: data?.error || "The task failed.",
         unknown: "The connection broke before the answer came. If the run went on, you'll find it on the Review Desk. If DevSquad has stopped, start it again in your project with devsquad up." }[how];
       return { how, said: `${title} ${text}`.trim(), html: (title && `<strong>${title}</strong> `) + escHtml(text) + (good ? generatedFilesHtml(data.artifacts) + runNoteHtml([data]) : "") };
     }
@@ -3109,6 +3109,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     let currentReviewTaskId = null;
     let reviewTask = null;   // what the desk has loaded about it
+    let noReviewDesk = false;   // the FastAPI server has none
+    function sayNoReviewDesk() {
+      document.getElementById("reviewTaskList").innerHTML = "";
+      document.getElementById("reviewTaskDetail").innerHTML = `<div style="color:var(--dim);margin:auto;font-size:12px;text-align:center;">This server has no Review Desk. Look at the change in a terminal, in your project's folder: ` +
+        `<code>devsquad review${currentReviewTaskId ? ` ${escHtml(currentReviewTaskId)}` : ""}</code>. Or start DevSquad with <code>devsquad up</code>, without <code>--fastapi</code>.</div>`;
+    }
     function markReviewTask() {
       document.querySelectorAll("#reviewTaskList [data-task]").forEach(card => {
         if (card.dataset.task === currentReviewTaskId) card.setAttribute("aria-current", "true"); else card.removeAttribute("aria-current");
@@ -3118,6 +3124,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
     async function loadReviewTasks() {
       try {
         const res = await fetch("/api/tasks");
+        noReviewDesk = res.status === 404 && hadLiveDaemon;
+        if (noReviewDesk) sayNoReviewDesk();
         if (!res.ok) return;
         const tasks = await res.json();
         const badge = document.getElementById("reviewCountBadge");
@@ -3271,7 +3279,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
         const form = detailEl.querySelector(".teach");
         if (mine.lesson) form.replaceWith(mine.lesson); else mine.lesson = form;
       } catch (e) {
-        if (mine === reviewTask) detailEl.innerHTML = `<div style="color:var(--bad);margin:auto;font-size:12px;">Failed to load task: ${escHtml(e.message)}</div>`;
+        if (mine !== reviewTask) return;
+        if (noReviewDesk) sayNoReviewDesk(); else detailEl.innerHTML = `<div style="color:var(--bad);margin:auto;font-size:12px;">Failed to load task: ${escHtml(e.message)}</div>`;
       }
     }
 

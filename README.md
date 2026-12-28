@@ -277,7 +277,7 @@ DevSquad uses Ollama when it is running, with the model you have: `qwen2.5-coder
 | --- | --- |
 | Review Desk (diffs, apply, rollback), command guard, contract drift, flaky tests, git bisect, licences & SBOM, UAE data guard, standups, test data, alerts, task board, flight recorder, replay | Run a relay (`devsquad task`), fix failing tests (`devsquad fix`), fresh-eyes review, plan then build, new app, research desk, code review |
 
-**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`. It doesn't have every route yet (no tasks, relays or Review Desk there); `devsquad up` is the full Studio. See [docs/STATUS.md](docs/STATUS.md).
+**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`. It doesn't have every route yet (no tasks from the chat, no relays and no Review Desk there); `devsquad up` is the full Studio. See [docs/STATUS.md](docs/STATUS.md).
 
 Open `http://localhost:8080` to access the **DevSquad Studio**:
 - **Virtual Office Floor**: Watch Apex, Alpha, Beta, Gamma, Delta, and Zeta collaborate in real-time.

@@ -2786,7 +2786,7 @@ const INSIDE = {
       await page.press('#taskInput', 'Enter');
       await soon(page, "/Nothing ran|didn't work/.test(chatThread.innerText)");
       const t = (await chat(page)).split('Add a discount code').at(-1).trim();
-      ok(t === "Nothing ran. This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.", t);
+      ok(t === "Nothing ran. This server takes no tasks from the chat. Start DevSquad with devsquad up, without --fastapi.", t);
       await drawing(page, 2);
     },
   ],

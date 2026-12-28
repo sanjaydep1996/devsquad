@@ -54,8 +54,8 @@ test("a finished run is counted on the Review Desk's button at once", async () =
   const s = studio(); await s.ask(); assert.equal(s.last(), "Done."); assert.equal(s.w.looks, 1); await s.relay(); assert.equal(s.w.looks, 2);
 });
 
-const CANT = "This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.";
-test("a server that can't take tasks says so, and not that it isn't running", async () => {
+const CANT = "This server takes no tasks from the chat. Start DevSquad with devsquad up, without --fastapi.";
+test("a server that takes no tasks from the chat says so, and not that it isn't running", async () => {
   const s = studio({ spawn: () => ({ status: 404, body: { detail: "Not Found" } }) });
   await s.ask(); assert.equal(s.last(), `Nothing ran. ${CANT}`);
   assert.equal(await s.relay(), `Nothing ran. ${CANT}`); assert.equal(s.last(), `Nothing ran. ${CANT}`); assert.equal(s.nodes.at(-1), "", "nobody failed: nobody worked"); assert.doesNotMatch(s.log.at(-1), /^error /);
@@ -121,14 +121,14 @@ test("the chat names the model that wrote it, or why there was none", async () =
 });
 
 /* The Review Desk, with these changes waiting. An answer to /api/task comes at once, or when the test lets it */
-function reviewDesk({ tasks = [], list = () => ({ status: 200, body: tasks }), slow = false } = {}) {
+function reviewDesk({ tasks = [], list = () => ({ status: 200, body: tasks }), slow = false, live = true } = {}) {
   const ids = {}, asked = [], waiting = [], questions = [], sent = [], get = id => ids[id] ??= { style: { display: "none" }, textContent: "", innerHTML: "", querySelector: () => null };
   let cards = [], html = "";
   Object.defineProperty(get("reviewTaskList"), "innerHTML", { get: () => html, set(to) {   // its cards, as far as the page touches them
     html = to; cards = [...to.matchAll(/<button[^>]*data-task="([^"]*)"/g)].map(([, task]) => ({ dataset: { task }, on: {}, setAttribute(k, v) { this.on[k] = v; }, removeAttribute(k) { delete this.on[k]; } }));
   } });
   const w = {
-    document: { getElementById: get, querySelectorAll: () => cards, querySelector: () => null }, console, swarmDesk: null, swarmFrame: null, escHtml: s => String(s ?? ""),
+    document: { getElementById: get, querySelectorAll: () => cards, querySelector: () => null }, console, hadLiveDaemon: live, swarmDesk: null, swarmFrame: null, escHtml: s => String(s ?? ""),
     confirm: q => { questions.push(q); return true; }, alert() {},
     fetch: async (url, how) => {
       if (how?.method === "POST") { sent.push([url, how.body]); return { ok: true, status: 200, json: async () => ({ success: true }) }; }
@@ -139,8 +139,8 @@ function reviewDesk({ tasks = [], list = () => ({ status: 200, body: tasks }), s
     },
   };
   vm.createContext(w);
-  vm.runInContext(["currentReviewTaskId", "reviewTask"].map(n => PAGE.match(new RegExp(`^    let ${n} = .*;.*$`, "m"))?.[0] || "").join("\n") + "\n" +
-    ["openReviewDesk", "closeReviewDesk", "loadReviewTasks", "selectReviewTask", "markReviewTask", "staged", "reviewStatusBadge", "applyTask", "rerunFreshReview"].map(own).join("\n"), w);
+  vm.runInContext(["currentReviewTaskId", "reviewTask", "noReviewDesk"].map(n => PAGE.match(new RegExp(`^    let ${n} = .*;.*$`, "m"))?.[0] || "").join("\n") + "\n" +
+    ["openReviewDesk", "closeReviewDesk", "loadReviewTasks", "selectReviewTask", "sayNoReviewDesk", "markReviewTask", "staged", "reviewStatusBadge", "applyTask", "rerunFreshReview"].map(own).join("\n"), w);
   const settle = async () => { for (let i = 0; i < 30; i++) await null; };
   return {
     w, asked, questions, sent, settle, html: () => get("reviewTaskDetail").innerHTML, shown: () => text(get("reviewTaskDetail").innerHTML), marked: () => cards.filter(c => c.on["aria-current"] === "true").map(c => c.dataset.task), list: () => text(html),
@@ -167,6 +167,15 @@ test("the desk opens with the change that this window just made, but takes nobod
   const tasks = [change("task-a", "Double from the shell")], s = reviewDesk({ tasks }); await s.w.loadReviewTasks(); await s.settle();
   tasks.push(change("task-b", "Make it triple")); s.w.staged("task-b"); await s.settle(); await s.open(); assert.match(s.shown(), /Make it triple/);
   tasks.push(change("task-c", "Halve it")); s.w.staged("task-c"); await s.settle(); assert.match(s.shown(), /Make it triple/); assert.deepEqual(s.marked(), ["task-b"]); assert.match(s.list(), /Halve it/);
+});
+test("a server without a Review Desk says so, and how to look at the change", async () => {
+  const none = () => ({ status: 404, body: { detail: "Not Found" } }), say = id => `This server has no Review Desk. Look at the change in a terminal, in your project's folder: devsquad review${id}. Or start DevSquad with devsquad up, without --fastapi.`;
+  for (const slow of [false, true]) {   // whichever of the two answers comes first
+    let s = reviewDesk({ list: none, slow }); await s.open("task-b"); if (slow) await s.answer("task-b"); assert.equal(s.shown().trim(), say(" task-b"));
+    s = reviewDesk({ list: none, slow }); await s.open(); assert.equal(s.shown().trim(), say("")); assert.equal(s.list(), "");
+  }
+  const demo = reviewDesk({ list: none, live: false }); await demo.open(); assert.equal(demo.shown(), "", "the demo has no DevSquad to start");
+  const gone = reviewDesk({ tasks: [change("task-a", "Double")] }); await gone.open("task-b"); assert.match(gone.shown(), /Failed to load task: Task not found/);
 });
 test("a run that hasn't finished, or never will, has no Apply button", async () => {
   const s = reviewDesk({ tasks: [change("task-a", "Going on", { status: "staged", unfinished: true }), change("task-b", "Never tested", { status: "staged", unfinished: false })] });

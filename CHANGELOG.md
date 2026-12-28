@@ -28,7 +28,7 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 - **The chat said only "Done." for a run that wasn't proven**, also when its tests still failed. It now says "Not proven." with the reason. The relay window uses the same words, and it no longer calls a run failed when only the connection broke.
 - The card beside the chat said "Model: Not connected" although DevSquad was there, and "Idle" while the agent was working.
 - The Review Desk's button didn't count a run that had just finished.
-- `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server can't take tasks.
+- `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server takes none from there.
 - A task went to the terminal's agent instead of the chat's, after the terminal had been opened.
 - A black block stood in the office's street when animations were off.
 - A JavaScript project with a folder called `test` or `tests` got pytest, which found no tests. It now runs its own `npm test`, also when there's a script in Python in it, and a task without a named file then writes JavaScript.
@@ -54,7 +54,7 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 - A run that is only slow says after five minutes that there's no news. So does a run that was cut off in an older version, on another computer, or on a disk that keeps no locks.
 - A task in the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file.
 - On a phone the Swarm's place is small. Full screen shows everything.
-- With `devsquad up --fastapi` no tasks can be given. The Swarm opens there and shows runs from the command line.
+- `devsquad up --fastapi` takes no tasks from the chat and has no Review Desk. The Swarm opens there, and shows runs from the command line and the task board.
 
 ## [0.9.1] - 2026-12-27
 Loopholes in the swarm, found by running it on DevSquad's own code and by trying to break its rules. Each one has a test that failed before.
