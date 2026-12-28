@@ -4753,8 +4753,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       document.getElementById("replayStepIn").textContent = formatNumber(step.tokens_in || 0);
       document.getElementById("replayStepOut").textContent = formatNumber(step.tokens_out || 0);
       document.getElementById("replayStepCache").textContent = formatNumber((step.cache_read || 0) + (step.cache_write || 0));
-      document.getElementById("replayStepModel").textContent = step.model || "default";
-      document.getElementById("replayProviderTag").textContent = `Provider: ${step.provider || "local"}`;
+      document.getElementById("replayStepModel").textContent = step.model || "not recorded";
+      document.getElementById("replayProviderTag").textContent = `Provider: ${step.provider || "not recorded"}`;
 
       const agAvatar = document.getElementById("replayStepAgentAvatar");
       if (AGENTS[step.agent_name]) {

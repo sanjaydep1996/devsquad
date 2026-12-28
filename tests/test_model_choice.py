@@ -252,7 +252,7 @@ class TestTheNamesAreTrue(unittest.TestCase):
     def test_a_replay_names_the_model_of_its_own_run(self):
         with ollama({"qwen2.5:3b": 1.9}):
             task = AutonomousRelay(get_provider(), self.root).run_task("Add a health check")
-        steps = build_replay(self.root, task.task_id, StagingDeck(self.root), provider="template", model="template-offline")["steps"]
+        steps = build_replay(self.root, task.task_id, StagingDeck(self.root))["steps"]
         self.assertEqual({(s["provider"], s["model"]) for s in steps}, {("ollama", "qwen2.5:3b")})
 
     def test_the_setup_check_names_the_model_in_use(self):

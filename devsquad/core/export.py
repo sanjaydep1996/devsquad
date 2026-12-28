@@ -72,9 +72,10 @@ def _step_line(s: Dict[str, Any]) -> str:
 def replay_markdown(replay: Dict[str, Any]) -> str:
     steps = replay.get("steps") or []
     first = steps[0] if steps else {}
+    ai = " / ".join(x for x in (first.get("provider"), first.get("model")) if x) or "not recorded"
     lines = [f"# Run replay: {replay.get('goal') or replay.get('session_id')}", "",
              f"**Run:** `{replay.get('session_id')}` · **{len(steps)} steps** · "
-             f"**Model:** {first.get('provider', 'local')} / {first.get('model', 'template')} · **Cost:** $0.00 (local model)", "",
+             f"**Model:** {ai} · **Cost:** $0.00 (local model)", "",
              "## Steps", ""]
     lines += [_step_line(s) for s in steps]
     total = sum(s.get("duration_ms", 0) for s in steps) / 1000

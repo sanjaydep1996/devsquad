@@ -357,8 +357,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
 
     @app.get("/api/replay")
     def get_replay(session_id: str = ""):
-        provider = relay.current()
-        replay = build_replay(root, session_id, staging, provider.provider_name, provider.model)
+        replay = build_replay(root, session_id, staging)
         return replay if replay else JSONResponse({"error": "No recorded run with that id."}, status_code=404)
 
     # Plain `def` so long runs (agents, test reruns, model downloads) go to a worker thread

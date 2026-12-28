@@ -27,8 +27,8 @@ def _step(index: int, agent: str, action: str, message: str, when: float, second
         "timestamp": datetime.datetime.fromtimestamp(when, datetime.timezone.utc).isoformat(),
         "agent_name": agent_id(agent),
         "tool_name": f"{action}: {message}"[:160] if message else action,
-        "provider": provider or "local",
-        "model": model or "template",
+        "provider": provider,
+        "model": model,
         # Local models cost nothing, and the relay doesn't count tokens, so these are honest zeros
         "tokens_in": 0, "tokens_out": 0, "cache_read": 0, "cache_write": 0, "cost_usd": 0.0,
         "duration_ms": int(max(0.0, seconds) * 1000),
@@ -36,7 +36,7 @@ def _step(index: int, agent: str, action: str, message: str, when: float, second
     }
 
 
-def build_replay(root: pathlib.Path, session_id: str, staging: Any = None, provider: str = "", model: str = "") -> Optional[Dict[str, Any]]:
+def build_replay(root: pathlib.Path, session_id: str, staging: Any = None) -> Optional[Dict[str, Any]]:
     """The replay for one relay run, or None when there's no such run."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session_id or ""):
         return None
@@ -44,8 +44,8 @@ def build_replay(root: pathlib.Path, session_id: str, staging: Any = None, provi
     goal = ""
     events = FlightRecorder(root).get_timeline(session_id)
     task = staging.load_task(session_id) if staging is not None else None
-    if task and task.ai:   # the AI of this run, which may not be today's
-        provider, model = task.ai.get("provider", ""), task.ai.get("model", "")
+    ai = task.ai if task else {}     # as the run recorded it. A run of an older version has none, and today's AI has nothing to do with it
+    provider, model = str(ai.get("provider", "")), str(ai.get("model", ""))
     if events:
         for i, e in enumerate(events):
             after = events[i + 1]["timestamp"] if i + 1 < len(events) else e["timestamp"]

@@ -187,8 +187,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             ]
             self._serve_json({"sessions": sessions})
         elif path == "/api/replay":
-            provider = self._provider()
-            replay = build_replay(self.root, query.get("session_id", [""])[0], self.staging, provider.provider_name, provider.model)
+            replay = build_replay(self.root, query.get("session_id", [""])[0], self.staging)
             if replay:
                 self._serve_json(replay)
             else:

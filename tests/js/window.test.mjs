@@ -194,6 +194,10 @@ test("the ways to the desk that know the change say which one", async () => {
   assert.match(own("launchBugSwarm"), /openReviewDesk\(data\.task_id\)/); assert.match(own("giveTask"), /staged\(data\?\.task_id\)/); assert.match(own("wsAssign"), /staged\(r\.data\.task_id\)/);
 });
 
+test("a replay names no model when the run recorded none", () => {
+  const code = own("renderReplayStep"); assert.match(code, /step\.model \|\| "not recorded"/); assert.match(code, /Provider: \$\{step\.provider \|\| "not recorded"\}/);
+});
+
 /* The terminal. The real xterm was tried by hand; this is what it writes, whom it's connected to, and which keys it sends */
 const PROMPT = "$ ", keys = { left: "\x1b[D", up: "\x1b[A", home: "\x1bOH", remove: "\x1b[3~", altB: "\x1bb", tab: "\t" };
 function terminal({ socket = false } = {}) {
