@@ -14,7 +14,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from . import alive
 from .flight_recorder import FlightRecorder
 from .runner import ran_nothing
-from .staging import StagedTask, StagingDeck, is_proven
+from .staging import StagedTask, StagingDeck, is_proven, unfinished
 
 SILENT_AFTER = 300.0   # seconds without a new step before an unfinished run counts as silent
 KILLED = "DevSquad was stopped in the middle of this run."
@@ -67,11 +67,6 @@ def _proven(task: StagedTask, events: List[Dict[str, Any]]) -> bool:
     return not ran_nothing(result) and all(e["action"] != "DEPENDENCIES_CHANGED" for e in events)
 
 
-def _no_outcome(task: Optional[StagedTask]) -> bool:
-    """A run that came to its end left a test result or a verdict."""
-    return task is not None and task.test_result is None and not task.tdd.get("verdict")
-
-
 def _summary(run_id: str, held: Optional[bool], events: List[Dict[str, Any]], deck: StagingDeck) -> Dict[str, Any]:
     """The run's id, goal, state, start, length, reason, and what a person decided about its change.
 
@@ -83,12 +78,13 @@ def _summary(run_id: str, held: Optional[bool], events: List[Dict[str, Any]], de
     status = task.status if task else "staged"   # "staged" is what a run is saved as until it ends
     crash = events[-1] if events[-1]["action"] == "RUN_FAILED" else None
     reason = ""
+    early = status in ("applied", "rejected") and unfinished(task)      # somebody decided about it before it came to its end
     if crash or status == "failed":
         state = "stopped"
         reason = crash["payload"].get("message") if crash else task.tdd.get("verdict")
-    elif (status == "staged" and held is False) or (_no_outcome(task) and (status == "rejected" or (status == "applied" and held is False))):
+    elif (held is False and (early or status == "staged")) or (held is None and early and status == "rejected"):
         state, reason = "stopped", KILLED       # for good, whatever a person decides about it later
-    elif status == "staged":
+    elif status == "staged" or (held and early):
         state = "silent" if time.time() - events[-1]["timestamp"] > SILENT_AFTER else "running"
     else:
         state = "proven" if status == "tested_green" or (status in ("applied", "rejected") and _proven(task, events)) else "unproven"

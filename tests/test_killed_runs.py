@@ -98,6 +98,19 @@ class Killed(Project):
                 self.assertEqual(self.told("task-1"), STOPPED)
                 self.assertEqual(story(self.root, "task-1")["decision"], status)
 
+    def test_a_run_that_goes_on_is_not_stopped_when_somebody_rejects_it(self):
+        p = self.other("task-1")
+        deck = StagingDeck(self.root)
+        for status in ("rejected", "applied"):          # nobody can apply it any more, but an older DevSquad on the same project could
+            task = deck.load_task("task-1")
+            task.status = status
+            deck.save_task(task)
+            self.assertEqual(self.told("task-1")[0], "running", status)
+            with mock.patch("devsquad.core.show.time.time", return_value=time.time() + 301):    # a slow model
+                self.assertEqual(self.told("task-1")[0], "silent", status)
+        self.kill(p)
+        self.assertEqual(self.told("task-1"), STOPPED)
+
     def test_a_test_that_outlives_devsquad_does_not_keep_the_run_alive(self):
         p = self.other("task-1", waits_for="test", until="RED_CHECK")
         time.sleep(1)       # the test runs by now, in a session of its own
