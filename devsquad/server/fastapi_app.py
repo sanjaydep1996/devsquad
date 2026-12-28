@@ -14,19 +14,21 @@ from typing import Any, Dict, List, Optional
 
 try:
     from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect, HTTPException
-    from fastapi.responses import HTMLResponse, JSONResponse
+    from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
 
 from .. import __version__
 from .guard import is_local_host, origin_matches_host
+from . import swarm_page
+from .server import SECURITY_HEADERS
 from ..core.files import MAX_FILE_BYTES, FileRejected, ProjectFiles
 from ..core.status import StatusBoard, StatusReporter
 from ..core.artifacts import ArtifactsPublisher
 from ..core.blast_radius import BlastRadiusAnalyzer
 from ..core.chaos import ChaosLab
-from ..core.context import RepoContextEngine
+from ..core.context import RepoContextEngine, project_mark
 from ..core.flaky_detector import FlakyTestDetector
 from ..core.mcp_hub import MCPHub
 from ..core.memory import MemoryLake
@@ -44,11 +46,23 @@ from ..core.git_bisect import AutonomousBisect
 from ..llm.factory import get_provider
 from ..llm.hybrid_router import HybridModelRouter
 from ..runtime.relay import AutonomousRelay
-from ..runtime.swarm import BugSwarm
 from .v5_api import V5Api
 from .v6_api import V6Api
 from .v7_api import V7Api
 from ..core.replay import build_replay
+
+
+# What a key in the terminal sends that isn't a letter: arrows, Home, Delete, Alt with a letter
+KEY_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|[^\[O])?", re.DOTALL)
+
+
+class HeadLikeGet:
+    """HEAD gets the answer to GET, as from the standard server. FastAPI alone would say 405. The server underneath leaves the body out."""
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        await self.app({**scope, "method": "GET"} if scope["type"] == "http" and scope["method"] == "HEAD" else scope, receive, send)
 
 
 def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
@@ -69,11 +83,13 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     @app.middleware("http")
     async def refuse_outsiders(request, call_next):
         ok = is_local_host(request.headers.get("host"))
-        if ok and request.method not in ("GET", "HEAD"):
+        if ok and (request.method != "GET" or swarm_page.is_swarm(request.url.path)):
             ok = origin_matches_host(request.headers.get("origin"), request.headers.get("host"))
         if not ok:
             return JSONResponse({"detail": "DevSquad Studio only answers to its own local page"}, status_code=403)
         return await call_next(request)
+
+    app.add_middleware(HeadLikeGet)
 
     # Initialize studio engines
     chaos_lab = ChaosLab()
@@ -83,7 +99,6 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     staging = StagingDeck(root)
     memory_lake = MemoryLake(root)
     worktree_mgr = WorktreeManager(root)
-    swarm = BugSwarm(get_provider(), root)
     mcp_hub = MCPHub(root)
     roadmap_projector = SpecRoadmapProjector()
     flaky_detector = FlakyTestDetector()
@@ -100,20 +115,21 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         studio_path = pathlib.Path(__file__).parent.parent / "web" / "studio.html"
         if not studio_path.exists():
             studio_path = root / "index.html"
-        return HTMLResponse(content=studio_path.read_text(encoding="utf-8"))
+        return HTMLResponse(content=studio_path.read_text(encoding="utf-8"), headers=dict(SECURITY_HEADERS))   # nobody else may put it in a frame
 
     @app.get("/api/status")
-    async def get_status():
-        ctx = RepoContextEngine(root).analyze()
+    def get_status():      # not async: asking Ollama may take a moment, and the server would answer nobody meanwhile
+        # The same answer as the standard server's: the page is the same too
+        ctx, provider = RepoContextEngine(root).analyze(), relay.current()
         return {
             "status": "online",
-            "server": "fastapi_uvicorn",
-            "version": __version__,
             "repo_name": root.name,
-            "root_path": str(root),
-            "files_count": ctx.total_files,
-            "has_tests": ctx.has_tests,
-            "primary_language": ctx.primary_language,
+            "project": project_mark(root),
+            "languages": ctx.languages,
+            "test_runners": [tr.name for tr in ctx.test_runners],
+            "provider": provider.provider_name,
+            "model": provider.model,
+            "note": provider.note,
         }
 
     # --- Conflict Arena Endpoints ---
@@ -287,30 +303,20 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
     status_board = StatusBoard()
 
     # --- v0.5: setup, task board, plans, DevOps desk, new apps, real flaky runs ---
-    relay_box: Dict[str, AutonomousRelay] = {}
+    relay = AutonomousRelay(provider=get_provider(), root=root, choose=get_provider, event_callback=lambda agent, event, data: status_board.record(agent, event, data))
 
     def run_task(goal: str, reference: str, **files: str):
-        if "relay" not in relay_box:
-            relay_box["relay"] = AutonomousRelay(provider=get_provider(), root=root,
-                                                 event_callback=lambda agent, event, data: status_board.record(agent, event, data))
         try:
-            return relay_box["relay"].run_task(goal, reference=reference, **files)
+            return relay.run_task(goal, reference=reference, **files)
         finally:
             status_board.finish()
 
     def status_reporter():
-        provider = get_provider()
-        return StatusReporter(staging, status_board, provider_name=provider.provider_name, model=provider.model)
+        provider = relay.current()
+        return StatusReporter(staging, status_board, provider_name=provider.provider_name, model=provider.model, note=provider.note)
 
-    v5 = V5Api(root, get_provider, run_task, staging=staging, status=status_reporter)
-
-    def relay():
-        if "relay" not in relay_box:
-            relay_box["relay"] = AutonomousRelay(provider=get_provider(), root=root,
-                                                 event_callback=lambda agent, event, data: status_board.record(agent, event, data))
-        return relay_box["relay"]
-
-    v6 = V6Api(root, get_provider, relay=relay, staging=staging, finish=status_board.finish)
+    v5 = V5Api(root, relay.current, run_task, staging=staging, status=status_reporter)
+    v6 = V6Api(root, relay.current, choose=get_provider, relay=lambda: relay, staging=staging, finish=status_board.finish)
 
     def v5_response(status: int, body: Any):
         if isinstance(body, Download):
@@ -318,6 +324,15 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
                 "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(body.filename)}",
                 "X-Content-Type-Options": "nosniff"})
         return JSONResponse(body, status_code=status)
+
+    @app.get("/swarm")
+    def swarm_redirect():
+        return RedirectResponse("/swarm/", status_code=301)
+
+    @app.get("/swarm/{name:path}")
+    def swarm_file(request: Request):
+        status, body, kind = swarm_page.page(request.url.path)
+        return Response(content=body, status_code=status, media_type=kind, headers=dict(swarm_page.HEADERS) if status == 200 else None)
 
     models_dir = pathlib.Path(__file__).resolve().parent.parent / "web" / "models" / "people"
 
@@ -342,8 +357,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
 
     @app.get("/api/replay")
     def get_replay(session_id: str = ""):
-        provider = get_provider()
-        replay = build_replay(root, session_id, staging, provider.provider_name, provider.model)
+        replay = build_replay(root, session_id, staging)
         return replay if replay else JSONResponse({"error": "No recorded run with that id."}, status_code=404)
 
     # Plain `def` so long runs (agents, test reruns, model downloads) go to a worker thread
@@ -383,11 +397,9 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         return JSONResponse(body, status_code=status)
 
     @app.post("/api/ask")
-    async def ask(payload: Dict[str, Any]):
-        provider = get_provider()
+    def ask(payload: Dict[str, Any]):
         names = payload.get("names") if isinstance(payload.get("names"), dict) else {}
-        reporter = StatusReporter(staging, status_board, provider_name=provider.provider_name, model=provider.model)
-        report = reporter.answer(str(payload.get("question", "")), selected=payload.get("selected"), names={k: str(v) for k, v in names.items()})
+        report = status_reporter().answer(str(payload.get("question", "")), selected=payload.get("selected"), names={k: str(v) for k, v in names.items()})
         return report or {"answered": False}
 
     # --- Project files: planning material people upload for the team ---
@@ -507,8 +519,12 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         line, after_cr = "", False
         try:
             while True:
-                data = await websocket.receive_text()
+                data = KEY_CODES.sub("", await websocket.receive_text())
                 for ch in data:
+                    if ch == "\x03":                # Ctrl+C
+                        line = ""
+                        await websocket.send_text("^C\r\n" + prompt)
+                        continue
                     if ch == "\n" and after_cr:     # \r\n is one Enter
                         after_cr = False
                         continue

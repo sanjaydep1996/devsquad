@@ -11,6 +11,7 @@ These tests run the real code on small throwaway projects and fail if a made-up 
 
 import http.client
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -161,6 +162,24 @@ class TheTerminalOnlyReportsRealRuns(unittest.TestCase):
         self.assertIn("FAILED:", plain)
         self.assertNotIn("100% PASS", plain)
 
+    def test_keys_that_are_not_letters_never_get_into_the_command(self):
+        """What the real xterm sends for arrow keys, Home, Delete and Ctrl+C."""
+        try:
+            from fastapi.testclient import TestClient
+        except Exception:
+            self.skipTest("fastapi is not installed")
+        from devsquad.server.fastapi_app import create_app
+        client = TestClient(create_app(project()), base_url="http://localhost:8080")
+        with client.websocket_connect("ws://localhost:8080/ws/terminal/apex", headers={"Origin": "http://localhost:8080"}) as ws:
+            ws.receive_text()
+            for key in ("devsquad bl", "\x03", "\x1b[D", "wh", "\x1b[A", "\x1bOH", "o", "\x1b[3~", "\x1bb", "am", "\t", "i", "\r"):
+                ws.send_text(key)
+            seen = ""
+            while "isn't one of" not in seen:
+                seen += ws.receive_text()
+        self.assertIn("Not run: 'whoami'", seen)
+        self.assertIn("devsquad bl^C\r\n", seen)
+
 
 class ApplyingNeedsEvidence(unittest.TestCase):
     def staged(self, status):
@@ -190,6 +209,55 @@ class ApplyingNeedsEvidence(unittest.TestCase):
     def test_a_passing_suite_alone_is_not_proof(self):
         deck = self.staged("unproven")
         self.assertFalse(is_proven(deck.load_task("task-x")))
+
+    REFUSED = "Not applied: this run hasn't finished, so there's no change to apply."
+
+    def test_a_run_that_has_not_finished_has_no_change_to_apply(self):
+        """A run is on the desk from its first moment, and one that was killed stays there like that. Its changes are saved at its end."""
+        for name, status, tdd in (("going on, or killed", "staged", {}), ("rejected meanwhile", "rejected", {}), ("applied by an older version, and rolled back", "rejected", {"applied_from": "staged"})):
+            deck = StagingDeck(project())
+            task = deck.create_task("task-x", "Change calc")
+            task.status, task.tdd = status, tdd
+            deck.save_task(task)
+            for force in (False, True):
+                with self.subTest(name, force=force):
+                    with self.assertRaises(ValueError) as refused:
+                        deck.apply_task("task-x", force=force)
+                    self.assertEqual((str(refused.exception), deck.load_task("task-x").status), (self.REFUSED, status))
+
+    def test_a_change_that_was_never_tested_can_be_applied(self):
+        self.staged("staged").apply_task("task-x")   # nothing in DevSquad stages one, but a script of your own can. The desk calls it NOT TESTED
+
+    def test_neither_server_nor_the_command_line_applies_a_run_that_has_not_finished(self):
+        root = project()
+        StagingDeck(root).create_task("group-12ab34cd-shop", "Change calc")
+        out = subprocess.run([sys.executable, "-m", "devsquad", "apply", "group-12ab34cd-shop", "--force"], cwd=root, env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True, timeout=60)
+        self.assertEqual((out.returncode, self.REFUSED in out.stdout + out.stderr), (1, True), out.stdout + out.stderr)
+        server = start_studio_server(root, 0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=20)
+        self.addCleanup(conn.close)
+        headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{server.server_address[1]}"}
+        conn.request("POST", "/api/apply?id=group-12ab34cd-shop", json.dumps({"force": True}), headers)
+        res = conn.getresponse()
+        self.assertEqual((res.status, json.loads(res.read())), (409, {"success": False, "error": self.REFUSED}))
+        # The same change as part of one across repos. Both servers have that way
+        groups = root / ".devsquad" / "workspace" / "groups"
+        groups.mkdir(parents=True, exist_ok=True)
+        (groups / "group-12ab34cd.json").write_text(json.dumps({"id": "group-12ab34cd", "goal": "Change calc", "members": [{"repo": "shop", "path": str(root), "task_id": "group-12ab34cd-shop"}]}))
+        conn.request("POST", "/api/v6/workspace/groups/group-12ab34cd/apply", json.dumps({"force": True}), headers)
+        res = conn.getresponse()
+        self.assertEqual((res.status, json.loads(res.read())["error"]), (400, self.REFUSED))
+        try:
+            from fastapi.testclient import TestClient
+        except Exception:
+            return
+        from devsquad.server.fastapi_app import create_app
+        client = TestClient(create_app(root), base_url="http://localhost:8080")
+        got = client.post("/api/v6/workspace/groups/group-12ab34cd/apply", json={"force": True}, headers={"Origin": "http://localhost:8080"})
+        self.assertEqual((got.status_code, got.json()["error"]), (400, self.REFUSED))
 
 
 class ChecksThatRanNothingSaySo(unittest.TestCase):

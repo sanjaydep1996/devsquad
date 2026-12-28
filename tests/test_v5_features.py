@@ -114,7 +114,7 @@ class TestTaskBoard(TempRoot):
 class TestSetupCheck(TempRoot):
     def check(self, models, which=None):
         c = SetupCheck(self.root, which=which or (lambda name: None))
-        c.models = lambda: models
+        c.installed = lambda: None if models is None else [{"name": m} for m in models]
         return c
 
     def test_nothing_installed(self):

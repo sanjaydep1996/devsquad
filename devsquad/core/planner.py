@@ -70,7 +70,7 @@ class Planner:
         if not goal:
             raise ValueError("Describe what you want built.")
         if provider is None or "template" in getattr(provider, "provider_name", "template"):
-            plan = self._template_plan(goal, "Template mode: this is a standard task list, not an AI plan. Connect Ollama for a real plan with risks and questions.")
+            plan = self._template_plan(goal, "Template mode: this is a standard task list, not an AI plan. " + (getattr(provider, "note", "") or "Connect Ollama for a real plan with risks and questions."))
         else:
             prompt = (
                 "You are Apex, the tech lead. Plan this work for a team of six: apex (spec), alpha_be (backend), "

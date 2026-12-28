@@ -68,7 +68,7 @@ class V6Api:
             names = p.get("repos") if isinstance(p.get("repos"), list) else None
             try:
                 group = ws.run(str(p.get("goal") or ""), provider=self.provider(), repos=[str(n) for n in names] if names else None,
-                               event_callback=self.services.get("events"))
+                               event_callback=self.services.get("events"), choose=self.services.get("choose"))
             finally:
                 if self.services.get("finish"):
                     self.services["finish"]()

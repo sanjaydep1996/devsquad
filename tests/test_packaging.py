@@ -1,6 +1,7 @@
 """The package installs: only devsquad is packaged, with its page, people and field guides."""
 
 import pathlib
+import re
 import unittest
 
 try:
@@ -29,6 +30,15 @@ class TestPackaging(unittest.TestCase):
         from devsquad import __version__
         self.assertEqual(CONFIG["project"]["version"], __version__)
         self.assertEqual(CONFIG["project"]["license"], "MIT")
+
+
+class TestDocuments(unittest.TestCase):
+    def test_the_documents_are_about_this_version(self):
+        from devsquad import __version__
+        read = lambda name: (ROOT / name).read_text(encoding="utf-8")
+        self.assertEqual(re.search(r"^## \[([^\]]+)\]", read("CHANGELOG.md"), re.M)[1], __version__)
+        self.assertIn(__version__, read("docs/STATUS.md").split("\n## ")[0])
+        self.assertIn(f"New in version {__version__.rsplit('.', 1)[0]}:", read("README.md"))
 
 
 if __name__ == "__main__":

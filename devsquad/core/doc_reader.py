@@ -11,11 +11,11 @@ Images are described by a local Ollama vision model such as llava, only when one
 import base64
 import json
 import re
-import urllib.error
 import urllib.request
 import zlib
 from typing import Optional
 from ..llm import endpoints
+from ..llm.models import NO_ANSWER
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 MAX_PDF_STREAM = 8 * 1024 * 1024
@@ -125,6 +125,6 @@ def describe_image(data: bytes, model: str, ollama_url: Optional[str] = None, ti
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             text = json.loads(resp.read().decode("utf-8")).get("response", "")
-    except (urllib.error.URLError, OSError, ValueError):
+    except NO_ANSWER:
         return None
     return text.strip() or None

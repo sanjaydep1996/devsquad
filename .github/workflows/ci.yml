@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
 
-  # The lock on test runs works differently on a Mac, so it needs a Mac to be checked
+  # The lock on test runs works differently on a Mac, and the one that says whether a run goes on may too, so they need a Mac to be checked
   lock-on-mac:
     runs-on: macos-latest
     steps:
@@ -57,3 +57,5 @@ jobs:
         run: python -m unittest discover tests -p "test_locked_runs.py" -v
       - name: The swarm's rules hold here too (links, clean copies, upper and lower case)
         run: python -m unittest discover tests -p "test_swarm_loopholes.py" -v
+      - name: A run that was cut off is told from one that goes on
+        run: python -m unittest discover tests -p "test_killed_runs.py" -v

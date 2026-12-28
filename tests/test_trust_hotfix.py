@@ -351,8 +351,10 @@ class StudioPage(unittest.TestCase):
     def test_one_launch_is_one_run_and_nothing_is_pre_filled(self):
         start = self.PAGE.index("async function startFeatureRelay()")
         body = self.PAGE[start:self.PAGE.index("// Dynamic Connection", start)]
-        self.assertEqual(body.count("fetch("), 1)
+        self.assertEqual((body.count("giveTask("), body.count("fetch(")), (1, 0))   # the chat gives its tasks through the same function
         self.assertNotRegex(body, r"\bfor\s*\(")
+        start = self.PAGE.index("async function giveTask(")
+        self.assertEqual(self.PAGE[start:self.PAGE.index("async function sendTaskPrompt()", start)].count("fetch("), 1)
         for old in ("Stripe Billing", "relayPlaybookSelect", "dev-city start"):
             self.assertNotIn(old, self.PAGE)
 

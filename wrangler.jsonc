@@ -1,8 +1,9 @@
 // DevSquad's free demo website on Cloudflare (Workers static assets, Free plan).
 //
 // Static files only: there is no Worker script ("main"), so every request is a static asset request, which Cloudflare
-// serves free and without limit. The build step copies the Studio page and its 3D models (devsquad/web) into dist/,
-// with studio.html as the home page and the same security headers as devsquad/server/server.py.
+// serves free and without limit. The build step copies the Studio page, its 3D models and the Swarm (devsquad/web) into
+// dist/, with studio.html as the home page and the same security headers as DevSquad's own server. No DevSquad answers
+// here, so the Swarm plays its 80 recordings. (Its public page is a website of its own: cloudflare/swarm.)
 // The repository's data/usage.json is left out on purpose: it is mock data, and without it the page shows no usage
 // numbers ("No usage data"). Agents, tests and the terminal need `devsquad up` on your computer.
 //

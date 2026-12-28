@@ -32,6 +32,7 @@ class StagedTask:
     tdd: Dict[str, Any] = field(default_factory=dict)      # red and green test evidence (proven TDD)
     review: Dict[str, Any] = field(default_factory=dict)   # fresh-eyes review, pattern review and contract checks
     applied_files: List[Dict[str, Any]] = field(default_factory=list)   # what apply wrote: path, and if it existed before
+    ai: Dict[str, str] = field(default_factory=dict)       # who wrote it: provider, model, and a note when that needs one
 
 
 def is_proven(task: StagedTask) -> bool:
@@ -41,6 +42,11 @@ def is_proven(task: StagedTask) -> bool:
     if task.status == "tested_green":
         return True
     return task.status == "applied" and (task.tdd or {}).get("applied_from") == "tested_green"
+
+
+def unfinished(task: StagedTask) -> bool:
+    """The run is still going on, or it was cut off: its changes, its test result and its verdict are saved only at its end."""
+    return not (task.diffs or task.test_result or (task.tdd or {}).get("verdict"))
 
 
 # Statuses that need force=True to apply: there's no evidence the change works, or evidence that it doesn't
@@ -76,7 +82,7 @@ class StagingDeck:
             raise ValueError(f"Directory traversal detected in task ID: {task_id}")
         return cleaned
 
-    def create_task(self, task_id: str, goal: str) -> StagedTask:
+    def create_task(self, task_id: str, goal: str, ai: Optional[Dict[str, str]] = None) -> StagedTask:
         """Initializes a new staged task entry."""
         tid = self._sanitize_id(task_id)
         task = StagedTask(
@@ -84,6 +90,7 @@ class StagingDeck:
             goal=goal,
             status="staged",
             created_at=time.time(),
+            ai=ai or {},
         )
         self.save_task(task)
         return task
@@ -131,6 +138,7 @@ class StagingDeck:
                 tdd=data.get("tdd") or {},
                 review=data.get("review") or {},
                 applied_files=data.get("applied_files") or [],
+                ai=data.get("ai") or {},
             )
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
@@ -165,6 +173,8 @@ class StagingDeck:
             raise ValueError("Not applied: this task is already applied.")
         if task.status == "failed":
             raise ValueError("Not applied: this run failed before it finished, so there's no change to apply.")
+        if unfinished(task):
+            raise ValueError("Not applied: this run hasn't finished, so there's no change to apply.")
         # A change that was rolled back is as proven, or not, as it was before it was applied
         evidence = (task.tdd or {}).get("applied_from", task.status) if task.status == "rejected" else task.status
         if evidence in NEEDS_FORCE and not force:

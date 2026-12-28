@@ -26,7 +26,7 @@ class FreshReviewer:
         name = getattr(self.provider, "provider_name", "template")
         if self.provider is None or "template" in name:
             return {"verdict": "skipped", "findings": [], "model": "",
-                    "note": "The fresh-eyes review needs a local model (Ollama). Templates can't review code."}
+                    "note": f"The fresh-eyes review needs a local model (Ollama). Templates can't review code. {getattr(self.provider, 'note', '')}".strip()}
         patch = "\n".join(getattr(d, "patch_text", "") for d in diffs)[:12000]
         prompt = (f"GOAL OF THE CHANGE: {goal}\n\nTHE DIFF:\n```diff\n{patch}\n```\n\n"
                   'Reply with only this JSON: {"verdict": "pass" or "concerns", "findings": '

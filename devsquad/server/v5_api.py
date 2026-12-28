@@ -60,8 +60,7 @@ class V5Api:
 
         def read(data: bytes) -> Optional[str]:
             if "model" not in cache:
-                from ..core.setup_check import vision_model
-                cache["model"] = vision_model(self.setup.models() or [])
+                cache["model"] = self.setup.sees()
             return describe_image(data, cache["model"], self.setup.ollama_url) if cache["model"] else None
         return read
 
@@ -184,8 +183,7 @@ class V5Api:
         if kind == "plan":
             plan = self.planner.get(ident)
             return 200, as_download(plan_markdown(plan), f"devsquad-{ident}", fmt, f"Plan: {plan.get('goal', '')}"[:90])
-        provider = self.provider()
-        replay = build_replay(self.root, ident, self.staging, getattr(provider, "provider_name", ""), getattr(provider, "model", ""))
+        replay = build_replay(self.root, ident, self.staging)
         if not replay:
             return 404, {"ok": False, "error": "No recorded run with that id."}
         if kind == "replay":

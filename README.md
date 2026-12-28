@@ -9,15 +9,45 @@
 
 **[▶ Open the live demo of DevSquad Swarm](https://devsquad-swarm.sanjaydeep22ai.workers.dev)**: free, in your browser, on a phone or a computer. It replays recorded runs, so nothing you do there changes any code.
 
-**New in version 0.9:** tests written by the AI are locked in, and several DevSquads can work on one project. Version 0.9.1 closes loopholes in both. Details in the [changelog](CHANGELOG.md).
+**New in version 0.10:** [the Swarm in DevSquad's window](#-watch-your-run-the-swarm). 320 robots act out your own run while it happens. Details in the [changelog](CHANGELOG.md).
 
 **What works today, what's partial, what's a simulation, and how each part is checked: [docs/STATUS.md](docs/STATUS.md).**
 
 <p align="center">
-  <a href="https://devsquad-swarm.sanjaydeep22ai.workers.dev"><img src="docs/swarm-building.jpg" alt="DevSquad Swarm: an office building by the water at sunrise. Each floor is one safety test, each bay is one recorded run with four robots, and a list on the right says how many runs passed" width="100%" /></a>
+  <img src="docs/swarm-view-fix.jpg" alt="DevSquad's window during a run. Between the menu and the chat, the Swarm says: A test failed. Alpha fixes the code, try 1 of 3. A big robot stands in a wheel of small ones with welding sparks, on the water in front of an office building" width="100%" />
 </p>
 
-## 🐝 DevSquad Swarm
+## 🎬 Watch your run: the Swarm
+
+**Click "Swarm" in the Studio's menu, and give DevSquad a task in the chat as always.** All 320 robots act out that one run while it happens:
+
+| DevSquad is... | The robots build... |
+| --- | --- |
+| planning | a ball |
+| writing the test, and running all tests | a wall |
+| writing the code | a tower |
+| repairing the code after a failed test | a wheel, with sparks |
+| reading the change with fresh eyes | an eye |
+| packing it up | an open hand |
+| finished | a giant: thumb up when the change is proven, hands on his hips when it isn't |
+
+<p align="center">
+  <img src="docs/swarm-view-proven.jpg" alt="The same run at its end. The Swarm says: Proven. Your change is ready for you. A giant with sunglasses, made of all 320 robots, gives a thumbs up, and a button opens the Review Desk" width="100%" />
+</p>
+
+- **Nothing is made up.** Every shape stands for a step that DevSquad recorded. A shape stays for at least four seconds. When a run is faster than that, the show catches up, and it never leaves out a repair of the run on show. A run that begins and ends while another one is going on only lights its room, and when several end while one is being shown, only the newest is played after it.
+- **A run that was cut off says so.** When DevSquad is stopped in the middle of a run, the page shows that the run stopped as soon as DevSquad is back, and the next task plays at once.
+- **Click a robot** to read what each of the four agents said. **My runs** lists your runs, and each finished one lights a room of the building. Click it to see the run again.
+- **You decide on the Review Desk, as before.** A button takes you there at the end. A task from the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file; `devsquad task "..." --file path/to/file` does.
+- Runs from the command line show up too. Before your first run, it plays the 80 recordings of the [public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev), labelled "Example, not your runs".
+- **What it needs:** `devsquad up` and a browser with 3D graphics (WebGL). Without 3D, the same story is told in words. The page loads nothing from the internet, and the 3D office rests while it's open.
+- **Not tried yet:** a real AI model (the pictures show a real run with a stand-in for the model), Safari, Firefox and Windows. It was opened in Chrome on a Mac, but no run has been watched there yet, and its speed there hasn't been measured. More in [docs/STATUS.md](docs/STATUS.md).
+
+## 🐝 DevSquad Swarm, the public page
+
+<p align="center">
+  <a href="https://devsquad-swarm.sanjaydeep22ai.workers.dev"><img src="docs/swarm-building.jpg" alt="DevSquad Swarm: an office building by the water at sunrise. Each floor is one safety test, each bay is one recorded run with four robots, and a list on the right says how many runs passed" width="100%" /></a>
+</p>
 
 **DevSquad Swarm shows what the four agents really did, as a 3D scene in your browser.** Every bay of the building is one recorded test run, with a team of four robots: **Apex** plans, **Gamma** tests, **Alpha** writes the code and **Delta** packs it up. Release the swarm, and the robots build one shape for each step of the work.
 
@@ -112,7 +142,7 @@ Click **Build → Blast Radius** in the topbar to inspect AST dependencies:
 - DevSquad can create, list and remove task worktrees under `.devsquad/worktrees/<task-id>`, branched off `HEAD` without touching unstaged edits.
 - Relays don't use them yet (their tests run in a throwaway copy); **Ship** commits from its own worktree.
 
-### 3. 🐛 Issue-to-Repro Bug Swarm
+### 3. 🐛 Issue-to-Repro Bug fixer
 Paste a GitHub Issue, Sentry error log, or raw stack trace:
 1. **Apex Lead**: Plans the fix from the report.
 2. **Gamma QA**: Writes a reproduction test that has to fail on today's code (RED).
@@ -241,16 +271,17 @@ DevSquad works on the folder you start it in. Its runs, plans and settings go in
 ollama pull qwen2.5-coder:7b     # https://ollama.com
 ```
 
-DevSquad uses Ollama when it is running. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates. On a slow computer, `DEVSQUAD_MODEL_TIMEOUT` sets how many seconds to wait for one answer (default 300). A test run may take two minutes; `DEVSQUAD_TEST_TIMEOUT` (in seconds) allows more.
+DevSquad uses Ollama when it is running, with the model you have: `qwen2.5-coder:7b` if it's there, else another coding model, else another one that writes text, the bigger first. `DEVSQUAD_MODEL`, or `--model` on the command line, names one, and DevSquad never swaps that for another. It chooses again for every run, so you can start Ollama or download a model while DevSquad is running. Models that Ollama runs on its own servers (`...-cloud`) are never used, also when you name one, because your code would leave your computer: DevSquad says so and sends nothing. LM Studio and other OpenAI-compatible local servers work too: `DEVSQUAD_PROVIDER=openai-compatible` (default address `http://localhost:1234/v1`, or set `DEVSQUAD_LOCAL_LLM_URL`). With no model, the agents fall back to fixed templates. On a slow computer, `DEVSQUAD_MODEL_TIMEOUT` sets how many seconds to wait for one answer (default 300). A test run may take two minutes; `DEVSQUAD_TEST_TIMEOUT` (in seconds) allows more.
 
 | Works without a model | Needs a model to be useful |
 | --- | --- |
 | Review Desk (diffs, apply, rollback), command guard, contract drift, flaky tests, git bisect, licences & SBOM, UAE data guard, standups, test data, alerts, task board, flight recorder, replay | Run a relay (`devsquad task`), fix failing tests (`devsquad fix`), fresh-eyes review, plan then build, new app, research desk, code review |
 
-**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`. It doesn't have every route yet (no relays or Review Desk there); `devsquad up` is the full Studio. See [docs/STATUS.md](docs/STATUS.md).
+**FastAPI and WebSockets (optional):** `pip install -e ".[server]"`, then `devsquad up --fastapi`. It doesn't have every route yet (no tasks from the chat, no relays and no Review Desk there); `devsquad up` is the full Studio. See [docs/STATUS.md](docs/STATUS.md).
 
 Open `http://localhost:8080` to access the **DevSquad Studio**:
 - **Virtual Office Floor**: Watch Apex, Alpha, Beta, Gamma, Delta, and Zeta collaborate in real-time.
+- **Swarm**: Watch your own run, [acted out by 320 robots](#-watch-your-run-the-swarm).
 - **Terminal Sidecar**: Click any desk to open a terminal that runs a few real commands on your project (`help` lists them).
 - **The Negotiation Table**: Click the conference room to merge two agents' versions of a file, with what was kept and dropped spelled out.
 - **The Review Desk**: Inspect side-by-side diffs and the proof behind each change, then click **"Apply to Workspace"** or **"Rollback"**.
@@ -342,7 +373,7 @@ Click **Workshop** in the topbar. Everything below works in template mode and ge
 - Preview each file, tick the ones you want, and add them. Existing files are kept unless you choose to replace them.
 
 ### 5. ✅ Setup
-- Checks for Ollama, the recommended coding model (`qwen2.5-coder:7b`), an optional vision model, git and pytest, and says the next step for each gap. Models can be downloaded from the panel.
+- Says which model DevSquad uses, and checks for Ollama, a coding model (`qwen2.5-coder:7b` is recommended), an optional vision model, git and pytest, and says the next step for each gap. Models can be downloaded from the panel.
 
 ### 6. 🧭 Know-how: agents decide from field guides
 - Each teammate keeps field guides with fundamentals and a decision rule per entry: **Architecture**, **Backend**, **Frontend**, **Testing**, **DevOps**, **Security**, **Docs** and **Research** (which user-research method answers which question, interview guides, usability tests, synthesis, success metrics).
@@ -421,9 +452,9 @@ Reads backend endpoints from OpenAPI files and from FastAPI, Flask, Django, Expr
 A check that ran nothing never reports a pass, and a failure never rolls up into one.
 
 - **The terminal runs real commands**: `test`, `git status`, `blast` and `audit` on your project, with their real output. Anything else is refused.
-- **The Bug Swarm proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
+- **The Bug fixer proves its fix**: a reproduction test that must fail first, then a fix until the suite passes, the same as a relay.
 - **No made-up scores**: the Studio shows cost and token numbers only from your own `data/usage.json`, and "No usage data" without one. The security scan, accessibility check and blast radius say "not scanned", "not checked" or `UNKNOWN` when they had nothing to look at, and the MCP tools do the real work.
-- **A missing test runner is "not run"**, never a failing test, and a run where no tests ran is never green.
+- **A missing test runner is "not run"**, never a failing test, and a run where no tests ran, or every one was skipped, is never green, whether it's pytest, npm, Jest, Vitest, Mocha, Go or Cargo.
 - **What works today, what's partial and what's a simulation**: [docs/STATUS.md](docs/STATUS.md).
 
 ## 🏙️ DevSquad v0.8.0: an office and city built in Blender
@@ -480,7 +511,7 @@ It's for people who trust each other: anyone who can push to the project can add
 The Studio can be published as a free demo website on Cloudflare. **It isn't online at the moment.** Everything is set up in `wrangler.jsonc`:
 
 - **Free:** it serves static files only, with no Worker script, and Cloudflare serves static files free and without limit on every plan. The site is a few dozen files against the Free plan's 20,000, and the largest 3D model is well under the 25 MiB limit. `tests/test_cloudflare_site.py` checks both.
-- **The full 3D office:** it includes the rigged people and the Blender office and city.
+- **The full 3D office:** it includes the rigged people and the Blender office and city, and the Swarm with its 80 recordings.
 - **Honest data:** the repository's mock `data/usage.json` is left out, so the page shows no cost or token numbers ("No usage data") instead of made-up ones.
 - **What needs your computer:** agents, relays, tests and the terminal run with `devsquad up`; on the website those panels say they're not connected.
 
@@ -492,9 +523,11 @@ To publish it (once, by the repository owner):
 
 To try the same build locally: `npx wrangler dev` (serves http://localhost:8787).
 
+The [Swarm's public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev) is a website of its own, with its settings in `cloudflare/swarm`. From its next publishing on, it's made from the same files as the Swarm in DevSquad. To publish it: `npx wrangler deploy`, in that folder.
+
 ## 🧪 Testing & Verification
 
-Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the bug swarm, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.13: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
+Unit tests cover repo scanning, diff computation, task staging, blast-radius analysis, worktrees, the Bug fixer, the relay, flight recording, git bisect, and the rule that a check which ran nothing never reports a pass (`tests/test_honest_results.py`). CI runs them twice on Python 3.10–3.13: with the standard library only, and with FastAPI installed, where FastAPI tests may not be skipped.
 
 ```bash
 python3 -m unittest discover tests -v

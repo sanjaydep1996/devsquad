@@ -8,7 +8,9 @@ import os
 import pathlib
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+from . import alive
 
 
 @dataclass
@@ -34,6 +36,10 @@ class FlightRecorder:
     def _get_log_path(self, session_id: str) -> pathlib.Path:
         safe_id = "".join(c for c in session_id if c.isalnum() or c in ("-", "_"))
         return self.logs_dir / f"{safe_id}.jsonl"
+
+    def hold(self, session_id: str) -> Callable[[], None]:
+        """Shows everybody that this run's process is there, until the function it returns is called."""
+        return alive.hold(self._get_log_path(session_id).with_suffix(".lock"))
 
     def record_event(
         self,

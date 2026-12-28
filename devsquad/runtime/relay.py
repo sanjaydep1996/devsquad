@@ -54,6 +54,7 @@ def evidence(result: TestRunResult) -> Dict[str, Any]:
 
 
 _TURNS: Dict[pathlib.Path, threading.Lock] = {}
+_AT_WORK: Dict[pathlib.Path, BaseProvider] = {}     # the AI of each run that is going on in this process, whichever relay runs it
 _TURNS_GUARD = threading.Lock()
 
 
@@ -67,8 +68,10 @@ def _one_at_a_time(run):
         if not turn.acquire(blocking=False):
             self.event_cb("System", "QUEUED", {"message": "Another run is using this project. This one starts when it finishes."})
             turn.acquire()
-        self._open_task = None
+        self._open_task, self._let_go = None, lambda: None
         try:
+            self._use(self.choose() if self.choose else self.provider)
+            _AT_WORK[self.root] = self.provider
             return run(self, *args, **kwargs)
         except BaseException as e:
             task = self._open_task
@@ -80,6 +83,8 @@ def _one_at_a_time(run):
             raise
         finally:
             self._open_task = None
+            _AT_WORK.pop(self.root, None)
+            self._let_go()      # only now, when the outcome is saved: a run that nobody holds and that has none was stopped
             turn.release()
     return wrapper
 
@@ -94,9 +99,11 @@ class AutonomousRelay:
         event_callback: Optional[Callable[[str, str, Dict], None]] = None,
         max_heal_retries: int = 3,
         test_command: Optional[List[str]] = None,
+        choose: Optional[Callable[[], BaseProvider]] = None,
     ):
+        """`choose` picks the AI again at the start of every run. Without it, every run uses `provider`."""
         self.root = (root or pathlib.Path.cwd()).resolve()
-        self.provider = provider
+        self.provider, self.choose = provider, choose
         self.event_cb = event_callback or (lambda agent, event, data: None)
         self.max_heal_retries = max_heal_retries
         self.test_command = test_command
@@ -110,6 +117,23 @@ class AutonomousRelay:
         self.gamma = GammaQA(provider)
         self.delta = DeltaDevOps(provider)
         self.recorder = FlightRecorder(self.root)
+
+    def current(self) -> BaseProvider:
+        """The AI as of now: the one of the run that is going on, also when that's a bug fixer's or another repo's, because a run keeps the one it began with.
+        Otherwise it's chosen again. Ollama may have been started, stopped or given a model since the last run."""
+        at_work = dict(_AT_WORK)
+        return at_work.get(self.root) or next(iter(at_work.values()), None) or (self.choose() if self.choose else self.provider)
+
+    def _use(self, provider: BaseProvider) -> None:
+        self.provider = provider
+        for agent in (self.apex, self.alpha, self.gamma, self.delta):
+            agent.provider = provider
+
+    def _begin(self, tid: str, goal: str) -> StagedTask:
+        self._let_go = self.recorder.hold(tid)      # before there's a record of it
+        ai = {key: str(getattr(self.provider, name, "")) for key, name in (("provider", "provider_name"), ("model", "model"), ("note", "note"))}
+        self._open_task = self.staging.create_task(tid, goal, ai=ai)
+        return self._open_task
 
     def _log(self, task: StagedTask, agent: str, event: str, message: str, data: Optional[Dict] = None):
         payload = data or {}
@@ -216,19 +240,22 @@ class AutonomousRelay:
         cmd = list(command or self.test_command or (meta.test_runners[0].command if meta.test_runners else ["python3", "-m", "unittest", "discover"]))
         with Sandbox(self.root) as box:
             red = box.run(cmd)
-            if red.passed:
-                raise ValueError("The tests already pass, so there's nothing to fix.")
             if red.exit_code == 126:
                 raise ValueError(red.output)
+            if red_outcome(red) == "not_run" and red.exit_code in (0, 5):       # 5: Python's tools, when they found none
+                raise ValueError("No test ran, so there's nothing to fix. The project has no tests yet, or every one of them is skipped. "
+                                 "Write a test that shows what's broken, then try again.")
             if red_outcome(red) == "not_run":
                 raise ValueError("The tests couldn't run: " + (red.failure_summary or red.output)[:300])
+            if red.passed:
+                raise ValueError("The tests already pass, so there's nothing to fix.")
             files = suspects(box.path, red.output)
             if not files:
                 raise ValueError("Couldn't tell which code file the failure comes from. Run the task with the file named instead.")
             first = next((l.strip() for l in red.output.splitlines() if "Error" in l or "assert" in l.lower()), "the failing tests")
             goal = f"Fix failing tests: {first[:120]}"
             tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-            task = self._open_task = self.staging.create_task(tid, goal)
+            task = self._begin(tid, goal)
             target = files[0]
             original = self._read(target)
             self._log(task, "Gamma", "RED_PROVEN", f"The tests fail today ({' '.join(cmd)}): {first[:160]}")
@@ -281,7 +308,7 @@ class AutonomousRelay:
         `reference` is the text of any files the person attached; the architect plans from it.
         """
         tid = task_id or f"task-{uuid.uuid4().hex[:8]}"
-        task = self._open_task = self.staging.create_task(tid, goal)
+        task = self._begin(tid, goal)
 
         # 1. Repo Context Analysis
         self._log(task, "System", "ANALYSIS", f"Analyzing repository context at {self.root.name}...")
@@ -290,8 +317,11 @@ class AutonomousRelay:
         rules = self.context_engine.read_rules_context()
 
         # Target defaults
-        t_file = target_file or ("src/feature.py" if "python" in meta.languages else "src/feature.js")
-        t_test = test_file or ("tests/test_feature.py" if "python" in meta.languages else "tests/feature.test.js")
+        # npm runs the tests in JavaScript, so where it comes first the new file is JavaScript too, also beside a script in Python
+        npm_first = bool(meta.test_runners) and meta.test_runners[0].name == "npm-test" and not {"javascript", "typescript"}.isdisjoint(meta.languages)
+        python = "python" in meta.languages and not npm_first
+        t_file = target_file or ("src/feature.py" if python else "src/feature.js")
+        t_test = test_file or ("tests/test_feature.py" if python else "tests/feature.test.js")
 
         # Each agent looks up its field guides for this task and decides from them, naming the guide
         kb = KnowledgeBase(self.root)
@@ -363,8 +393,8 @@ class AutonomousRelay:
             self._log(task, "Gamma", "VERIFYING", f"Running the whole test suite in a sandbox copy ({tdd['green_command']})...")
             test_res = box.run(test_cmd)
             heal_attempt = 0
-            # Changing the code can't fix a blocked or missing test command, so don't try
-            while not test_res.passed and test_res.exit_code not in (126, 127) and heal_attempt < self.max_heal_retries:
+            # Changing the code can't fix a blocked or missing test command, or a project without tests, so don't try
+            while not test_res.passed and (test_res.exit_code == 124 or not ran_nothing(test_res)) and heal_attempt < self.max_heal_retries:
                 heal_attempt += 1
                 self._log(task, "Gamma", "TEST_FAILED",
                           f"Tests failed (attempt {heal_attempt}/{self.max_heal_retries}). Sending the failure to Alpha...",

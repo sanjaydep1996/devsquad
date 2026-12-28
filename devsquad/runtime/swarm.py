@@ -25,9 +25,10 @@ class BugSwarm:
         provider: BaseProvider,
         root: pathlib.Path,
         event_callback: Optional[Callable[[str, str, Dict], None]] = None,
+        choose: Optional[Callable[[], BaseProvider]] = None,
     ):
         self.root = root.resolve()
-        self.provider = provider
+        self.provider, self.choose = provider, choose   # as for the relay
         self.event_cb = event_callback or (lambda agent, event, data: None)
 
     def run_swarm(
@@ -42,6 +43,6 @@ class BugSwarm:
         failed, or no tests ran)."""
         title = (issue_title or "").strip() or "Reported issue"
         reference = f"Bug report: {title}\n\n{issue_body_or_trace.strip()}" if (issue_body_or_trace or "").strip() else ""
-        relay = AutonomousRelay(self.provider, self.root, event_callback=self.event_cb)
+        relay = AutonomousRelay(self.provider, self.root, event_callback=self.event_cb, choose=self.choose)
         return relay.run_task(f"Fix bug: {title}", target_file=target_file, test_file=test_file,
                               task_id=f"bug-{uuid.uuid4().hex[:8]}", reference=reference)

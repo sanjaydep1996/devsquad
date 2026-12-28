@@ -1,0 +1,18 @@
+// The public page of DevSquad Swarm on Cloudflare (Workers static assets, Free plan): https://devsquad-swarm.sanjaydeep22ai.workers.dev
+//
+// Static files only: there is no Worker script ("main"), so every request is a static asset request, which Cloudflare
+// serves free and without limit. The build step copies the page that DevSquad serves under /swarm/ (devsquad/web/swarm)
+// into dist/, with headers of its own. No DevSquad answers behind it, so it plays the 80 recordings.
+//
+// To publish, from this folder: npx wrangler deploy
+// Or in the dashboard: Workers & Pages > devsquad-swarm > Settings > Build, with cloudflare/swarm as the root directory.
+{
+  "name": "devsquad-swarm",
+  "compatibility_date": "2026-12-24",
+  "build": {
+    "command": "rm -rf dist && mkdir -p dist && cp -R ../../devsquad/web/swarm/. dist/ && cp _headers dist/_headers"
+  },
+  "assets": {
+    "directory": "./dist"
+  }
+}

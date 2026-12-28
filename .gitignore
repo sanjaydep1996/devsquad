@@ -37,3 +37,6 @@ staging/
 
 # Cloudflare local runs
 .wrangler/
+
+# The Swarm's Blender work folder
+tools/swarm/blender/work/

@@ -4,6 +4,7 @@
 """Zero-dependency local HTTP server providing REST API and SSE event streaming for DevSquad Studio."""
 
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -15,19 +16,20 @@ import urllib.parse
 from dataclasses import asdict
 from typing import Callable, Dict, List, Optional
 from .guard import is_local_host, origin_is_this_server
+from . import swarm_page
 from ..core.files import MAX_FILE_BYTES, FileRejected, ProjectFiles
 from ..core.status import StatusBoard, StatusReporter
 from ..core.artifacts import ArtifactsPublisher
 from ..core.blast_radius import BlastRadiusAnalyzer
 from ..core.chaos import ChaosLab
-from ..core.context import RepoContextEngine
+from ..core.context import RepoContextEngine, project_mark
 from ..core.flaky_detector import FlakyTestDetector
 from ..core.mcp_hub import MCPHub
 from ..core.memory import MemoryLake
 from ..core.merge_arena import MergeConflictArena
 from ..core.roadmap import SpecRoadmapProjector
 from ..core.security_vault import SecurityVault
-from ..core.staging import StagingDeck, is_proven as proven
+from ..core.staging import StagingDeck, is_proven as proven, unfinished
 from ..core.terminal import run_command as run_terminal_command
 from ..core.visual_qa import VisualQAAuditor, audit_project_page
 from ..core.worktree import WorktreeManager
@@ -61,6 +63,7 @@ CONTENT_SECURITY_POLICY = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
     "font-src 'self' data: https://fonts.gstatic.com; "
     "img-src 'self' data: blob:; "
+    "frame-src 'self'; "
     "connect-src 'self' blob: https://cdn.jsdelivr.net http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; "
     "worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
@@ -91,40 +94,51 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
     v5: Optional[V5Api] = None
     v6: Optional[V6Api] = None
     v7: Optional[V7Api] = None
+    security_headers = SECURITY_HEADERS   # the Swarm page brings its own
 
     def end_headers(self):
-        for name, value in SECURITY_HEADERS:
+        for name, value in self.security_headers:
             self.send_header(name, value)
         super().end_headers()
+        if self.command == "HEAD":
+            self.wfile = io.BytesIO()   # what comes after the headers is the body
 
     def log_message(self, format, *args):
         # Mute default server access logs to keep terminal clean
         pass
 
     def do_HEAD(self):
-        if self._refuse_outsiders(changes_state=False):
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
+        """The answer to GET, without its body."""
+        connection = self.wfile
+        try:
+            self.do_GET()
+        finally:
+            self.wfile = connection
 
-    def _refuse_outsiders(self, changes_state: bool) -> bool:
+    def _refuse_outsiders(self, check_origin: bool) -> bool:
         """Sends a 403 and returns True unless the request comes from the studio's own page or a local tool."""
         ok = is_local_host(self.headers.get("Host"))
-        if ok and changes_state:
+        if ok and check_origin:
             ok = origin_is_this_server(self.headers.get("Origin"), self.server.server_address[1])
         if not ok:
             self.send_error(403, "DevSquad Studio only answers to its own local page")
         return not ok
 
     def do_GET(self):
-        if self._refuse_outsiders(changes_state=False):
-            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if self._refuse_outsiders(check_origin=swarm_page.is_swarm(path)):
+            return
         query = urllib.parse.parse_qs(parsed.query)
 
-        if path.startswith(V5_PREFIX):
+        if path == "/swarm":
+            self.send_response(301)
+            self.send_header("Location", "/swarm/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif path.startswith("/swarm/"):
+            self._serve_swarm(path)
+        elif path.startswith(V5_PREFIX):
             self._v5("GET", path, {})
         elif path.startswith(V6_PREFIX):
             self._v6("GET", path, {})
@@ -149,13 +163,16 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 self.send_error(404, "Not Found")
         elif path == "/api/status":
             ctx = RepoContextEngine(self.root).analyze()
+            provider = self._provider()
             self._serve_json({
                 "status": "online",
                 "repo_name": self.root.name,
+                "project": project_mark(self.root),
                 "languages": ctx.languages,
                 "test_runners": [tr.name for tr in ctx.test_runners],
-                "provider": self.relay.provider.provider_name if self.relay else "local",
-                "model": self.relay.provider.model if self.relay else "qwen2.5-coder:7b",
+                "provider": provider.provider_name,
+                "model": provider.model,
+                "note": provider.note,
             })
         elif path == "/api/sessions":
             tasks = self.staging.list_tasks() if self.staging else []
@@ -170,9 +187,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             ]
             self._serve_json({"sessions": sessions})
         elif path == "/api/replay":
-            provider = self.relay.provider if self.relay else None
-            replay = build_replay(self.root, query.get("session_id", [""])[0], self.staging,
-                                  getattr(provider, "provider_name", ""), getattr(provider, "model", ""))
+            replay = build_replay(self.root, query.get("session_id", [""])[0], self.staging)
             if replay:
                 self._serve_json(replay)
             else:
@@ -203,6 +218,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 "task_id": task.task_id,
                 "goal": task.goal,
                 "status": task.status,
+                "unfinished": unfinished(task),
                 "created_at": task.created_at,
                 "git_branch": task.git_branch,
                 "artifacts": task.artifacts,
@@ -287,7 +303,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(404, "Not Found")
 
     def do_POST(self):
-        if self._refuse_outsiders(changes_state=True):
+        if self._refuse_outsiders(check_origin=True):
             return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -341,11 +357,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
 
         if path == "/api/ask":
             # A status question gets an answer from recorded facts; anything else comes back as not answered
-            reporter = StatusReporter(
-                self.staging or StagingDeck(self.root), self.board,
-                provider_name=self.relay.provider.provider_name if self.relay else "",
-                model=self.relay.provider.model if self.relay else "",
-            )
+            provider = self._provider()
+            reporter = StatusReporter(self.staging or StagingDeck(self.root), self.board, provider_name=provider.provider_name, model=provider.model, note=provider.note)
             names = payload.get("names") if isinstance(payload.get("names"), dict) else {}
             report = reporter.answer(str(payload.get("question", "")), selected=payload.get("selected"), names={k: str(v) for k, v in names.items()})
             self._serve_json(report or {"answered": False})
@@ -374,6 +387,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                     "task_id": task.task_id,
                     "status": task.status,
                     "artifacts": task.artifacts,
+                    **task.ai,
                     "tests_passed": proven(task),
                     "proven": proven(task),
                     "run_note": f"{len(task.diffs)} files staged for review. " + ((task.tdd or {}).get("verdict") or "No tests ran for this change."),
@@ -455,8 +469,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             title = payload.get("title", "").strip() or "Reported Issue"
             trace = payload.get("trace", "").strip()
             tf = payload.get("target_file")
-            provider = self.relay.provider if self.relay else get_provider()
-            swarm = BugSwarm(provider, self.root)
+            swarm = BugSwarm(self._provider(), self.root, choose=get_provider)
             try:
                 task = swarm.run_swarm(title, trace, target_file=tf)
                 self._serve_json({
@@ -599,7 +612,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(404, "Not Found")
 
     def do_DELETE(self):
-        if self._refuse_outsiders(changes_state=True):
+        if self._refuse_outsiders(check_origin=True):
             return
         path = urllib.parse.urlparse(self.path).path
         if path.startswith(V5_PREFIX):
@@ -608,6 +621,10 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
             self._serve_json({"success": True})
         else:
             self.send_error(404, "Not Found")
+
+    def _provider(self):
+        """The AI for whatever starts now, or the one of the run that is going on."""
+        return self.relay.current() if self.relay else get_provider()
 
     def _api(self) -> V5Api:
         if StudioHandler.v5 is None or StudioHandler.v5.root != self.root:
@@ -665,6 +682,19 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _serve_swarm(self, path: str):
+        status, body, kind = swarm_page.page(path)
+        if status != 200:
+            self.send_error(status, "Not Found")
+            return
+        self.security_headers = swarm_page.HEADERS
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        del self.security_headers   # back to the Studio's for whatever this connection asks next
+        self.wfile.write(body)
 
     def _serve_look(self, folder: str, name: str):
         """The office's Blender look: only the .glb and .webp files that ship in web/models/office and web/models/city."""
@@ -733,6 +763,8 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
         self.end_headers()
+        if self.command == "HEAD":
+            return
 
         with StudioHandler.clients_lock:
             StudioHandler.clients.append(self.wfile)
@@ -748,7 +780,9 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
 
     @classmethod
     def _broadcast(cls, agent: str, event: str, data: Dict):
-        payload = f"data: {json.dumps({'agent': agent, 'event': event, 'data': data})}\n\n".encode("utf-8")
+        # The model comes along, because every run may use another one
+        ai = {"model": cls.relay.provider.model, "note": cls.relay.provider.note} if cls.relay else {}
+        payload = f"data: {json.dumps({'agent': agent, 'event': event, 'data': data, **ai})}\n\n".encode("utf-8")
         with cls.clients_lock:
             clients_copy = list(cls.clients)
         dead = []
@@ -769,7 +803,7 @@ def _make_v5(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]
     """The v0.5 routes, running tasks through the same relay and status board as the chat."""
     def provider():
         r = relay()
-        return r.provider if r else get_provider()
+        return r.current() if r else get_provider()
 
     def run_task(goal: str, reference: str, **files: str):
         r = relay()
@@ -783,7 +817,7 @@ def _make_v5(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]
     def status():
         p = provider()
         return StatusReporter(StudioHandler.staging or StagingDeck(root), StudioHandler.board,
-                              provider_name=getattr(p, "provider_name", ""), model=getattr(p, "model", ""))
+                              provider_name=p.provider_name, model=p.model, note=p.note)
 
     return V5Api(root, provider, run_task, staging=StudioHandler.staging, status=status)
 
@@ -792,9 +826,9 @@ def _make_v6(root: pathlib.Path, relay: "Callable[[], Optional[AutonomousRelay]]
     """The v0.6 routes, running work through the same relay and status board as the chat."""
     def provider():
         r = relay()
-        return r.provider if r else get_provider()
+        return r.current() if r else get_provider()
 
-    return V6Api(root, provider, relay=relay, staging=StudioHandler.staging or StagingDeck(root),
+    return V6Api(root, provider, choose=get_provider, relay=relay, staging=StudioHandler.staging or StagingDeck(root),
                  finish=lambda: StudioHandler.board.finish())
 
 
@@ -816,8 +850,6 @@ def start_studio_server(root: Optional[pathlib.Path] = None, port: int = 8080) -
     StudioHandler.root = r
     StudioHandler.staging = StagingDeck(r)
 
-    provider = get_provider()
-
     StudioHandler.board = StatusBoard()
 
     def on_event(agent, event, data):
@@ -827,7 +859,7 @@ def start_studio_server(root: Optional[pathlib.Path] = None, port: int = 8080) -
             StudioHandler.board.record(agent, event, data)
         StudioHandler._broadcast(agent, event, data)
 
-    StudioHandler.relay = AutonomousRelay(provider=provider, root=r, event_callback=on_event)
+    StudioHandler.relay = AutonomousRelay(provider=get_provider(), root=r, event_callback=on_event, choose=get_provider)
 
     server = StudioServer(("127.0.0.1", port), StudioHandler)
     return server

@@ -3,6 +3,62 @@
 All notable changes to DevSquad are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-27
+The Swarm comes into DevSquad's window: 320 robots act out your own run while it happens.
+
+### Added
+- **Swarm, a new entry in the Studio's menu.** It takes the office's place. The menu, the buttons at the top and the chat stay where they are. You give DevSquad a task as always, and the robots build one shape for each step: a ball for the plan, a wall for the tests, a tower for the code, a wheel when a failed test is being repaired, an eye for the review, a hand for packing up, and a giant at the end.
+- **Every shape stands for a step that DevSquad recorded**, and stays for at least four seconds. When a run is faster than the show, the show catches up, and it never leaves out a repair of the run on show. A run that isn't proven, or that stopped, is shown as just that, with the reason.
+- **Click a robot** to read what each of the four agents said. **My runs** lists your runs, and each finished one lights a room of the building. A click on either shows the run again. At the end a button opens the Review Desk, where you decide as before.
+- Runs from the command line and from `devsquad swarm next` show up too. **Full screen** shows the Swarm alone.
+- Before your first run it plays the 80 recordings of the [public page](https://devsquad-swarm.sanjaydeep22ai.workers.dev), labelled "Example, not your runs".
+- The page is part of DevSquad (about 4.5 MB) and loads nothing from the internet. Only the Studio itself may show it in a frame, and no other website can read your runs through it.
+- `/api/v7/swarm/runs` and `/api/v7/swarm/runs/<id>`: your newest 100 runs, and one run as a story, on both servers.
+- The public page's settings (`cloudflare/swarm`), the Blender scripts that made the robots, and the checks in a real browser (`tools/swarm`).
+
+### Changed
+- "Bug Swarm" is now called "Bug fixer", so that Swarm means one thing in the window.
+- The office rests while the Swarm is open, and the other way round. Only one 3D scene is loaded at a time, because the AI model needs the computer more.
+- The settings of the Studio's demo website include the Swarm, with the 80 recordings. The website still isn't online.
+
+### Fixed
+- **The chat lost a question and its answer** when you opened "AI Agents" and came back. Every agent now has a conversation of their own, and nothing in it is deleted.
+- **The window comes back by itself** when DevSquad was stopped and started again. Before, the chat stayed disconnected until you reloaded the page. When it was started in another project, at the same address, the window loads itself again.
+- **The Review Desk kept showing the change it had opened first**, so you could apply another one than you meant, and it didn't notice when a run ended. It now opens with the change you've just made, or the one the Swarm has just shown, loads it again each time and marks it in the list. Before anything is applied, it asks with your own words for the task.
+- **A run that hadn't finished, or was cut off, could be "applied".** DevSquad said that it had worked, and no file changed. It's now refused, also with `--force`.
+- **The chat said "Nothing ran. The office server isn't running"** when a run had failed, and when DevSquad was stopped in the middle of one. It now gives the run's own reason. When the connection broke, it says so, and where to look.
+- **The chat said only "Done." for a run that wasn't proven**, also when its tests still failed. It now says "Not proven." with the reason. The relay window uses the same words, and it no longer calls a run failed when only the connection broke.
+- The card beside the chat said "Model: Not connected" although DevSquad was there, and "Idle" while the agent was working.
+- The Review Desk's button didn't count a run that had just finished.
+- `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server takes none from there, and the Review Desk, which it doesn't have either, names the command that shows the change.
+- Under `devsquad up --fastapi` any website could put the Studio in a frame of its own. Now none can, as with `devsquad up`.
+- A task went to the terminal's agent instead of the chat's, after the terminal had been opened.
+- A black block stood in the office's street when animations were off.
+- A JavaScript project with a folder called `test` or `tests` got pytest, which found no tests. It now runs its own `npm test`, also when there's a script in Python in it, and a task without a named file then writes JavaScript.
+- **Every task failed unless you had `qwen2.5-coder:7b`.** DevSquad now works with the models you have, a coding model first, and the bigger first. `DEVSQUAD_MODEL` or `--model` names one, and that is never swapped for another, and never used when it runs on Ollama's servers. When it isn't there, the error gives Ollama's own words and the command that downloads it.
+- **Ollama was looked for only once, when DevSquad started.** It's now asked at the start of every run, so you can start it, or give it a model, later. The card, the chat, the setup check and a replay name the model that was really used. Older runs didn't record theirs, so a replay of one names none.
+- **A test run without a single test counted as passed** with Node, Jest, Vitest, Mocha, Go and Cargo, and a project without a test script counted as "the test failed first". Both now say that nothing ran, and nothing is repaired. A run in which every test was skipped proves nothing either.
+- **A run looked alive for five minutes after DevSquad was killed.** It's now shown as stopped as soon as DevSquad is back, and the next task plays without waiting.
+- The chat's terminal took the codes of arrow keys, Home and Delete for text, "Clear" cleared a log that nobody saw, a button's result got mixed up with a second greeting under `--fastapi`, and in a narrower window the text was cut.
+- When DevSquad was stopped while the office was still loading, the missing furniture, city and people stayed away until you reloaded the page.
+- The Swarm said for a moment that DevSquad isn't answering when the whole browser had stood still.
+- A silent run that a newer one had replaced could take the show back. It's now offered with "Show the other run".
+- The four agents and the swarm hand over the same pages, and the eight stages at the bottom stay in their place.
+- The relay window marked Apex as failed when nothing had run.
+- A terminal code without its end made the rest of a message disappear.
+- Both servers answer HEAD like GET. The standard one said 200 for every address, and the FastAPI one 405.
+- The public page cut the owner's name beside an open list in windows 1100 to 1227 px wide, and on a small phone on its side a card of the tour covered the four robots.
+
+### Known limits
+- **Tried with a stand-in for the AI model**, which has its answers ready, and in Chromium on Linux without a graphics card. It was also opened in Chrome on a Mac, but no run has been watched there yet, and nobody has measured there how smooth it is or how much it slows a run down. A real AI model, Safari, Firefox and Windows haven't been tried.
+- Without a graphics card the whole window is slow while the Swarm is open. In our tests, typing in the chat took about a second for each letter.
+- It shows the runs on this computer. What teammates' computers are doing isn't shown.
+- A run that begins and ends while another one is going on only lights its room, and when several end while one is being shown, only the newest is played after it.
+- A run that is only slow says after five minutes that there's no news. So does a run that was cut off in an older version, on another computer, or on a disk that keeps no locks.
+- A task in the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file.
+- On a phone the Swarm's place is small. Full screen shows everything.
+- `devsquad up --fastapi` takes no tasks from the chat and has no Review Desk. The Swarm opens there, and shows runs from the command line and the task board.
+
 ## [0.9.1] - 2026-12-27
 Loopholes in the swarm, found by running it on DevSquad's own code and by trying to break its rules. Each one has a test that failed before.
 

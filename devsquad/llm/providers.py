@@ -11,13 +11,19 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, Optional
 from .base import BaseProvider, LLMResponse, LLMUsage
-from . import endpoints
+from . import endpoints, models
+
+
+def _only_here(model: str, ollama_url: str) -> None:
+    """The last gate before a prompt is sent, whoever named the model."""
+    if models.away(model, models.installed(ollama_url) or []):
+        raise RuntimeError(f"{models.refused(model)} {models.NAME_ANOTHER}")
 
 
 class OllamaProvider(BaseProvider):
     """Local, private, and free provider using local Ollama daemon."""
 
-    def __init__(self, model: str = "qwen2.5-coder:7b", base_url: Optional[str] = None):
+    def __init__(self, model: str = models.RECOMMENDED_MODEL, base_url: Optional[str] = None):
         super().__init__(model=model)
         self.base_url = (base_url or endpoints.ollama_url()).rstrip("/")
 
@@ -26,12 +32,9 @@ class OllamaProvider(BaseProvider):
         return "ollama"
 
     def is_available(self) -> bool:
-        try:
-            req = urllib.request.Request(f"{self.base_url}/api/tags", method="GET")
-            with urllib.request.urlopen(req, timeout=1.5) as resp:
-                return resp.status == 200
-        except Exception:
-            return False
+        """Whether Ollama is running and has this model, on this computer."""
+        found = models.installed(self.base_url) or []
+        return models.there(self.model, found) and not models.away(self.model, found)
 
     @staticmethod
     def _context_window(prompt: str, system: Optional[str], max_tokens: int) -> int:
@@ -47,6 +50,7 @@ class OllamaProvider(BaseProvider):
         max_tokens: int = 2000,
         temperature: float = 0.2,
     ) -> LLMResponse:
+        _only_here(self.model, self.base_url)
         start_time = time.time()
         url = f"{self.base_url}/api/generate"
 
@@ -74,6 +78,9 @@ class OllamaProvider(BaseProvider):
             with urllib.request.urlopen(req, timeout=endpoints.model_timeout()) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
+            said = models.own_words(e)
+            if said:
+                raise RuntimeError(f"Ollama says: {said}." + (f" Download it with: ollama pull {self.model}" if e.code == 404 else "")) from e
             raise RuntimeError(f"Ollama connection failed ({self.base_url}): {e}") from e
 
         latency_ms = (time.time() - start_time) * 1000.0
@@ -111,8 +118,17 @@ class OpenAICompatibleProvider(BaseProvider):
     def provider_name(self) -> str:
         return "openai-compatible"
 
-    def is_available(self) -> bool:
+    @property
+    def local(self) -> bool:
         return urllib.parse.urlsplit(self.base_url).hostname in ("localhost", "127.0.0.1", "::1")
+
+    @property
+    def ollama_url(self) -> str:
+        """Ollama also speaks this protocol, and only its own list says which of its models run elsewhere. Other servers have no such list."""
+        return self.base_url.removesuffix("/v1")
+
+    def is_available(self) -> bool:
+        return self.local and models.answers(self.base_url) and not models.away(self.model, models.installed(self.ollama_url) or [])
 
     def complete(
         self,
@@ -121,8 +137,9 @@ class OpenAICompatibleProvider(BaseProvider):
         max_tokens: int = 2000,
         temperature: float = 0.2,
     ) -> LLMResponse:
-        if not self.is_available():
+        if not self.local:
             raise RuntimeError(f"DevSquad only uses free AI on this computer, so it won't call {self.base_url}.")
+        _only_here(self.model, self.ollama_url)
 
         start_time = time.time()
         url = f"{self.base_url}/chat/completions"

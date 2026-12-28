@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 from .base import BaseProvider, LLMResponse, LLMUsage
 from . import endpoints
+from .models import NOTHING_USABLE, writes
 
 
 @dataclass
@@ -22,6 +23,7 @@ class LocalModelInfo:
     parameter_size: str
     quantization: str
     is_ready: bool
+    writes: bool = True   # False: it only makes numbers or looks at pictures, so agents can't work with it
 
 
 # Models to suggest when none are installed. Suggestions only: they are never listed as available.
@@ -65,6 +67,7 @@ class HybridModelRouter:
                             parameter_size=details.get("parameter_size", "unknown"),
                             quantization=details.get("quantization_level", "unknown"),
                             is_ready=True,
+                            writes=writes({**m, "name": m.get("name", "unknown")}),
                         )
                     )
         except Exception:
@@ -110,13 +113,13 @@ class HybridModelRouter:
         any_ready = any(m.is_ready for m in models)
         savings = self.calculate_savings_usd()
 
-        runtimes = sorted({m.runtime for m in models if m.is_ready})
+        runtimes = sorted({m.runtime for m in models if m.is_ready and m.writes})
         return {
             # Local only: DevSquad never calls a cloud model. With no local model, agents use templates.
             "mode": "local",
             "active_runtime": runtimes[0] if runtimes else "template",
             "local_daemon_online": any_ready,
-            "note": "" if models else ("No local model found (Ollama or vLLM), so agents use templates. "
+            "note": "" if runtimes else NOTHING_USABLE if models else ("No local model found (Ollama or vLLM), so agents use templates. "
                                        "To get real AI for free: ollama pull " + SUGGESTED_MODELS[0]),
             "suggested_models": [] if models else list(SUGGESTED_MODELS),
             "models_available": [
