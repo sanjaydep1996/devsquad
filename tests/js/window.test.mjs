@@ -181,6 +181,7 @@ test("a server without a Review Desk says so, and how to look at the change", as
 test("a run that hasn't finished, or never will, has no Apply button", async () => {
   const s = reviewDesk({ tasks: [change("task-a", "Going on", { status: "staged", unfinished: true }), change("task-b", "Never tested", { status: "staged", unfinished: false })] });
   await s.open("task-a"); assert.match(s.html(), /<button[^>]*primary" hidden onclick="applyTask/); await s.open("task-b"); assert.match(s.html(), /<button[^>]*primary"  onclick="applyTask/);
+  assert.match(PAGE, /\.action-pill-btn\[hidden\] \{ display: none; \}/, "the button's own display would win over the word hidden");
 });
 test("the question before Apply names the task in the person's words", async () => {
   const s = reviewDesk({ tasks: [change("task-a", "Make it\n  triple"), change("task-b", "x".repeat(400))] }); await s.open("task-a"); await s.w.applyTask("task-a", "tested_green");
