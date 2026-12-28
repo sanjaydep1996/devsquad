@@ -5,7 +5,7 @@
      node tools/swarm/window.js '{"three": "", "words": false, "pixels": 1, "fonts": false}'
 
    three: an unpacked three@0.170.0 package from npm. words: a browser without 3D. pixels: for each point of the screen. fonts: the window may load its own.
-   It takes one JSON list per line and answers each with a line: ["ready"], ["open", ADDRESS], ["type", TEXT], ["chat"] or ["picture", FILE].
+   It takes one JSON list per line and answers each with a line: ["ready"], ["open", ADDRESS], ["type", TEXT], ["chat"], ["desk"] or ["picture", FILE].
    In between it tells what can be read in the Swarm whenever that changes: {"seen": {at, line, note, mine, mode, touched}}, and every error in the window:
    {"seen": {error}}. It ends with its input, and with 2 when there's no Playwright. */
 const HOW = JSON.parse(process.argv[2] || '{}'), readline = require('readline'), say = what => process.stdout.write(`${JSON.stringify(what)}\n`);
@@ -41,8 +41,9 @@ const WATCH = () => {
 let browser, page;
 const connected = () => page.waitForFunction(() => document.getElementById('daemonBadge')?.innerText === 'Connected', null, { timeout: 60000 });
 const swarm = () => page.frames().find(f => /\/swarm\/$/.test(f.url()));
-/* What a browser reports although nothing is wrong: what the internet would bring doesn't come here, DevSquad is killed on purpose, and this project has no usage file */
-const harmless = m => /net::ERR_/.test(m.text()) || (/status of 404/.test(m.text()) && /\/data\/usage\.json$/.test(m.location().url)) || (HOW.words && /WebGL/.test(m.text()));
+/* What a browser reports although nothing is wrong: what the internet would bring doesn't come here, DevSquad is killed on purpose, this project has no usage file, and a
+   task that fails is answered with a 500 */
+const harmless = m => /net::ERR_/.test(m.text()) || (/status of 404/.test(m.text()) && /\/data\/usage\.json$/.test(m.location().url)) || (/status of 500/.test(m.text()) && /\/api\/spawn$/.test(m.location().url)) || (HOW.words && /WebGL/.test(m.text()));
 const DO = {
   ready: async () => '',
   async open(address) {
@@ -70,6 +71,19 @@ const DO = {
     await page.keyboard.press('Enter');
   },
   chat: () => page.locator('#chatThread .msg-bubble').last().innerText(),
+  /* presses the Swarm's own button, and reads which change the Review Desk shows */
+  async desk() {
+    await swarm().getByRole('button', { name: 'Open the Review Desk' }).click();
+    await page.waitForFunction(() => /Status:/.test(document.getElementById('reviewTaskDetail').innerText));
+    await page.waitForTimeout(1000);
+    const got = await page.evaluate(() => {
+      const text = document.getElementById('reviewTaskDetail').innerText.replace(/\s+/g, ' ').trim(), cards = [...document.querySelectorAll('#reviewTaskList [data-task]')];
+      const apply = [...document.querySelectorAll('#reviewTaskDetail button')].some(b => /Apply/.test(b.innerText) && b.checkVisibility());
+      return { text, waiting: cards.length, marked: cards.filter(c => c.getAttribute('aria-current') === 'true').map(c => c.dataset.task), apply };
+    });
+    await page.keyboard.press('Escape');
+    return JSON.stringify(got);
+  },
   /* A slow computer can't draw at its best while the robots move, so the page has lowered that. For the picture it's held at its best. The scene stays as it is */
   async picture(file) {
     await swarm().evaluate(async () => {

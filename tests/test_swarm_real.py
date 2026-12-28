@@ -15,7 +15,7 @@ from unittest import mock
 SPEC = importlib.util.spec_from_file_location("real", pathlib.Path(__file__).resolve().parent.parent / "tools" / "swarm" / "real.py")
 real = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(real)
-CLEAN, REPAIR, UNPROVEN, CRASH = (real.JOBS[name] for name in ("clean", "repair", "unproven", "crash"))
+CLEAN, REPAIR, UNPROVEN, CRASH, FAILS, DESK = (real.JOBS[name] for name in ("clean", "repair", "unproven", "crash", "fails", "desk"))
 PLAIN = ["PLANNING", "TEST_DESIGN", "CODING", "VERIFYING", "FRESH_REVIEW", "GIT_PREP"]
 FIXED = PLAIN[:4] + ["HEALING", "REVERIFYING"] + PLAIN[4:]
 
@@ -77,6 +77,7 @@ class Judge(unittest.TestCase):
     def test_the_robots_are_there_and_nobody_helps(self):
         self.assertIn('was missing at "Alpha writes the code"', self.judged(change=lambda seen: seen[3].update(mine=f"Your task: {CLEAN.goal}"))[1][0])
         self.assertEqual(self.judged(change=lambda seen: seen[-1].update(touched=1))[1], ["somebody touched the page"])
+        self.assertEqual(self.judged(change=lambda seen: [s.update(touched=4) for s in seen])[1], [], "that was at the end of the run before")
         self.assertEqual(self.judged(change=lambda seen: seen.append({"error": "x is undefined"}))[1], ["an error on the page: x is undefined"])
         self.assertEqual(self.judged(change=lambda seen: seen.__delitem__(slice(1, None)))[1], ["it was never shown"])
         plain = lambda seen: [s.update(mode="plain") for s in seen]
@@ -100,6 +101,24 @@ class Judge(unittest.TestCase):
         self.assertEqual(self.killed(), (["Apex plans your task", "Gamma writes a test that has to fail first", "Alpha writes the code", real.AWAY, "The run stopped before its end"], []))
         self.assertEqual(self.killed(note="No news since 14:32")[1], ['the page says why it stopped: "No news since 14:32"'])
         self.assertEqual(self.killed(line="Alpha writes the code")[1][0], 'it ended with "Alpha writes the code", but on the Review Desk it is staged')
+
+    def test_a_run_that_fails_at_once_is_played_with_its_reason(self):
+        def failed(note=real.BROKE, **how):
+            return self.judged(FAILS, ["PLANNING"], every=0.2, end=real.STOPPED, late=3, change=lambda seen: seen[-1].update(note=note), **how)
+        self.assertEqual(failed(), (["Apex plans your task", "The run stopped before its end"], []))
+        self.assertEqual(failed(note="Something else")[1], ['the page says why it stopped: "Something else"'])
+        self.assertEqual(failed(status="staged")[1], ["on the Review Desk it is staged, but this run was made to be failed"])
+        self.assertEqual(self.judged(FAILS, ["PLANNING"], change=lambda seen: seen.__delitem__(slice(1, None)))[1], ["it was never shown"])
+
+    def test_the_desk_has_to_show_the_run_that_was_on_show(self):
+        right = {"text": f"{DESK.goal} Task ID: task-1 Status: tested_green", "marked": ["task-1"], "waiting": 2, "apply": True}
+        said = lambda **how: real.judge_desk(DESK, "task-1", {**right, **how})
+        self.assertEqual(said(), [])
+        self.assertEqual(said(text="Fix the header Task ID: task-0 Status: tested_green")[0], 'the desk shows "Fix the header Task ID: task-0 Status: tested_green"')
+        self.assertEqual(said(text=f"{DESK.goal} Task ID: task-1 Status: staged")[0], f'the desk shows "{DESK.goal} Task ID: task-1 Status: staged"')
+        self.assertEqual((said(marked=[]), said(marked=["task-0"])), (["marked in the list is nothing"], ["marked in the list is task-0"]))
+        self.assertEqual(said(waiting=1), ["there was no older change beside it, so this says nothing"])
+        self.assertEqual(said(apply=False), ["there's no button to apply it"])
 
     def test_the_page_may_not_say_for_long_that_devsquad_is_away(self):
         self.assertEqual(self.killed(comes=26.0)[1], [])

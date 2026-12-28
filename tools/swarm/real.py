@@ -1,14 +1,15 @@
 # Copyright (c) 2026 Sanjaydeep Gowrishankar. All rights reserved.
 # Licensed under the MIT License. See LICENSE in the project root.
 
-"""Five real runs, watched in DevSquad's window the way a person watches them. Nothing is recorded or made up: `devsquad up` serves a small project, the agents ask
+"""Seven real runs, watched in DevSquad's window the way a person watches them. Nothing is recorded or made up: `devsquad up` serves a small project, the agents ask
 an AI model, the project's tests really run, and a browser reads the Swarm's headlines and how long each one stays. Only the model is a stand-in: it speaks
 Ollama's protocol and has its answers ready.
 
-    python3 tools/swarm/real.py [clean] [repair] [unproven] [crash] [terminal] [--three FOLDER] [--words] [--pictures FOLDER]
+    python3 tools/swarm/real.py [fails] [clean] [repair] [unproven] [crash] [terminal] [desk] [--three FOLDER] [--words] [--pictures FOLDER]
 
-Without names it does all five, one after another in the same window, in about seven minutes. In `crash` DevSquad is killed in the middle of the run and started
-again: the page has to say soon that the run stopped, and the next task has to play without waiting.
+Without names it does all seven, one after another in the same window, in about eight minutes. `fails` is over before the page can see that it began, and has to be
+played all the same. In `crash` DevSquad is killed in the middle of the run and started again: the page has to say soon that the run stopped, and the next task has
+to play without waiting. At the end of `desk` somebody presses the Swarm's button for the Review Desk, and has to find that change there and no older one.
 --three: an unpacked three@0.170.0 package from npm, for the 3D office that makes room for the Swarm. Nothing comes from the internet, so without it the office is flat.
 --words: a browser that can't draw 3D, where the page has to tell the same in words.
 --pictures: saves the two pictures for the README instead, 1440 x 900 at twice the pixels, from one real run with a repair and a slow model, in about seven minutes.
@@ -49,9 +50,12 @@ HOLD, SHORTEST = 4, 3.9   # seconds: a headline stays for four, and a tenth is f
 # Seconds until the page goes on after DevSquad is back. It asks again three after a question that nobody answered, and looks at the time four times a second. Six are
 # for a computer without a graphics card, where the page stands still for up to two seconds at a time
 RETURN = 3 + 1 + 6
+# The model's own words when it breaks, and what the page makes of them
+MODEL_BROKE = "the model runner has stopped"
+BROKE = f"The run failed before it finished: Ollama says: {MODEL_BROKE}."
 # What the chat has to say, by how the Review Desk has the run
 CHAT = {"tested_green": "Done. 2 files staged for review. Proven: the test failed before", "unproven": "Not proven. 2 files staged for review. The test never failed",
-        "staged": "The connection broke before the answer came."}
+        "staged": "The connection broke before the answer came.", "failed": f"That didn't work. Ollama says: {MODEL_BROKE}."}
 
 # ---------- the project, the tasks, and the model's answers ----------
 SHOP = "def total(prices):\n    return sum(prices)\n"
@@ -76,6 +80,8 @@ def test_of(name: str, check: str) -> str:
 
 FREE = "def delivery(total):\n    return 0 if total {} 50 else 10\n"
 JOBS = {job.name: job for job in (
+    # the model breaks at its first answer: a person's first run ever, and it's over before the page looks for the next one
+    Job("fails", "Let people pay on delivery", 0, "failed", 0, "", ""),
     Job("clean", "Add a discount code to the checkout", 5, "tested_green", 0, test_of("with_code", "with_code(200, 'TEN') == 180"),
         "def with_code(total, code):\n    return total * 0.9 if code == 'TEN' else total\n"),
     # the model answers at once, so the run is over long before the show, and the repair must still be seen
@@ -85,6 +91,8 @@ JOBS = {job.name: job for job in (
     # DevSquad is killed in the middle, so on the Review Desk it's a run that never got an outcome
     Job("crash", "Thank the customer by name on the receipt", 8, "staged", 0, test_of("thanks", "thanks('Mona') == 'Thank you, Mona'"), "def thanks(name):\n    return f'Thank you, {name}'\n"),
     Job("terminal", "Show prices with two decimals", 5, "tested_green", 0, test_of("price", "price(5) == '5.00'"), "def price(amount):\n    return f'{amount:.2f}'\n"),
+    # also from the command line, so that the window learns only from the Swarm which change is meant
+    Job("desk", "Round every price up to whole dirhams", 0, "tested_green", 0, test_of("whole", "whole(5.2) == 6"), "def whole(price):\n    return int(-(-price // 1))\n"),
 )}
 
 
@@ -114,9 +122,9 @@ class Model(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _say(self, what: Dict[str, Any]) -> None:
+    def _say(self, what: Dict[str, Any], status: int = 200) -> None:
         body = json.dumps(what).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -126,7 +134,10 @@ class Model(http.server.BaseHTTPRequestHandler):
         self._say({"version": "0", "models": [{"name": "qwen2.5-coder:7b", "model": "qwen2.5-coder:7b", "size": 1}]})
 
     def do_POST(self):
-        text, seconds = answer(json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.jobs)
+        ask = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.jobs["fails"].goal in str(ask.get("prompt", "")):
+            return self._say({"error": MODEL_BROKE}, 500)
+        text, seconds = answer(ask, self.jobs)
         time.sleep(seconds)
         try:
             self._say({"model": "qwen2.5-coder:7b", "response": text, "done": True, "prompt_eval_count": 1, "eval_count": 1})
@@ -214,9 +225,9 @@ def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], des
     else:
         if desk["status"] != job.ends:
             wrong.append(f"on the Review Desk it is {desk['status']}, but this run was made to be {job.ends}")
-        if shown[-1][0] != {"tested_green": PROVEN, "staged": STOPPED}.get(desk["status"], UNPROVEN):
+        if shown[-1][0] != {"tested_green": PROVEN, "staged": STOPPED, "failed": STOPPED}.get(desk["status"], UNPROVEN):
             wrong.append(f'it ended with "{shown[-1][0]}", but on the Review Desk it is {desk["status"]}')
-    if job.ends == "staged" and shown[-1][0] == STOPPED and seen[-1]["note"] != KILLED:
+    if shown[-1][0] == STOPPED and seen[-1]["note"] != {"staged": KILLED, "failed": BROKE}.get(job.ends, seen[-1]["note"]):
         wrong.append(f'the page says why it stopped: "{seen[-1]["note"]}"')
     if said is not None and not said.startswith(CHAT[job.ends]):
         wrong.append(f'the chat says "{said[:200]}"')
@@ -224,9 +235,23 @@ def judge(job: Job, steps: List[Dict[str, Any]], seen: List[Dict[str, Any]], des
         wrong.append(f'"{ACTS}" was missing at "{next(s["line"] for s in seen if ACTS not in s["mine"])}"')
     if any(s["mode"] != ("plain" if words else "ready") for s in seen):
         wrong.append("the page showed the robots, but this was about the words" if words else "the page told it in words, without the robots")
-    if any(s["touched"] for s in seen):
+    if any(s["touched"] != seen[0]["touched"] for s in seen):
         wrong.append("somebody touched the page")
     return list(zip([line for line, _ in shown], stayed, behind)), wrong
+
+
+def judge_desk(job: Job, run_id: str, got: Dict[str, Any]) -> List[str]:
+    """What the Review Desk showed after somebody pressed the Swarm's button at the end of this run."""
+    wrong = []
+    if job.goal not in got["text"] or run_id not in got["text"] or f"Status: {job.ends}" not in got["text"]:
+        wrong.append(f'the desk shows "{got["text"][:200]}"')
+    if got["marked"] != [run_id]:
+        wrong.append(f"marked in the list is {', '.join(got['marked']) or 'nothing'}")
+    if got["waiting"] < 2:
+        wrong.append("there was no older change beside it, so this says nothing")
+    if not got["apply"]:
+        wrong.append("there's no button to apply it")
+    return wrong
 
 
 # ---------- DevSquad, the window, and the runs ----------
@@ -333,7 +358,7 @@ class Window:
 def run(job: Job, squad: DevSquad, window: Window, words: bool) -> bool:
     """One task, from the person's words to the ending. Nobody helps the page."""
     wrong, shell, back = [], None, None
-    if job.name == "terminal":
+    if job.name in ("terminal", "desk"):
         shell = squad.command("task", job.goal)
     else:
         window.ask("type", job.goal)
@@ -359,6 +384,8 @@ def run(job: Job, squad: DevSquad, window: Window, words: bool) -> bool:
     seen, window.judged = window.seen[window.judged:until], until
     shown, found = judge(job, steps, seen, desk, time.time(), None if shell else window.ask("chat"), words, back)
     wrong += found
+    if job.name == "desk" and shown and shown[-1][0] in ENDINGS:
+        wrong += judge_desk(job, steps[0]["id"], json.loads(window.ask("desk")))
     took, late, last = steps[-1]["timestamp"] - steps[0]["timestamp"], max([late for *_, late in shown if late is not None], default=0), next((s["note"] for s in reversed(seen) if "note" in s), "")
     print(f"{'WRONG' if wrong else 'right'}  {job.name}: {took:.1f} s of work, on the Review Desk {desk['status']}. " + ", ".join(f"{line} ({s:.1f} s)" for line, s, _ in shown)
           + (f". {last} That came {next((s['at'] for s in seen if s.get('line') == STOPPED), 0) - back:.1f} s after DevSquad was back" if back else "") + f". At most {late:.1f} s behind", flush=True)
@@ -397,6 +424,8 @@ def main() -> int:
     unknown = [n for n in args.names if n not in JOBS]
     if unknown:
         parser.error(f"there's no run called {unknown[0]}")
+    if args.names[:1] == ["desk"]:
+        args.names.insert(0, "fails")   # it needs an older run beside it
     if args.words and args.pictures:
         parser.error("without 3D there's nothing to take pictures of")
     for why in missing():
