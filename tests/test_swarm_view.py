@@ -322,7 +322,8 @@ class PageTests(unittest.TestCase):
 
     def test_the_news_of_a_run(self):
         status, _, body = self.get("/api/v7/swarm/runs")
-        self.assertEqual((status, json.loads(body)), (200, {"runs": []}))
+        self.assertEqual((status, json.loads(body)["runs"]), (200, []))
+        self.assertAlmostEqual(json.loads(body)["now"], time.time(), delta=30)   # DevSquad's own time: the page's clock may stand still while a computer sleeps
         rec = FlightRecorder(self.root)
         for i, action in enumerate(("PLANNING", "CODING")):
             rec.record_event("task-1", i + 1, "Apex", action, payload={"message": f"{action} happened", "goal": "Add <login>"})
@@ -350,7 +351,8 @@ class PageTests(unittest.TestCase):
         own = {"Origin": f"http://127.0.0.1:{self.port}"}   # browsers name the origin for a page's own modules and fonts
         self.assertEqual([self.get(p, **own)[0] for p in ("/swarm/app.js", "/api/v7/swarm/runs")], [200, 200])
 
-    def test_head_is_answered_like_get_without_the_body(self):
+    @mock.patch("devsquad.server.v7_api.time.time", return_value=1700000000.5)   # the list says what time it is, and two questions shouldn't differ in that
+    def test_head_is_answered_like_get_without_the_body(self, _):
         own = {"Origin": f"http://127.0.0.1:{self.port}"}
         for path, status in {"/": 200, "/studio": 200, "/swarm": 301, "/swarm/": 200, "/swarm/app.js": 200, "/swarm/no.js": 404, "/api/status": 200,
                              "/api/v7/swarm/runs": 200, "/api/v7/swarm/runs/none": 404, "/nothing": 404}.items():

@@ -35,7 +35,7 @@
   <img src="docs/swarm-view-proven.jpg" alt="The same run at its end. The Swarm says: Proven. Your change is ready for you. A giant with sunglasses, made of all 320 robots, gives a thumbs up, and a button opens the Review Desk" width="100%" />
 </p>
 
-- **Nothing is made up.** Every shape stands for a step that DevSquad recorded. A shape stays for at least four seconds. When a run is faster than that, the show catches up, and it never leaves out a repair of the run on show. A run that begins and ends within a few seconds, or while the one before it is still being shown, only lights its room.
+- **Nothing is made up.** Every shape stands for a step that DevSquad recorded. A shape stays for at least four seconds. When a run is faster than that, the show catches up, and it never leaves out a repair of the run on show. A run that begins and ends while another one is going on only lights its room, and when several end while one is being shown, only the newest is played after it.
 - **A run that was cut off says so.** When DevSquad is stopped in the middle of a run, the page shows that the run stopped as soon as DevSquad is back, and the next task plays at once.
 - **Click a robot** to read what each of the four agents said. **My runs** lists your runs, and each finished one lights a room of the building. Click it to see the run again.
 - **You decide on the Review Desk, as before.** A button takes you there at the end. A task from the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file; `devsquad task "..." --file path/to/file` does.

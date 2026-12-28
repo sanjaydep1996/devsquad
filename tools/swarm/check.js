@@ -531,6 +531,20 @@ Object.assign(OWN, {
       );
     },
   ],
+  'a first task that fails at once, and a second one right after it': [
+    { frame: true },
+    async (p, ok) => {
+      const failed = (id, goal, at) => run('plan', { id, goal, state: 'stopped', at, seconds: .4, reason: 'Ollama connection failed' }), bad = [];
+      await until(p, 'Four AI agents plan, test, write and check your code'); site.runs = [failed('task-1', 'My first task', TODAY)];
+      for (const [goal, more] of [['My first task', [failed('task-2', 'My second task', TODAY + 5)]], ['My second task', []]]) {
+        for (const line of [LINE.plan, 'The run stopped before its end']) {
+          const got = await until(p, line, 12000), s = await now(p); if (got !== line || has(s, goal, ACTS).length || s.all.includes(EXAMPLE)) bad.push(told([line], s));
+        }
+        if (!(await now(p)).all.includes('Ollama connection failed')) bad.push(`${goal}: no reason`); site.runs.unshift(...more);
+      }
+      ok(!bad.length, bad);
+    },
+  ],
   "the four agents, with this run's steps": [
     { size: [950, 420] },
     async (p, ok, page) => {

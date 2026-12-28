@@ -16,7 +16,7 @@ function world() {
   w.ask = async path => {
     w.asked.push([w.now, path]);
     if (w.down) throw new Error("nobody answers");
-    if (path === "runs") return { runs: [...known.values()].sort((a, b) => b.at - a.at).map(entry) };
+    if (path === "runs") return { runs: [...known.values()].sort((a, b) => b.at - a.at).map(entry), now: time() };
     const run = known.get(path.slice("runs/".length));
     return run ? structuredClone({ ...run, ...entry(run), reason: "", steps: [] }) : null;
   };
@@ -47,11 +47,10 @@ function world() {
 const show = v => [v.kind, v.story?.id, v.story && (v.shown === v.story.stages.length ? "end" : v.story.stages[v.shown]?.stage ?? "-")].filter(Boolean).join(" ");
 const ids = list => list.map(r => r.id);
 
-test("no runs: the example. Runs, but none going on: idle", async () => {
-  const w = world();
-  assert.deepEqual(await w.tick(), { kind: "example", story: null, shown: -1, others: [], runs: [] });
-  w.run("a", "proven", "plan");
-  const v = await w.pass(3000);
+test("no runs: the example. Runs, but none going on when the page opens: idle", async () => {
+  assert.deepEqual(await world().tick(), { kind: "example", story: null, shown: -1, others: [], runs: [] });
+  const w = world(); w.run("a", "proven", "plan");   // over a moment before the page opens: nothing new
+  const v = await w.pass(20000);
   assert.deepEqual([v.kind, v.story, v.shown, v.others, ids(v.runs)], ["idle", null, -1, [], ["a"]]);
   assert.deepEqual(w.stories(), []);   // while nothing is followed, only the list is asked for
 });
@@ -82,6 +81,55 @@ test("one that was going on when the page opened shows its current step, also wi
   const w = world(); w.run("a", "running", "plan test code check fix check"); assert.equal(show(await w.tick()), "live a check");
   w.run("b", "running", "plan test code check fix check review"); await w.pass(3000); w.follower.follow("b"); await w.pass(500);
   assert.equal(show(w.view), "live b review", "the person opens it in the middle");
+});
+
+/* A run that was over before the page's next look at the list. A person's first ones are often like that: every task fails at once, or there's no model */
+const FULL = "plan test code check review pack", REPAIR = "plan test code check fix check review pack";
+test("the first run ever is over at once: it's played, and once only", async () => {
+  for (const [state, stages, want] of [["proven", FULL, ["live a pack", "ended a end"]], ["unproven", REPAIR, ["live a fix", "live a pack", "ended a end"]],
+    ["unproven", "plan test", ["live a plan", "live a test", "ended a end"]], ["stopped", "plan", ["live a plan", "ended a end"]], ["stopped", "", ["ended a end"]]]) {
+    const w = world(); await w.tick(); await w.pass(500); w.run("a", state, stages);
+    assert.deepEqual(await w.watch(60000), ["example", ...want], `${state}: ${stages}`);
+  }
+});
+test("so is the next one, whatever is on show of the one before", async () => {
+  for (const ms of [500, 5000, 9000, 14000, 40000]) {   // its first step, its last one, its ending, and long after that
+    const w = world(); await w.tick(); w.run("a", "stopped", "plan test"); await w.pass(3000); await w.pass(ms); w.run("b", "unproven", "plan test"); const seen = await w.watch(60000);
+    assert.deepEqual(seen.slice(-3), ["live b plan", "live b test", "ended b end"], `${ms} ms: ${seen}`); assert.equal(seen.filter(s => s.startsWith("ended a")).length, 1);
+  }
+});
+test("of several that are over, only the newest is played", async () => {
+  const w = world(); await w.tick(); w.run("a", "stopped", "plan test"); await w.pass(3000); for (const id of ["b", "c", "d"]) { w.run(id, "stopped", "plan"); await w.pass(1000); }
+  assert.deepEqual((await w.watch(60000)).filter(s => !s.includes(" a ")), ["live d plan", "ended d end"]);
+  const v = world(); await v.tick(); for (const id of ["a", "b"]) v.run(id, "stopped", "plan"); assert.deepEqual(await v.watch(60000), ["example", "live b plan", "ended b end"]);
+});
+test("one that began and ended while another was going on only lights its room, also when that one is over", async () => {
+  let w = world(); w.run("a", "running", "plan"); await w.tick(); await w.pass(4000); w.run("b", "stopped", "plan"); await w.pass(1000); w.run("a", "proven", "plan test");
+  assert.equal(show(await w.pass(60000)), "ended a end");   // seen by one list that knows both as over
+  w = world(); w.run("old", "proven", "plan"); w.run("a", "running", "plan"); await w.tick(); w.follower.replay("old"); await w.pass(10000);   // the person left it
+  w.run("b", "stopped", "plan"); await w.pass(4000); w.run("a", "proven", "plan test"); assert.equal(show(await w.pass(60000)), "replay old end");
+  w = world(); await w.tick(); w.run("b", "stopped", "plan"); await w.pass(100); w.run("c", "running", "plan"); assert.deepEqual(await w.watch(6000), ["example", "live c plan"]);   // and what goes on comes first
+  w.run("c", "proven", "plan"); assert.equal(show(await w.pass(60000)), "ended c end");
+});
+test("one that was going on when it was first seen, and is over before the show gets to it, is played too", async () => {
+  const w = world(); await w.tick(); w.run("a", "stopped", "plan test"); await w.pass(3000); w.run("b", "running", "plan"); await w.pass(3000); w.run("b", "proven", FULL);
+  assert.deepEqual((await w.watch(60000)).filter(s => !s.includes(" a ")), ["live b pack", "ended b end"]);
+});
+test("a replay isn't pulled away by a run that's over already. After its ending, or when the person stops it, the run is played", async () => {
+  const start = async () => { const w = world(); w.run("old", "proven", "plan test"); await w.tick(); w.follower.replay("old"); await w.pass(1000); w.run("b", "stopped", "plan"); return w; };
+  let w = await start(); assert.deepEqual(await w.watch(60000), ["replay old plan", "replay old test", "replay old end", "live b plan", "ended b end"]);
+  w = await start(); await w.pass(4000); w.follower.stop(); assert.deepEqual(await w.watch(60000), ["live b plan", "ended b end"]);
+  w = await start(); await w.pass(4000); w.follower.replay("old"); assert.equal(show(await w.pass(60000)), "replay old end", "the person knew of it and chose another one");
+  w = await start(); await w.pass(4000); w.follower.replay("b"); await w.pass(20000); w.follower.stop(); assert.equal(show(await w.pass(20000)), "idle", "seen already");
+});
+test("a page that stands still for seconds at a time still knows a run that's over: DevSquad says when it began", async () => {
+  for (const [age, want] of [[4700, "live a plan"], [12000, "idle"]]) {
+    const w = world(); await w.tick(); w.hold(path => path === "runs"); await w.glance(3000); w.now += 6000; w.free(); await w.answer();
+    w.run("a", "stopped", "plan"); w.now += age; assert.equal(show(await w.tick()), want, `${age} ms old, and the last list was asked for ${6000 + age} ms ago`);
+  }
+});
+test("a run that began and ended while the computer slept isn't new, also when the page's clock stood still", async () => {
+  for (const stood of [true, false]) { const w = world(); await w.tick(); await w.pass(2000); w.run("a", "stopped", "plan"); if (stood) w.slept = 3600000; else w.now += 3600000; assert.equal(show(await w.pass(5000)), "idle"); }
 });
 
 /* A run that nobody was told about for a while: the page slept, DevSquad was away, or its answer took long. What's over by now isn't shown as if it happened now */

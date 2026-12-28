@@ -8,6 +8,7 @@ module only routes and validates. It returns (HTTP status, JSON body).
 """
 
 import pathlib
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..core import dependency_guard, show, synthetic_data, uae_data_guard
@@ -43,7 +44,7 @@ class V7Api:
 
     def _route(self, method: str, route: str, p: Dict[str, Any]) -> Result:
         if route == "swarm/runs" and method == "GET":
-            return 200, {"runs": show.runs(self.root)}
+            return 200, {"runs": show.runs(self.root), "now": time.time()}   # the page's own clock stands still while a computer sleeps
         if route.startswith("swarm/runs/") and method == "GET":
             story = show.story(self.root, route[len("swarm/runs/"):])
             return (200, story) if story else (404, {"ok": False, "error": "No recorded run with that id."})

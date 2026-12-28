@@ -6,7 +6,7 @@
 import { HOLD, next } from "./pace.js";
 
 const LIST_EVERY = 3000, STORY_EVERY = 1000, RETRY = 3000, FRESH = 10000, RUN_ID = /^[A-Za-z0-9_-]{1,80}$/;
-const over = story => story.state !== "running" && story.state !== "silent";
+const going = r => r.state === "running", over = r => !going(r) && r.state !== "silent";
 
 export function makeFollower(ask, time) {
   let runs = [], offline = false, stale = false, listDue = 0, storyDue = 0, listing = false, telling = false;
@@ -20,9 +20,9 @@ export function makeFollower(ask, time) {
   let heard = -Infinity;   // when the last list was asked for. It says what was so then, however long its answer took
   let begun = false;       // whether the run that's wanted is followed by itself and began just now
   let picture = { id: null, kind: "example", story: null, shown: -1 };   // what was on show last
-  const offered = new Set();   // going on, but the person decides whether to see them: they're never followed by themselves
+  const offered = new Set();   // the person decides whether to see them: they're never followed by themselves
 
-  const offer = (which = () => true) => runs.forEach(r => { if (r.state === "running" && r.id !== id && which(r)) offered.add(r.id); });
+  const offer = which => runs.forEach(r => { if (r.state !== "silent" && r.id !== id && which(r)) offered.add(r.id); });
   /* What started before the last news of the live run on show is on offer, both as one list has them. Without times, everything is.
      When the list doesn't have that run any more (its record is gone, or 100 newer ones pushed it out), nothing can be compared, so nothing is. */
   const offerOlder = () => { const a = runs.find(r => r.id === id); if (a) offer(r => !(r.at > a.at + a.seconds)); };
@@ -36,15 +36,16 @@ export function makeFollower(ask, time) {
   async function askList() {
     if (listing || time() < listDue) return;
     listing = true; listDue = time() + LIST_EVERY;
-    const asked = choices, when = time(), list = (await question("runs"))?.answer?.runs;
+    const asked = choices, when = time(), list = (await question("runs"))?.answer;
     listing = false;
-    if (!Array.isArray(list)) return;
-    runs = list.filter(r => r && typeof r.id === "string");
-    const took = time() - when, age = r => r.state === "running" ? r.seconds * 1000 : NaN;   // as DevSquad has it: when it answered, so at most that long ago
+    if (!Array.isArray(list?.runs)) return;
+    runs = list.runs.filter(r => r && typeof r.id === "string");
+    const took = time() - when, age = r => (list.now - r.at) * 1000;   // as DevSquad has it: when it answered, so at most that long ago
     const isNew = r => age(r) + took <= FRESH || (time() - heard <= FRESH && !(age(r) >= FRESH + took + 1000));   // a second of grace: the two look at the time in different moments
     for (const r of runs) if (!met.has(r.id)) { met.add(r.id); if (heard > -Infinity && isNew(r)) fresh.add(r.id); }
     heard = when;
-    if (chosen && asked === choices) { chosen = false; offer(); }   // whatever is going on by now ran before the choice, or as good as
+    if (chosen && asked === choices) { chosen = false; offer(going); }   // whatever is going on by now ran before the choice, or as good as
+    if (runs.some(going)) offer(over);   // what came to its end while another was going on only lights its room
   }
 
   async function askStory() {
@@ -58,14 +59,14 @@ export function makeFollower(ask, time) {
     else if (Array.isArray(answer?.stages) && typeof answer.state === "string") { story = answer; stale = false; mode ??= over(story) ? "replay" : "live"; }
   }
 
-  /* Which run is followed by itself */
+  /* Which run is followed by itself: a new one that's going on, or else the newest that was over before the page could see it. That one pulls nothing away:
+     what's on show comes to its end first */
   function decide() {
     if (offline || chosen) return;   // nothing is followed before it's known what the person turned away from
-    if (mode === "live") {
-      offerOlder();   // and what isn't on offer began after this run's last news
-      if (story?.state !== "silent" && !(story && shown === story.stages.length && time() - since >= HOLD)) return;
-    } else if (id && mode !== "replay") return;
-    const found = runs.find(r => r.state === "running" && r.id !== id && !offered.has(r.id));
+    const done = !id || story?.state === "silent" || (story && shown === story.stages.length && time() - since >= HOLD);
+    if (mode === "live") offerOlder();   // and what isn't on offer began after this run's last news
+    if (!done && mode !== "replay") return;
+    const free = runs.filter(r => r.id !== id && !offered.has(r.id)), found = free.find(going) ?? (done ? free.find(r => over(r) && fresh.has(r.id)) : null);
     if (!found) return;
     if (id) offered.add(id);   // left for a newer one: a silent run may speak again, but then it's the person who decides
     put(found.id, "live"); offerOlder();
@@ -89,7 +90,7 @@ export function makeFollower(ask, time) {
     if (id && id !== to) offered.add(id);   // left by the person, whatever its state says just now
     if (!story || to !== id) put(to, null);
     else if (over(story)) { mode = "replay"; shown = -1; }   // on show already: once more from the start
-    offered.delete(to); offer();
+    offered.delete(to); offer(r => to || going(r));   // whoever picks a run knows of those that are over, too
     choices++; chosen = true; listDue = 0;
   }
 

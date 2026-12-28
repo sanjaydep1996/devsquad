@@ -50,7 +50,7 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 - **Tried with a stand-in for the AI model**, which has its answers ready, and in Chromium on Linux without a graphics card. It was also opened in Chrome on a Mac, but no run has been watched there yet, and nobody has measured there how smooth it is or how much it slows a run down. A real AI model, Safari, Firefox and Windows haven't been tried.
 - Without a graphics card the whole window is slow while the Swarm is open. In our tests, typing in the chat took about a second for each letter.
 - It shows the runs on this computer. What teammates' computers are doing isn't shown.
-- A run that begins and ends within a few seconds, or while the one before it is still being shown, only lights its room.
+- A run that begins and ends while another one is going on only lights its room, and when several end while one is being shown, only the newest is played after it.
 - A run that is only slow says after five minutes that there's no news. So does a run that was cut off in an older version, on another computer, or on a disk that keeps no locks.
 - A task in the chat always goes into `src/feature.py` or `src/feature.js`, because the chat has no way to name a file.
 - On a phone the Swarm's place is small. Full screen shows everything.
