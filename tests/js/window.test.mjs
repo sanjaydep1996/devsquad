@@ -157,6 +157,7 @@ test("opening the desk always loads the change again", async () => {
   const run = change("task-a", "Make it triple", { status: "staged", proven: false }), s = reviewDesk({ tasks: [run] });
   await s.w.loadReviewTasks(); await s.settle(); assert.match(s.shown(), /Status: staged/);
   run.status = "unproven"; await s.open(); assert.match(s.shown(), /Status: unproven/);
+  assert.match(PAGE, /onclick="openReviewDesk\(\)"[^>]*>Refresh</, "and so does Refresh");
 });
 test("a slow answer about one change never covers the one that was chosen after it", async () => {
   const s = reviewDesk({ tasks: [change("task-a", "Double from the shell"), change("task-b", "Make it triple")], slow: true });
