@@ -134,7 +134,7 @@ function reviewDesk({ tasks = [], list = () => ({ status: 200, body: tasks }), s
     ["openReviewDesk", "closeReviewDesk", "loadReviewTasks", "selectReviewTask", "markReviewTask", "staged", "reviewStatusBadge", "applyTask", "rerunFreshReview"].map(own).join("\n"), w);
   const settle = async () => { for (let i = 0; i < 30; i++) await null; };
   return {
-    w, asked, questions, sent, settle, shown: () => text(get("reviewTaskDetail").innerHTML), marked: () => cards.filter(c => c.on["aria-current"] === "true").map(c => c.dataset.task), list: () => text(html),
+    w, asked, questions, sent, settle, html: () => get("reviewTaskDetail").innerHTML, shown: () => text(get("reviewTaskDetail").innerHTML), marked: () => cards.filter(c => c.on["aria-current"] === "true").map(c => c.dataset.task), list: () => text(html),
     open: async id => { w.openReviewDesk(id); await settle(); }, answer: async id => { waiting.splice(waiting.findIndex(x => x[0] === id), 1)[0][1](); await settle(); },
   };
 }
@@ -158,6 +158,10 @@ test("the desk opens with the change that this window just made, but takes nobod
   const tasks = [change("task-a", "Double from the shell")], s = reviewDesk({ tasks }); await s.w.loadReviewTasks(); await s.settle();
   tasks.push(change("task-b", "Make it triple")); s.w.staged("task-b"); await s.settle(); await s.open(); assert.match(s.shown(), /Make it triple/);
   tasks.push(change("task-c", "Halve it")); s.w.staged("task-c"); await s.settle(); assert.match(s.shown(), /Make it triple/); assert.deepEqual(s.marked(), ["task-b"]); assert.match(s.list(), /Halve it/);
+});
+test("a run that hasn't finished, or never will, has no Apply button", async () => {
+  const s = reviewDesk({ tasks: [change("task-a", "Going on", { status: "staged", unfinished: true }), change("task-b", "Never tested", { status: "staged", unfinished: false })] });
+  await s.open("task-a"); assert.match(s.html(), /<button[^>]*primary" hidden onclick="applyTask/); await s.open("task-b"); assert.match(s.html(), /<button[^>]*primary"  onclick="applyTask/);
 });
 test("the question before Apply names the task in the person's words", async () => {
   const s = reviewDesk({ tasks: [change("task-a", "Make it\n  triple"), change("task-b", "x".repeat(400))] }); await s.open("task-a"); await s.w.applyTask("task-a", "tested_green");

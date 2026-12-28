@@ -29,7 +29,7 @@ from ..core.memory import MemoryLake
 from ..core.merge_arena import MergeConflictArena
 from ..core.roadmap import SpecRoadmapProjector
 from ..core.security_vault import SecurityVault
-from ..core.staging import StagingDeck, is_proven as proven
+from ..core.staging import StagingDeck, is_proven as proven, unfinished
 from ..core.terminal import run_command as run_terminal_command
 from ..core.visual_qa import VisualQAAuditor, audit_project_page
 from ..core.worktree import WorktreeManager
@@ -218,6 +218,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 "task_id": task.task_id,
                 "goal": task.goal,
                 "status": task.status,
+                "unfinished": unfinished(task),
                 "created_at": task.created_at,
                 "git_branch": task.git_branch,
                 "artifacts": task.artifacts,

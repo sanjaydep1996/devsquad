@@ -44,6 +44,11 @@ def is_proven(task: StagedTask) -> bool:
     return task.status == "applied" and (task.tdd or {}).get("applied_from") == "tested_green"
 
 
+def unfinished(task: StagedTask) -> bool:
+    """The run is still going on, or it was cut off: its changes, its test result and its verdict are saved only at its end."""
+    return not (task.diffs or task.test_result or (task.tdd or {}).get("verdict"))
+
+
 # Statuses that need force=True to apply: there's no evidence the change works, or evidence that it doesn't
 NEEDS_FORCE = {
     "unproven": "this change's test never failed, or no tests ran after it, so nothing proves the change works",
@@ -168,6 +173,8 @@ class StagingDeck:
             raise ValueError("Not applied: this task is already applied.")
         if task.status == "failed":
             raise ValueError("Not applied: this run failed before it finished, so there's no change to apply.")
+        if unfinished(task):
+            raise ValueError("Not applied: this run hasn't finished, so there's no change to apply.")
         # A change that was rolled back is as proven, or not, as it was before it was applied
         evidence = (task.tdd or {}).get("applied_from", task.status) if task.status == "rejected" else task.status
         if evidence in NEEDS_FORCE and not force:

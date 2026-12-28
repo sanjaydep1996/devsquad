@@ -3244,7 +3244,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
               <button class="action-pill-btn" onclick="openCodeReviewModal('staged:${t.task_id}')" style="font-size:11px;">Review code</button>
               <button class="action-pill-btn" onclick="openShipModal('${t.task_id}')" style="font-size:11px;">Ship…</button>
               ${t.status === "applied" ? `<button class="action-pill-btn" onclick="rollbackTask('${t.task_id}')" style="font-size:11px;">Rollback</button>` : ""}
-              <button class="action-pill-btn primary" ${t.status === "applied" || t.status === "failed" ? "hidden" : ""} onclick="applyTask('${t.task_id}', '${escHtml((t.status === "rejected" && t.tdd && t.tdd.applied_from) || t.status || "")}')" style="font-size:11px;">Apply to Workspace</button>
+              <button class="action-pill-btn primary" ${t.status === "applied" || t.status === "failed" || t.unfinished ? "hidden" : ""} onclick="applyTask('${t.task_id}', '${escHtml((t.status === "rejected" && t.tdd && t.tdd.applied_from) || t.status || "")}')" style="font-size:11px;">Apply to Workspace</button>
             </div>
           </div>
           ${tddBanner}
