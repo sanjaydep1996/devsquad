@@ -97,7 +97,7 @@ class TestStudioPage(unittest.TestCase):
     def test_only_the_frame_itself_may_send_the_studio_a_message(self):
         # What the messages do is played through in js/inside.test.mjs
         self.assertIn("if (!swarmFrame || e.source !== swarmFrame.contentWindow || e.origin !== location.origin) return;", PAGE)
-        self.assertRegex(PAGE, r'"review"\) \{[^}]*openReviewDesk\(\)')
+        self.assertRegex(PAGE, r'"review"\) \{[^}]*openReviewDesk\(')
         self.assertNotIn("sandbox=", PAGE)
         self.assertNotRegex(PAGE, r"swarmFrame\.(allow|sandbox)")
 

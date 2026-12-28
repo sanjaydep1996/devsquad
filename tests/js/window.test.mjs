@@ -24,7 +24,7 @@ function studio({ live = true, spawn = () => ({ status: 200, body: {} }), status
     window: { dispatchEvent() {} }, Event: class {}, setTimeout: f => { f(); return 0; }, clearTimeout() {}, console,
     fetch: async url => { statuses.push(rows[".chat-status"][0].textContent); const a = url === "/api/spawn" ? spawn() : url === "/api/status" ? status() : null; if (!a) throw new TypeError("Failed to fetch"); return { ok: a.status === 200, status: a.status, json: async () => { if (a.body === null) throw new SyntaxError("cut"); return a.body; } }; },
     officeMetrics: { liveModel: "" }, hasLiveDaemon: live, hadLiveDaemon: live, selectedAgentId: "apex", AGENTS: { apex: { name: "Apex", state: "idle" } }, attachedFiles: new Set(),
-    looks: 0, loadReviewTasks() { w.looks++; }, showTalk: () => thread, askStatus: async () => null, lookForDaemon() {}, escHtml: s => String(s), generatedFilesHtml: files => files ? ` [${Object.keys(files)}]` : "", runNoteHtml: () => "",
+    looks: 0, staged() { w.looks++; }, showTalk: () => thread, askStatus: async () => null, lookForDaemon() {}, escHtml: s => String(s), generatedFilesHtml: files => files ? ` [${Object.keys(files)}]` : "", runNoteHtml: () => "",
     RELAY_STAGES: ["apex"], relayStage: null, setRelayAgent: (id, state) => nodes.push(state), appendTermLog: (text, kind) => log.push(`${kind} ${text}`), OFFICE_SERVER_URL: "http://localhost:8088/", officeServerElsewhere: false,
   };
   vm.createContext(w);
@@ -109,6 +109,67 @@ test("the chat names the model that wrote it, or why there was none", async () =
   let s = studio({ notes: true, spawn: () => run({ provider: "ollama", model: "qwen2.5:3b", note: "" }) }); await s.ask(); assert.match(s.last(), /Written by qwen2\.5:3b on your computer\. It's free\.$/);
   s = studio({ notes: true, spawn: () => run({ provider: "template", model: "template-offline", note: NOTHING_USABLE }) }); await s.ask();
   assert.ok(s.last().endsWith(`Template mode: this is example output, not AI. ${NOTHING_USABLE}`), s.last());
+});
+
+/* The Review Desk, with these changes waiting. An answer to /api/task comes at once, or when the test lets it */
+function reviewDesk({ tasks = [], list = () => ({ status: 200, body: tasks }), slow = false } = {}) {
+  const ids = {}, asked = [], waiting = [], questions = [], sent = [], get = id => ids[id] ??= { style: { display: "none" }, textContent: "", innerHTML: "", querySelector: () => null };
+  let cards = [], html = "";
+  Object.defineProperty(get("reviewTaskList"), "innerHTML", { get: () => html, set(to) {   // its cards, as far as the page touches them
+    html = to; cards = [...to.matchAll(/<button[^>]*data-task="([^"]*)"/g)].map(([, task]) => ({ dataset: { task }, on: {}, setAttribute(k, v) { this.on[k] = v; }, removeAttribute(k) { delete this.on[k]; } }));
+  } });
+  const w = {
+    document: { getElementById: get, querySelectorAll: () => cards, querySelector: () => null }, console, swarmDesk: null, swarmFrame: null, escHtml: s => String(s ?? ""),
+    confirm: q => { questions.push(q); return true; }, alert() {},
+    fetch: async (url, how) => {
+      if (how?.method === "POST") { sent.push([url, how.body]); return { ok: true, status: 200, json: async () => ({ success: true }) }; }
+      if (url === "/api/tasks") { const a = list(); return { ok: a.status === 200, status: a.status, json: async () => a.body }; }
+      const id = decodeURIComponent(url.split("id=")[1]), t = tasks.find(t => t.task_id === id); asked.push(id);
+      const body = { diffs: [], ...t }; if (slow) await new Promise(f => waiting.push([id, f]));   // as it was when it was asked for
+      return { ok: !!t, status: t ? 200 : 404, json: async () => body };
+    },
+  };
+  vm.createContext(w);
+  vm.runInContext(["currentReviewTaskId", "reviewTask"].map(n => PAGE.match(new RegExp(`^    let ${n} = .*;.*$`, "m"))?.[0] || "").join("\n") + "\n" +
+    ["openReviewDesk", "closeReviewDesk", "loadReviewTasks", "selectReviewTask", "markReviewTask", "staged", "reviewStatusBadge", "applyTask", "rerunFreshReview"].map(own).join("\n"), w);
+  const settle = async () => { for (let i = 0; i < 30; i++) await null; };
+  return {
+    w, asked, questions, sent, settle, shown: () => text(get("reviewTaskDetail").innerHTML), marked: () => cards.filter(c => c.on["aria-current"] === "true").map(c => c.dataset.task), list: () => text(html),
+    open: async id => { w.openReviewDesk(id); await settle(); }, answer: async id => { waiting.splice(waiting.findIndex(x => x[0] === id), 1)[0][1](); await settle(); },
+  };
+}
+const change = (task_id, goal, more = {}) => ({ task_id, goal, status: "tested_green", proven: true, diff_count: 1, git_branch: "", ...more });
+test("the desk opens the change it's told to, and marks it in the list", async () => {
+  const s = reviewDesk({ tasks: [change("task-a", "Double from the shell"), change("task-b", "Make it triple")] });
+  await s.w.loadReviewTasks(); await s.settle(); await s.open("task-b"); assert.match(s.shown(), /Make it triple/); assert.deepEqual(s.marked(), ["task-b"]);
+  s.w.closeReviewDesk(); await s.open(); assert.match(s.shown(), /Make it triple/, "without a word it keeps the one that was read"); assert.deepEqual(s.marked(), ["task-b"]);
+});
+test("opening the desk always loads the change again", async () => {
+  const run = change("task-a", "Make it triple", { status: "staged", proven: false }), s = reviewDesk({ tasks: [run] });
+  await s.w.loadReviewTasks(); await s.settle(); assert.match(s.shown(), /Status: staged/);
+  run.status = "unproven"; await s.open(); assert.match(s.shown(), /Status: unproven/);
+});
+test("a slow answer about one change never covers the one that was chosen after it", async () => {
+  const s = reviewDesk({ tasks: [change("task-a", "Double from the shell"), change("task-b", "Make it triple")], slow: true });
+  s.w.openReviewDesk("task-a"); await s.settle(); s.w.selectReviewTask("task-b"); await s.settle(); await s.answer("task-b"); await s.answer("task-a");
+  assert.match(s.shown(), /Make it triple/); assert.doesNotMatch(s.shown(), /Double/);
+});
+test("the desk opens with the change that this window just made, but takes nobody away from another one", async () => {
+  const tasks = [change("task-a", "Double from the shell")], s = reviewDesk({ tasks }); await s.w.loadReviewTasks(); await s.settle();
+  tasks.push(change("task-b", "Make it triple")); s.w.staged("task-b"); await s.settle(); await s.open(); assert.match(s.shown(), /Make it triple/);
+  tasks.push(change("task-c", "Halve it")); s.w.staged("task-c"); await s.settle(); assert.match(s.shown(), /Make it triple/); assert.deepEqual(s.marked(), ["task-b"]); assert.match(s.list(), /Halve it/);
+});
+test("the question before Apply names the task in the person's words", async () => {
+  const s = reviewDesk({ tasks: [change("task-a", "Make it\n  triple"), change("task-b", "x".repeat(400))] }); await s.open("task-a"); await s.w.applyTask("task-a", "tested_green");
+  assert.equal(s.questions[0], 'Apply "Make it triple" (task-a) to your project? You can roll it back afterwards.');
+  await s.settle(); await s.w.applyTask("task-a", "unproven"); assert.match(s.questions[1], /^Nothing proves that "Make it triple" \(task-a\) works: /);
+  await s.settle(); await s.w.applyTask("task-a", "tested_red"); assert.match(s.questions[2], /^The test suite still fails with "Make it triple" \(task-a\)\. /);
+  await s.open("task-b"); await s.w.applyTask("task-b", "tested_green"); assert.ok(s.questions[3].length < 220 && s.questions[3].includes("…"), s.questions[3]);
+});
+test("the ways to the desk that know the change say which one", async () => {
+  assert.doesNotMatch(PAGE, /setTimeout\(\(\) => selectReviewTask/);
+  const ways = [...PAGE.matchAll(/closeWorkshop\(\); openReviewDesk\(([^)]*)\)/g)]; assert.equal(ways.length, 2); for (const [, id] of ways) assert.equal(id, "this.dataset.task");
+  assert.match(own("launchBugSwarm"), /openReviewDesk\(data\.task_id\)/); assert.match(own("giveTask"), /staged\(data\?\.task_id\)/); assert.match(own("wsAssign"), /staged\(r\.data\.task_id\)/);
 });
 
 /* The terminal. The real xterm was tried by hand; this is what it writes, whom it's connected to, and which keys it sends */

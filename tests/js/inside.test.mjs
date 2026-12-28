@@ -31,7 +31,7 @@ function studio({ office = true, live = true, answer = () => 200, page = "ready"
   const sleeps = [], w = {
     document, location: { origin: "http://127.0.0.1:8080" }, tourStep: -1, endTour: () => { log.push("tour over"); w.tourStep = -1; }, hasLiveDaemon: live, hadLiveDaemon: live, console, clearTimeout, setTimeout: () => 0,
     addEventListener: (what, f) => { (listeners[what] ??= []).push(f); }, fetch: async () => { const status = answer(); if (!status) throw new TypeError("Failed to fetch"); return { status, ok: status === 200 }; },
-    switchNav: (el, mode) => log.push(`nav ${mode}`), setDaemonStatus: on => log.push(on ? "connected" : "gone"), openReviewDesk: () => log.push("review desk"), checkDaemonConnection: () => log.push("look for DevSquad"),
+    switchNav: (el, mode) => log.push(`nav ${mode}`), setDaemonStatus: on => log.push(on ? "connected" : "gone"), openReviewDesk: run => log.push(run === undefined ? "review desk" : `review desk ${run}`), checkDaemonConnection: () => log.push("look for DevSquad"),
   };
   if (office) w.__office3dSleep = asleep => { log.push(asleep ? "sleep" : "wake"); return new Promise(done => sleeps.push(done)); };
   w.window = w; vm.createContext(w);
@@ -90,6 +90,12 @@ test("full screen goes on and off, and nothing behind it can be reached", async 
 test("review ends the full screen and opens the Review Desk", async () => {
   const s = await opened(); await s.say({ devsquad: "full" }); await s.say({ devsquad: "review" });
   assert.equal(s.full(), false); assert.equal(s.log.filter(x => x === "review desk").length, 1); assert.equal(s.frames[0].gone, undefined);
+});
+test("the desk opens the run that was on show, and only a run's id counts as one", async () => {
+  const s = await opened(); await s.say({ devsquad: "review", run: "task-b4965b34" }); assert.deepEqual(s.log.filter(x => /desk/.test(x)), ["review desk task-b4965b34"]);
+  for (const run of [undefined, null, "", 7, true, ["task-1"], { id: "task-1" }, "../task-1", "task 1", "a'b", "task-1\n", "x".repeat(81)]) {
+    s.log.length = 0; await s.say({ devsquad: "review", run }); assert.deepEqual(s.log.filter(x => /desk/.test(x)), ["review desk"], String(run));
+  }
 });
 test("nobody else is listened to", async () => {
   const s = await opened();

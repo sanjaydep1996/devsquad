@@ -804,12 +804,12 @@ Object.assign(OWN, {
   'messages to the Studio around it': [
     { frame: true, runs: () => past(2) },
     async (p, ok, page) => {
-      const got = () => page.evaluate('JSON.stringify(got.splice(0))'), one = d => JSON.stringify([{ devsquad: d, origin: true, frame: true }]);
+      const got = () => page.evaluate('JSON.stringify(got.splice(0))'), one = (d, more) => JSON.stringify([{ devsquad: d, ...more, origin: true, frame: true }]);
       await press(p, 'Full screen'); await wait(p, 100); const a = await got(); await p.press('body', 'Escape'); await wait(p, 100);
       const b = await got(); await press(p, 'My runs'); await p.press('body', 'Escape'); await wait(p, 100);
-      const c = await got(), shut = !(await now(p)).panel; await show(p, view('ended', run(FULL, { state: 'proven' })));
+      const c = await got(), shut = !(await now(p)).panel; const r = run(FULL, { state: 'proven' }); await show(p, view('ended', r));
       await press(p, 'Open the Review Desk'); await wait(p, 100); const d = await got();
-      ok(a === one('full') && b === one('escape') && c === '[]' && shut && d === one('review'), [a, b, c, shut, d]);
+      ok(a === one('full') && b === one('escape') && c === '[]' && shut && d === one('review', { run: r.id }), [a, b, c, shut, d]);
     },
   ],
   'alone, without the Studio around it': [
@@ -2048,9 +2048,15 @@ const INSIDE = {
       await press(f, 'Full screen');
       l = await until(f, PROVEN, 25000);
       ok(l === PROVEN, l);
+      /* another change is on the desk already: the window chose it when it connected */
+      const desk = page.locator('#reviewTaskDetail'), before = await desk.innerText({ timeout: 100 }).catch(() => '') || (await desk.textContent());
+      ok(/Send a receipt by email/.test(before), `no other change was on the desk: ${before.slice(0, 80)}`);
       await press(f, 'Open the Review Desk');
       await page.waitForSelector('#reviewModal', { state: 'visible' });
       await wait(page, 300);
+      const chosen = "document.querySelector('#reviewTaskList [aria-current=true]')?.dataset.task";
+      ok((await desk.innerText()).includes(TASK) && (await page.evaluate(chosen)) === id, `the desk shows ${(await desk.innerText()).slice(0, 80)}, marked is ${await page.evaluate(chosen)}`);
+      await page.fill('#lessonReason', 'Name the discount');
       ok(
         await page.evaluate(
           "!swarmPlace.classList.contains('full')&&reviewModal.contains(document.activeElement)&&!!document.querySelector('#swarmPlace iframe')",
@@ -2063,11 +2069,20 @@ const INSIDE = {
         'Escape, and the keyboard goes back',
       );
       await press(f, 'Open the Review Desk');
-      await page.click(`#reviewTaskList :text("${TASK}")`);
-      page.on('dialog', d => d.accept());
+      await soon(page, `reviewTaskDetail.innerText.includes(${JSON.stringify(TASK)})`);
+      ok((await page.inputValue('#lessonReason')) === 'Name the discount', "the lesson that was begun is gone");
+      await page.focus('#reviewTaskList [data-task="run-1"]');
+      await page.keyboard.press('Enter');
+      ok((await soon(page, "reviewTaskDetail.innerText.includes('Send a receipt by email')")) && (await page.evaluate(chosen)) === 'run-1', 'another one, with the keyboard');
+      await page.keyboard.press('Escape');
+      await press(f, 'Open the Review Desk');
+      ok((await soon(page, `reviewTaskDetail.innerText.includes(${JSON.stringify(TASK)})`)) && (await page.evaluate(chosen)) === id, 'the button leads back to the run on show');
+      const asked = [];
+      page.on('dialog', d => { asked.push(d.message()); d.accept(); });
       await page.locator('#reviewTaskDetail').getByRole('button', { name: /Apply/ }).first().click();
       l = await until(f, 'Proven, and applied', 5000);
       ok(l === 'Proven, and applied', `after Apply: ${l}`);
+      ok(asked[0]?.startsWith(`Apply "${TASK}" (${id}) to your project?`), asked[0]);
       ok(/off=0/.test(fs.readFileSync(path.join(squad.folder, 'shop.py'), 'utf8')), 'nothing was applied');
       ok(!(await f.getByRole('button', { name: 'Open the Review Desk' }).isVisible()), 'the button is still there');
     },

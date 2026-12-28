@@ -33,7 +33,7 @@ const ask = makeAsk(async (path, signal) => {
 
 export function makeOwn(app) {
   const { $, TEAM, STAGES, calm, body } = app, teams = [], framed = window.parent !== window;
-  const send = what => { if (framed) window.parent.postMessage({ devsquad: what }, location.origin); };
+  const send = (what, more) => { if (framed) window.parent.postMessage({ devsquad: what, ...more }, location.origin); };
   /* The list is the first thing that's needed. Whatever isn't a list is no answer */
   const follower = makeFollower(async path => {
     const answer = await ask(path); if (path !== "runs") return answer;
@@ -71,7 +71,7 @@ export function makeOwn(app) {
   /* ---------- what a person can do ---------- */
   const newest = () => view.runs.find(over), ending = () => !!view.story && view.shown >= view.story.stages.length;
   const choose = id => { follower.follow(id); beat(); }, leave = () => { follower.stop(); beat(); }, replay = () => { const r = view.story || newest(); if (r) choose(r.id); };
-  if (framed) desk.onclick = () => send("review");
+  if (framed) desk.onclick = () => send("review", { run: view.story?.id });   // the desk opens this change, and no other
   full.onclick = () => send("full"); again.onclick = replay; stop.onclick = leave; other.onclick = () => { if (view.others.length) choose(view.others[0].id); };
   openList.onclick = () => list.hidden ? openRuns() : app.closeResults(); crew.onclick = () => openCrew();
   /* the first thing there is to do, for the keyboard when what it was on goes away */

@@ -164,6 +164,8 @@
     .find.dismissed { opacity: .45; } .find.accepted { box-shadow: inset 0 0 0 1px var(--accent); }
     .sev { font: 700 10px var(--f-mono); text-transform: uppercase; letter-spacing: .06em; padding: 1px 7px; border-radius: 999px; background: var(--lot2); }
     .sev.high { color: var(--bad); background: var(--bad-bg); } .sev.medium { color: #B87300; background: rgba(245,165,36,.15); }
+    .review-task-card { flex: none; display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--solid); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+    .review-task-card[aria-current] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
     .teach { margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
     .teach .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .teach textarea { width: 100%; min-height: 54px; resize: vertical; background: var(--lot2); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 7px 9px; font: 500 12.5px var(--f-ui); }
@@ -2565,7 +2567,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
     async function giveTask(agent, task, files = []) {
       const res = await fetch("/api/spawn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent, task, files }) }).catch(() => null);
       const data = res && await res.json().catch(() => null), good = res && res.ok && data && data.success !== false;
-      if (res) loadReviewTasks();   // the button at the top counts what waits there
+      if (res) staged(data?.task_id);   // the button at the top counts what waits there
       const how = !res || (res.ok && !data) ? "unknown" : res.status === 404 ? "nothing" : !good ? "failed" : data.proven === false ? "unproven" : "done";
       const title = { done: "Done.", unproven: "Not proven.", failed: "That didn't work.", nothing: "Nothing ran.", unknown: "" }[how];
       const text = good ? data.run_note || "" : { nothing: "This server can't take tasks. Start DevSquad with devsquad up, without --fastapi.", failed: data?.error || "The task failed.",
@@ -3080,8 +3082,17 @@ def fetch_user_profile(user_id: str, db_pool=None):
     window.addEventListener("focus", () => { if (hasLiveDaemon) askModel(); });
 
     // --- The Review Desk ---
-    function openReviewDesk() {
+    // Whoever knows which change it's about says so. What the desk shows is loaded again each time, because a run goes on while it's closed
+    async function openReviewDesk(taskId) {
+      if (taskId) currentReviewTaskId = taskId;
       document.getElementById("reviewModal").style.display = "flex";
+      if (currentReviewTaskId) selectReviewTask(currentReviewTaskId);
+      await loadReviewTasks();
+      document.querySelector("#reviewTaskList [aria-current]")?.scrollIntoView({ block: "nearest" });
+    }
+    // This window just made a change: it's the one the desk opens with. Nobody is taken away from another one that they're reading
+    function staged(taskId) {
+      if (taskId && document.getElementById("reviewModal").style.display !== "flex") currentReviewTaskId = taskId;
       loadReviewTasks();
     }
 
@@ -3093,6 +3104,12 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     let currentReviewTaskId = null;
+    let reviewTask = null;   // what the desk has loaded about it
+    function markReviewTask() {
+      document.querySelectorAll("#reviewTaskList [data-task]").forEach(card => {
+        if (card.dataset.task === currentReviewTaskId) card.setAttribute("aria-current", "true"); else card.removeAttribute("aria-current");
+      });
+    }
 
     async function loadReviewTasks() {
       try {
@@ -3118,19 +3135,20 @@ def fetch_user_profile(user_id: str, db_pool=None):
           listEl.innerHTML = tasks.map(t => {
             const passBadge = reviewStatusBadge(t);   // follows the evidence, not just the last test run
             return `
-              <div class="review-task-card" onclick="selectReviewTask('${t.task_id}')" style="cursor:pointer;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--solid);display:flex;flex-direction:column;gap:4px;transition:all .15s ease;">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
+              <button type="button" class="review-task-card" data-task="${escHtml(t.task_id)}" onclick="selectReviewTask(this.dataset.task)">
+                <span style="display:flex;justify-content:space-between;align-items:center;">
                   <code style="font-size:10.5px;color:var(--accent);font-weight:600;">${escHtml(t.task_id)}</code>
                   ${passBadge}
-                </div>
-                <div style="font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);">${escHtml(t.goal)}</div>
-                <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--dim);">
+                </span>
+                <span style="font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(t.goal)}</span>
+                <span style="display:flex;justify-content:space-between;font-size:10px;color:var(--dim);">
                   <span>${t.diff_count} files</span>
                   <span>${t.status}</span>
-                </div>
-              </div>
+                </span>
+              </button>
             `;
           }).join("");
+          markReviewTask();
         }
 
         if (!currentReviewTaskId && tasks.length > 0) {
@@ -3143,13 +3161,17 @@ def fetch_user_profile(user_id: str, db_pool=None):
 
     async function selectReviewTask(taskId) {
       currentReviewTaskId = taskId;
+      markReviewTask();
       const detailEl = document.getElementById("reviewTaskDetail");
       if (!detailEl) return;
+      const mine = reviewTask = { task_id: taskId, lesson: reviewTask?.task_id === taskId ? reviewTask.lesson : null };
       detailEl.innerHTML = '<div style="margin:auto;color:var(--dim);font-size:12px;">Loading staged task details…</div>';
       try {
         const res = await fetch(`/api/task?id=${encodeURIComponent(taskId)}`);
         if (!res.ok) throw new Error("Task not found");
         const t = await res.json();
+        if (mine !== reviewTask) return;   // another one was chosen meanwhile, or this one is being loaded again
+        mine.goal = t.goal;
 
         const tr = t.test_result;
         const testBanner = tr ? `
@@ -3241,15 +3263,18 @@ def fetch_user_profile(user_id: str, db_pool=None):
             ${diffsHtml}
           </div>
         `;
+        // Loaded again, it keeps the lesson that somebody is writing about it
+        const form = detailEl.querySelector(".teach");
+        if (mine.lesson) form.replaceWith(mine.lesson); else mine.lesson = form;
       } catch (e) {
-        detailEl.innerHTML = `<div style="color:var(--bad);margin:auto;font-size:12px;">Failed to load task: ${escHtml(e.message)}</div>`;
+        if (mine === reviewTask) detailEl.innerHTML = `<div style="color:var(--bad);margin:auto;font-size:12px;">Failed to load task: ${escHtml(e.message)}</div>`;
       }
     }
 
     async function rerunFreshReview(taskId, btn) {
       btn.disabled = true; btn.textContent = "Reviewing…";
       await v6(`review/${encodeURIComponent(taskId)}/fresh`, "POST", {});
-      selectReviewTask(taskId);
+      if (currentReviewTaskId === taskId) selectReviewTask(taskId);
     }
     // PROVEN only when the test failed before the change and the suite passed after it
     function reviewStatusBadge(t) {
@@ -3265,12 +3290,15 @@ def fetch_user_profile(user_id: str, db_pool=None):
     }
 
     async function applyTask(taskId, status = "") {
+      // An id tells nobody which change it is
+      const goal = (reviewTask?.task_id === taskId && reviewTask.goal || "").replace(/\s+/g, " ").trim();
+      const it = goal ? `"${goal.length > 120 ? goal.slice(0, 119) + "…" : goal}" (${taskId})` : taskId;
       const warning = {
-        unproven: `Nothing proves ${taskId} works: its test never failed, or no tests ran after the change. Apply it anyway? You can roll it back afterwards.`,
-        tested_red: `The test suite still fails with ${taskId}. Apply it anyway? You can roll it back afterwards.`,
+        unproven: `Nothing proves that ${it} works: its test never failed, or no tests ran after the change. Apply it anyway? You can roll it back afterwards.`,
+        tested_red: `The test suite still fails with ${it}. Apply it anyway? You can roll it back afterwards.`,
       }[status];
       if (warning && !confirm(warning)) return;
-      if (!warning && !confirm(`Apply changes from ${taskId} to your project? You can roll it back afterwards.`)) return;
+      if (!warning && !confirm(`Apply ${it} to your project? You can roll it back afterwards.`)) return;
       try {
         const res = await fetch(`/api/apply?id=${encodeURIComponent(taskId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: !!warning }) });
         const data = await res.json();
@@ -3420,9 +3448,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         appendTermLog(`Bug fixer staged ${data.task_id}: ${data.verdict || data.status}`, data.proven ? "success" : "warn");
         setTimeout(() => {
           closeBugSwarmModal();
-          openReviewDesk();
-          loadReviewTasks();
-          selectReviewTask(data.task_id);
+          openReviewDesk(data.task_id);
         }, 800);
       } catch (e) {
         statusEl.textContent = `Error: ${e.message}`;
@@ -4891,7 +4917,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
                 ${c.task_id ? `<span>Run ${wsEsc(c.task_id)}</span>` : ""}</div>
               <div class="acts">
                 ${col.id === "backlog" ? `<button class="go" onclick="wsAssign('${c.id}', this)">Assign to squad</button>` : ""}
-                ${col.id === "review" && c.task_id ? `<button onclick="closeWorkshop(); openReviewDesk();">Review</button>` : ""}
+                ${col.id === "review" && c.task_id ? `<button data-task="${wsEsc(c.task_id)}" onclick="closeWorkshop(); openReviewDesk(this.dataset.task);">Review</button>` : ""}
                 ${WS_PREV[col.id] ? `<button onclick="wsMove('${c.id}','${WS_PREV[col.id]}')" aria-label="Move back">&larr;</button>` : ""}
                 ${WS_NEXT[col.id] ? `<button onclick="wsMove('${c.id}','${WS_NEXT[col.id]}')" aria-label="Move forward">&rarr;</button>` : ""}
                 <button onclick="wsDelete('${c.id}')" aria-label="Delete card">Delete</button>
@@ -4917,7 +4943,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const r = await v5(`board/${id}/assign`, "POST", { files });
       wsBusy(btn, false);
       wsSay("wsBoardMsg", r.ok ? "Done. The changes are waiting on the Review Desk." : r.data.error, r.ok ? "ok" : "bad");
-      if (r.ok && typeof loadReviewTasks === "function") loadReviewTasks();
+      if (r.ok) staged(r.data.task_id);
       wsLoadBoard();
     }
     async function wsSync() {
@@ -5001,8 +5027,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       const t = r.data, ok = t.status === "tested_green";
       wsSay("wsFixMsg", ok ? "Fixed. The change is waiting on the Review Desk." : "Not fixed yet. Look at it on the Review Desk.", ok ? "ok" : "bad");
       box.innerHTML = `<div class="ws-section"><h5>${wsEsc(t.goal)}</h5><p class="ws-help" style="margin:0;">${wsEsc(t.tdd.verdict || "")} Changed: ${wsEsc(t.files.join(", "))}.</p>
-        <div class="ws-row"><button class="action-pill-btn primary" onclick="closeWorkshop(); openReviewDesk(); setTimeout(() => selectReviewTask('${wsEsc(t.task_id)}'), 300);">Open on the Review Desk</button></div></div>`;
-      if (typeof loadReviewTasks === "function") loadReviewTasks();
+        <div class="ws-row"><button class="action-pill-btn primary" data-task="${wsEsc(t.task_id)}" onclick="closeWorkshop(); openReviewDesk(this.dataset.task);">Open on the Review Desk</button></div></div>`;
+      staged(t.task_id);
     }
     // ----- v0.7: standup, test data, licences, UAE data, alerts -----
     async function v7(path, method = "GET", body) {
@@ -5511,7 +5537,8 @@ def fetch_user_profile(user_id: str, db_pool=None):
       if (what === "full") swarmFullScreen(!swarmFull);
       else if (what === "escape") swarmFullScreen(false);
       else if (what === "review") {
-        swarmFullScreen(false); openReviewDesk(); swarmDesk = swarmFrame.contentDocument?.activeElement;
+        const run = e.data.run;   // the run that was on show there
+        swarmFullScreen(false); openReviewDesk(typeof run === "string" && /^[\w-]{1,80}$/.test(run) ? run : undefined); swarmDesk = swarmFrame.contentDocument?.activeElement;
         document.querySelector("#reviewModal button").focus({ preventScroll: true });   // from the frame into the desk, so that Escape and Tab work there
       }
     });
