@@ -3144,6 +3144,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
         }
 
         if (listEl) {
+          const on = listEl.querySelector(":focus")?.dataset.task;   // the keyboard keeps its place
           listEl.innerHTML = tasks.map(t => {
             const passBadge = reviewStatusBadge(t);   // follows the evidence, not just the last test run
             return `
@@ -3161,6 +3162,7 @@ def fetch_user_profile(user_id: str, db_pool=None):
             `;
           }).join("");
           markReviewTask();
+          if (on) listEl.querySelector(`[data-task="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
         }
 
         if (!currentReviewTaskId && tasks.length > 0) {

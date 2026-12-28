@@ -2110,6 +2110,9 @@ const INSIDE = {
       await soon(page, `reviewTaskDetail.innerText.includes(${JSON.stringify(TASK)})`);
       ok((await page.inputValue('#lessonReason')) === 'Name the discount', "the lesson that was begun is gone");
       await page.focus('#reviewTaskList [data-task="run-1"]');
+      await page.evaluate('loadReviewTasks()');   // as when a run ends just now
+      ok((await page.evaluate('document.activeElement.dataset.task')) === 'run-1', 'the list was loaded, and the keyboard lost its place in it');
+      await page.focus('#reviewTaskList [data-task="run-1"]');
       await page.keyboard.press('Enter');
       ok((await soon(page, "reviewTaskDetail.innerText.includes('Send a receipt by email')")) && (await page.evaluate(chosen)) === 'run-1', 'another one, with the keyboard');
       await page.keyboard.press('Escape');
