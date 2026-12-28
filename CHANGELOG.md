@@ -23,17 +23,20 @@ The Swarm comes into DevSquad's window: 320 robots act out your own run while it
 
 ### Fixed
 - **The chat lost a question and its answer** when you opened "AI Agents" and came back. Every agent now has a conversation of their own, and nothing in it is deleted.
-- **The window comes back by itself** when DevSquad was stopped and started again. Before, the chat stayed disconnected until you reloaded the page.
+- **The window comes back by itself** when DevSquad was stopped and started again. Before, the chat stayed disconnected until you reloaded the page. When it was started in another project, at the same address, the window loads itself again.
+- **The Review Desk kept showing the change it had opened first**, so you could apply another one than you meant, and it didn't notice when a run ended. It now opens with the change you've just made, or the one the Swarm has just shown, loads it again each time and marks it in the list. Before anything is applied, it asks with your own words for the task.
+- **A run that hadn't finished, or was cut off, could be "applied".** DevSquad said that it had worked, and no file changed. It's now refused, also with `--force`.
 - **The chat said "Nothing ran. The office server isn't running"** when a run had failed, and when DevSquad was stopped in the middle of one. It now gives the run's own reason. When the connection broke, it says so, and where to look.
 - **The chat said only "Done." for a run that wasn't proven**, also when its tests still failed. It now says "Not proven." with the reason. The relay window uses the same words, and it no longer calls a run failed when only the connection broke.
 - The card beside the chat said "Model: Not connected" although DevSquad was there, and "Idle" while the agent was working.
 - The Review Desk's button didn't count a run that had just finished.
-- `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server takes none from there.
+- `/api/status` answered with an error under `devsquad up --fastapi`, so the window thought it wasn't connected. A task in the chat now says that this server takes none from there, and the Review Desk, which it doesn't have either, names the command that shows the change.
+- Under `devsquad up --fastapi` any website could put the Studio in a frame of its own. Now none can, as with `devsquad up`.
 - A task went to the terminal's agent instead of the chat's, after the terminal had been opened.
 - A black block stood in the office's street when animations were off.
 - A JavaScript project with a folder called `test` or `tests` got pytest, which found no tests. It now runs its own `npm test`, also when there's a script in Python in it, and a task without a named file then writes JavaScript.
 - **Every task failed unless you had `qwen2.5-coder:7b`.** DevSquad now works with the models you have, a coding model first, and the bigger first. `DEVSQUAD_MODEL` or `--model` names one, and that is never swapped for another, and never used when it runs on Ollama's servers. When it isn't there, the error gives Ollama's own words and the command that downloads it.
-- **Ollama was looked for only once, when DevSquad started.** It's now asked at the start of every run, so you can start it, or give it a model, later. The card, the chat, the setup check and a replay name the model that was really used.
+- **Ollama was looked for only once, when DevSquad started.** It's now asked at the start of every run, so you can start it, or give it a model, later. The card, the chat, the setup check and a replay name the model that was really used. Older runs didn't record theirs, so a replay of one names none.
 - **A test run without a single test counted as passed** with Node, Jest, Vitest, Mocha, Go and Cargo, and a project without a test script counted as "the test failed first". Both now say that nothing ran, and nothing is repaired. A run in which every test was skipped proves nothing either.
 - **A run looked alive for five minutes after DevSquad was killed.** It's now shown as stopped as soon as DevSquad is back, and the next task plays without waiting.
 - The chat's terminal took the codes of arrow keys, Home and Delete for text, "Clear" cleared a log that nobody saw, a button's result got mixed up with a second greeting under `--fastapi`, and in a narrower window the text was cut.
