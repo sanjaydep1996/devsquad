@@ -22,6 +22,7 @@ except ImportError:
 from .. import __version__
 from .guard import is_local_host, origin_matches_host
 from . import swarm_page
+from .server import SECURITY_HEADERS
 from ..core.files import MAX_FILE_BYTES, FileRejected, ProjectFiles
 from ..core.status import StatusBoard, StatusReporter
 from ..core.artifacts import ArtifactsPublisher
@@ -114,7 +115,7 @@ def create_app(root_dir: Optional[pathlib.Path] = None) -> Any:
         studio_path = pathlib.Path(__file__).parent.parent / "web" / "studio.html"
         if not studio_path.exists():
             studio_path = root / "index.html"
-        return HTMLResponse(content=studio_path.read_text(encoding="utf-8"))
+        return HTMLResponse(content=studio_path.read_text(encoding="utf-8"), headers=dict(SECURITY_HEADERS))   # nobody else may put it in a frame
 
     @app.get("/api/status")
     def get_status():      # not async: asking Ollama may take a moment, and the server would answer nobody meanwhile

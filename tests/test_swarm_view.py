@@ -18,7 +18,7 @@ from devsquad.core.runner import TestRunResult
 from devsquad.core.show import SILENT_AFTER, _clean, runs, story
 from devsquad.core.staging import StagingDeck, is_proven
 from devsquad.server import swarm_page
-from devsquad.server.server import start_studio_server
+from devsquad.server.server import SECURITY_HEADERS, start_studio_server
 
 try:
     from fastapi.testclient import TestClient
@@ -314,11 +314,11 @@ class PageTests(unittest.TestCase):
                                      "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
             self.assertIn("frame-ancestors 'self'", policy)
             self.assertEqual((headers["x-frame-options"], headers["x-content-type-options"], headers["referrer-policy"]), ("SAMEORIGIN", "nosniff", "no-referrer"))
-        self.check_the_studio(self.get("/")[1])
-
-    def check_the_studio(self, headers):
-        self.assertEqual(headers["x-frame-options"], "DENY")
-        self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
+        for studio in ("/", "/studio"):      # and nobody may frame that one
+            headers = self.get(studio)[1]
+            self.assertEqual({name: headers.get(name.lower()) for name, _ in SECURITY_HEADERS}, dict(SECURITY_HEADERS))
+            self.assertEqual(headers["x-frame-options"], "DENY")
+            self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
 
     def test_the_news_of_a_run(self):
         status, _, body = self.get("/api/v7/swarm/runs")
@@ -409,9 +409,6 @@ class FastApiPageTests(PageTests):
     def get(self, path, method="GET", **headers):
         r = self.client.request(method, path, headers=headers, follow_redirects=False)
         return r.status_code, {name.lower(): ", ".join(r.headers.get_list(name)) for name in r.headers}, r.content
-
-    def check_the_studio(self, headers):
-        self.assertNotIn("x-frame-options", headers)   # this server sends none for the Studio, as before
 
 
 if __name__ == "__main__":
