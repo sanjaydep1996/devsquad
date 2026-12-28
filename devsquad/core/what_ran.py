@@ -14,11 +14,11 @@ import re
 # (the new test imports code that doesn't exist yet).
 PYTHON = re.compile(r"NO TESTS RAN|no tests ran|^Ran 0 tests\b", re.MULTILINE)
 NONE = re.compile(r"""^[^\S\n]* (?:
-      (?:\#|ℹ)\ (?:tests\ 0\b | (?:skipped|todo)\ [1-9]) | Could\ not\ find\ '                     # node
+      (?:\#|ℹ)\ (?:tests\ 0\b | (?:skipped|todo)\ [1-9]) | Could\ not\ find\ '[^'\n]*'\s*$        # node
     | No\ tests?(?:\ files?)?\ found(?:,\ exiting\ with|$) | Tests:?\s.*\b[1-9]\d*\ (?:skipped|todo)\b   # jest, vitest, tap
     | \#\ \{\ total:.*\b(?:skip|todo):\ [1-9]                                                 # tap
     | Error:\ No\ test\ files\ found | 0\ passing\b                                            # mocha
-    | ×\ (?:No\ tests\ found\ in|Couldn.t\ find\ any\ files\ to\ test) | [1-9]\d*\ tests?\ (?:skipped|todo)\b   # ava
+    | [×✘✖]\ (?:No\ tests\ found\ in|Couldn.t\ find\ any\ files\ to\ test) | [1-9]\d*\ tests?\ (?:skipped|todo)\b   # ava, whose sign depends on the terminal
     | (?:Incomplete:\ )?No\ specs\ found | .*:\ Executed\ 0\ of\ \d+\b.*\ SUCCESS\b                # jasmine, karma
     | \?\s+\S+\s+\[no\ test\ files\] | ok\s+\S+\s.*\[no\ tests\ to\ run\] | ---\ SKIP:             # go, the last one only with -v
     | running\ 0\ tests\b | test\ result:\ ok\..*\b[1-9]\d*\ ignored\b                          # cargo
@@ -33,9 +33,9 @@ SOME = re.compile(r"""^[^\S\n]* (?:
     | Tests:?\s.*\b[1-9]\d*\ (?:passed|failed)\b                                               # jest, vitest
     | [1-9]\d*\ (?:passing|failing)\b                                                         # mocha
     | [1-9]\d*\ (?:tests?\ (?:passed|failed)|known\ failures?|uncaught\ exceptions?|unhandled\ rejections?)\b   # ava
-    | .*:\ Executed\ (?:[1-9]\d*\ of\ |0\ of\ \d+\b.*\ ERROR\b)                                  # karma
+    | .*:\ Executed\ (?:[1-9]\d*\ of\ |0\ of\ \d+\b.*\ ERROR\b) | Suite\ error:                   # karma, jasmine
     | (?:=+\ )?(?:\d+\ [a-z]+,\ )*[1-9]\d*\ (?:(?:subtests\ )?(?:passed|failed)|xfailed|xpassed|errors?)\b      # pytest
-    | ok\s+\S+\s+(?:[\d.]+s|\(cached\))(?!.*\[no\ tests\ to\ run\]) | (?:---\ )?FAIL\b | ---\ PASS:    # go, and jest and vitest
+    | ok\s+\S+\s+(?:[\d.]+s|\(cached\))(?!.*\[no\ tests\ to\ run\]) | (?:---\ )?FAIL\b(?!\ Required\ test\ coverage) | ---\ PASS:    # go, jest, vitest. Not pytest's coverage limit
     | test\ result:.*\b[1-9]\d*\ (?:passed|failed)\b | error:\ test\ failed\b                    # cargo, the last one also when a test took the program down
     | Ran\ [1-9]\d*\ tests?\b | one\ test\ ran                                                  # unittest, see COUNTED
     )""", re.MULTILINE | re.VERBOSE)
@@ -45,12 +45,14 @@ CODES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # say whether one passed: the row of dots above them does, or the word ok
 COUNTED = (re.compile(r"^Ran (?P<all>\d+) tests? in .*\n\s*^OK \(skipped=(?P<skipped>\d+)\)", re.MULTILINE),
            re.compile(r"^(?P<all>\d+) specs?, 0 failures(?:, (?P<skipped>\d+) pending specs?)?", re.MULTILINE))
-DOTS = re.compile(r"^[.s]*\.[.s]*$|\.\.\. ok$", re.MULTILINE)
+DOTS = re.compile(r"^(?=[.s]*\.)[.s]+$|\.\.\. ok$", re.MULTILINE)
 SPECS_FAILED = re.compile(r"^\d+ specs?, [1-9]\d* failures?", re.MULTILINE)
-# npm prints a script's name, and in the next line its command. Only scripts for tests are told apart: a build in between may talk about anything
-SCRIPT = re.compile(r"^> (?:\S+@\S* )?(?!pre|post)[\w:.-]*test[\w:.-]*(?=\n> )", re.MULTILINE)
-# cargo names each program of tests before it starts it. One without its own "running N tests" brings a harness of its own, as cucumber does
-PROGRAM = re.compile(r"^ +(?=(?:Running|Doc-tests) )", re.MULTILINE)
+# npm prints a script's name, and in the next line its command. What isn't a test may talk about anything: a build, or a check of the types or the look of the code
+SCRIPT = re.compile(r"^> (?:\S+@\S* )?([\w:.-]+)(?=\n> )", re.MULTILINE)
+FOR_TESTS = re.compile(r"(?!pre|post)(?!.*(?:lint|format|fmt|type)).*test")
+# cargo names each program of tests before it starts it. One without its own "running N tests" brings a harness of its own, as cucumber does.
+# With -v the compiler is named like that too, in backticks
+PROGRAM = re.compile(r"^ +(?=(?:Running (?!`)|Doc-tests ))", re.MULTILINE)
 
 
 def _some(out: str) -> bool:
@@ -70,9 +72,10 @@ def nothing(output: str) -> bool:
     if not DOTS.search(out):
         out = unittest.sub(lambda m: "every test skipped" if int(m["skipped"]) >= int(m["all"]) else m[0], out)
     out = SPECS_FAILED.sub("one test ran", jasmine.sub(lambda m: "one test ran" if int(m["all"]) > int(m["skipped"] or 0) else "every test skipped", out))
-    before, *scripts = SCRIPT.split(out)
-    # A script that only calls others says nothing itself
-    scripts = [s for s in scripts if any(line.strip() and not line.startswith("> ") for line in s.splitlines())]
+    before, *found = SCRIPT.split(out)
+    # A script that only calls others says nothing itself. After one that isn't for tests, the tests of the script that called it may follow
+    scripts = [text for name, text in zip(found[::2], found[1::2]) if _says_nothing(text) or _some(text)
+               or (FOR_TESTS.match(name) and any(line.strip() and not line.startswith("> ") for line in text.splitlines()))]
     if len(scripts) < 2:
         return _says_nothing(out)
-    return not _some(before) and all(_says_nothing(s) for s in scripts)      # each of them has to say so
+    return not _some(before) and all(_says_nothing(text) for text in scripts)      # each of them has to say so

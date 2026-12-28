@@ -6,6 +6,7 @@
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 
 try:
@@ -24,6 +25,18 @@ NPM = "\n> shop@1.0.0 test\n> {}\n\n"
 
 CHROME = "\x1b[1A\x1b[2KChrome Headless 158.0.8127.88 (Linux 0.0.0): Executed "
 CHECKS = NPM.format("mytool") + "all 3 checks are fine\n"      # a tool that nobody here knows
+PRETTIER = "Checking formatting...\nAll matched files use Prettier code style!\n"
+NO_VITEST = "\n RUN  v5.1.2 /shop\n\nNo test files found, exiting with code 0\n"
+COVERAGE = "TOTAL           8      5    38%\nFAIL Required test coverage of 80% not reached. Total coverage: 37.50%\n"      # a limit that the project sets for itself
+# cargo -v names the compiler and every program it starts
+CARGO_V = "   Compiling x v0.1.0 (/x)\n     Running `/bin/rustc --crate-name x --edition=2021 src/lib.rs`\n     Running `/bin/rustc --crate-name x --edition=2021 src/lib.rs --test`\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s\n"
+CARGO_V += "     Running `/x/target/debug/deps/x-e6827785b015dd86`\n\nrunning {0} tests\n\ntest result: ok. {0} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+CARGO_V += "   Doc-tests x\n     Running `/bin/rustdoc --edition=2021 --crate-type lib --crate-name x --test src/lib.rs`\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+
+
+def called(*named):
+    """The scripts that `npm test` of one package calls one after another: (name, what it prints)."""
+    return NPM.format(" && ".join(f"npm run {name}" for name, _ in named)) + "".join(f"\n> shop@1.0.0 {name}\n> ...\n\n{text}" for name, text in named)
 
 
 def scripts(*outputs):
@@ -50,12 +63,23 @@ NOTHING = {   # tool: (exit code, output)
     "node, a folder that isn't there": (1, "Could not find 'nothing/'\n"),
     "ava without a file": (1, "  × Couldn’t find any files to test\n"),
     "ava without a test": (1, '  × No tests found in test.js, make sure to import "ava" at the top of your test file\n\n  ─\n'),
+    # the sign depends on the terminal: this is what nearly every one gets, the older ones in colour too
+    "ava without a file, in a normal terminal": (1, "\n  ✘ Couldn’t find any files to test\n\n"),
+    "ava without a test, in a normal terminal": (1, "\n  ✘ No tests found in test.js\n  ─\n\n"),
+    "ava, in colour": (1, "\n  \x1b[31m✘ Couldn’t find any files to test\x1b[39m\n\n"),
+    "ava, an older one": (1, "\n  ✖ No tests found in test.js\n  ─\n\n"),
     "jasmine": (2, "Randomized with seed 77094\nStarted\n\n\nNo specs found\nFinished in 0.001 seconds\nIncomplete: No specs found\n"),
     "tap": (1, "No test files found\n"),
     "karma": (1, f"{CHROME}0 of 0\x1b[32m SUCCESS\x1b[39m (0 secs / 0 secs)\nTOTAL: 0 SUCCESS\n"),
     "npm, two packages without a test": (0, scripts(NODE.format(0), "No tests found, exiting with code 0\n")),
     "npm, one without a test and one without a script": (1, scripts(NODE.format(0) + 'npm error workspace b@1.0.0\nnpm error Missing script: "test"\n')),
     "npm, tests after a build that talks": (0, NPM.format("npm run build && node --test") + "\n> shop@1.0.0 build\n> vite build\n\n12 modules transformed.\n" + NODE.format(0)),
+    "npm, beside a script for the look of the code": (0, called(("test:unit", NO_VITEST), ("test:format", PRETTIER))),
+    "npm, after one for the types and one for the style": (0, called(("test:types", "types are fine\n"), ("test:lint", "12 files are fine\n"), ("test:unit", NO_VITEST), ("test:e2e", "No tests found, exiting with code 0\n"))),
+    "npm, a fmt script and no test in a package beside": (0, scripts(NODE.format(0)) + called(("test:fmt", PRETTIER), ("test:unit", NO_VITEST))),
+    "npm, a build that is a script of its own": (0, called(("build", "12 modules transformed.\n"), ("test:unit", NO_VITEST))),
+    "npm, the tests themselves after a script for the look": (0, NPM.format("npm run test:format && vitest --passWithNoTests") + "\n> shop@1.0.0 test:format\n> prettier --check .\n\n" + PRETTIER + NO_VITEST),
+    "cargo -v": (0, CARGO_V.format(0)),
     "npm 8 without a script": (1, 'npm ERR! Missing script: "test"\nnpm ERR! \n'),
     "npm 6 without a script": (1, "npm ERR! missing script: test\n"),
     "yarn without a script": (1, 'yarn run v1.22.22\nerror Command "test" not found.\ninfo Visit https://yarnpkg.com/en/docs/cli/run\n'),
@@ -68,6 +92,7 @@ SKIPPED = {   # there are tests, and not one of them ran
     "pytest": "============================= test session starts ==============================\ncollected 3 items\n\ntest_all.py::test_a SKIPPED (x)     [ 33%]\n\n============================== 3 skipped in 0.01s ==============================\n",
     "pytest -q": "sss                                                                      [100%]\n3 skipped in 0.00s\n",
     "pytest, with a warning": "=================== 1 skipped, 2 deselected, 1 warning in 0.03s ===================\n",
+    "pytest, with a limit for the coverage": COVERAGE + "============================== 1 skipped in 0.03s ==============================\n",
     "unittest": f"ss\n{BAR}\nRan 2 tests in 0.000s\n\nOK (skipped=2)\n",
     "unittest, one": f"s\n{BAR}\nRan 1 test in 0.000s\n\nOK (skipped=1)\n",
     "unittest -v": f"test_a (t.A.test_a) ... skipped 'x'\ntest_b (t.A.test_b) ... skipped 'y'\n\n{BAR}\nRan 2 tests in 0.000s\n\nOK (skipped=2)\n",
@@ -113,6 +138,10 @@ SOMETHING_PASSED = {
     "npm, commands that look like the names of scripts": (NPM.format("npm run lint && vitest") + "12 files are fine\n" + CHECKS.replace("mytool", "node --test")).replace("shop@1.0.0 ", ""),
     "npm, two scripts of one package": NPM.format("npm run test:unit && npm run test:own") + "\n> shop@1.0.0 test:unit\n> node --test\n\n" + NODE.format(0) + "\n> shop@1.0.0 test:own\n> mytool\n\nall 3 checks are fine\n",
     "cargo, a harness of its own": CARGO.format(0, 0) + "     Running tests/own.rs (target/debug/deps/own-992faeb6f6ff36dd)\n1 scenario (1 passed)\n" + DOC_TESTS,
+    "cargo -v": CARGO_V.format(2),
+    "npm, a real test beside a script for the look": called(("test:format", PRETTIER), ("test:unit", "Tests:       10 passed, 10 total\n")),
+    "npm, the tests themselves after one": NPM.format("npm run test:format && vitest") + "\n> shop@1.0.0 test:format\n> prettier --check .\n\n" + PRETTIER + " Test Files  1 passed (1)\n      Tests  1 passed (1)\n",
+    "npm, nothing but a script for the look": called(("test:format", PRETTIER)),
     "pytest, one of three": "================== 1 passed, 2 skipped in 0.01s ==================\n",
     "pytest, one that fails as it should": "=================== 1 skipped, 1 xfailed in 0.02s ===================\n",
     "pytest, one that passes against its plan": "sX                                         [100%]\n1 skipped, 1 xpassed in 0.01s\n",
@@ -149,6 +178,10 @@ SOMETHING_FAILED = {   # these are the proof that a new test failed before the c
     "ava": "  ─\n\n  1 test failed\n  1 test skipped\n  1 test todo\n",
     "ava, the code isn't there yet, beside a skipped one": "  × test.js exited with a non-zero exit code: 1\n  ─\n\n  1 test skipped\n  1 uncaught exception\n",
     "jasmine": "3 specs, 1 failure, 1 pending spec\n",
+    "jasmine, the code isn't there yet": "Randomized with seed 67052\nStarted\n\n\n\nSuite error: cart\n  Message:\n    TypeError: m.makeCart is not a function\n  Stack:\n        at <Jasmine>\nNo specs found\nFinished in 0.002 seconds\n",
+    "pytest, beside a limit for the coverage": COVERAGE + "=================== 1 failed, 1 skipped in 0.05s ===================\n",
+    "a test program of the project's own that finds something missing": "Could not find 'delivery' in src/cart.js\n",
+    "npm, a script for the look that isn't satisfied": called(("test:format", "Checking formatting...\n[warn] cart.js\n[warn] Code style issues found in the above file.\n")),
     "tap": "# { total: 2, pass: 0, fail: 1, skip: 1 }\n",
     "karma": f"{CHROME}2 of 3 (1 FAILED) (skipped 1) (0.005 secs / 0.002 secs)\nTOTAL: 1 FAILED, 1 SUCCESS\n",
     "karma, the code isn't there yet": f"Chrome Headless 158.0.8127.88 (Linux 0.0.0) ERROR\n  Uncaught ReferenceError: add is not defined\n{CHROME}0 of 0 ERROR (0 secs / 0 secs)\n",
@@ -185,6 +218,12 @@ class RanNothing(unittest.TestCase):
             with self.subTest(tool):
                 self.assertTrue(green(result(0, output)))
                 self.assertEqual(red_outcome(result(0, output)), "passed")
+
+    def test_a_long_row_of_dots_takes_no_time(self):
+        began = time.perf_counter()
+        for row in ("." * 200_000 + "F", "s" * 200_000 + "F", "." * 200_000):
+            ran_nothing(result(1, f"{row}\n1 failed in 3.00s\n"))
+        self.assertLess(time.perf_counter() - began, 5)
 
     def test_a_real_failure_stays_one(self):
         for tool, output in SOMETHING_FAILED.items():
